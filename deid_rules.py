@@ -1,10 +1,11 @@
 """Port of /deid skill scripts 8–12 as page-level proposals; run inside engine.prepare so QC verifies them."""
 import re
+import unicodedata
 
 from hmu_recognizers import _strip_accents
 
 HOSP = re.compile(r'(?i)b[ệe]nh\s*vi[ệe]n|hanoi medical|university hospital|n[ơo]i tri th[ứu]c|s[ởo] y t[ếe]|tr[ưu][ờo]ng đ[ạa]i h[ọo]c|^bm\.\d|m[ẫa]u th[ưu][ờo]ng|^khoa\s+(?!/)[^:]*$|vilas|accreditation')
-# HOSP's literal đ misses unaccented "dai hoc", so a folded copy is matched against folded text.
+# HOSP's literal đ misses unaccented "dai hoc", so lines without any diacritic use a folded copy instead.
 _HOSP_FOLDED = re.compile(_strip_accents(HOSP.pattern))
 # One of these right before the keyword means clinical narrative ("chuyen tu benh vien ..."), not a letterhead.
 _NARRATIVE_LEAD = re.compile(r'\b(?:dieu tri tai|nhap vien tai|vao vien tai|ra vien tai|chuyen den|chuyen tu|den tu|chuyen vien tu|chuyen tuyen tu)[\W_]*$')
@@ -31,12 +32,14 @@ def header_proposals(page) -> list:
     out = []
     for words in lines_of(page):
         text = ' '.join(w[4] for w in words)
-        folded = _strip_accents(text)
+        nfc = unicodedata.normalize('NFC', text)
+        folded = _strip_accents(nfc)
         box = [min(w[0] for w in words), min(w[1] for w in words), max(w[2] for w in words), max(w[3] for w in words)]
-        match = _HOSP_FOLDED.search(folded)
+        # Not for accented lines: folding turns "máu thường" (a blood test) into "mẫu thường".
+        match = (_HOSP_FOLDED if nfc == folded else HOSP).search(nfc)
         # Form codes and unit names also sit top-right; only lines over 8 words must start in the left half.
         if (box[1] < .14 * height and (len(words) <= 8 or box[0] < .5 * width) and match and not folded.lower().startswith('phieu')
-                and not _NARRATIVE_LEAD.search(folded[:match.start()].lower())):
+                and not _NARRATIVE_LEAD.search(_strip_accents(nfc[:match.start()]).lower())):
             out.append(proposal('HOSPITAL_HEADER', [box], text, 'deid_hospital_header', 'Tiêu chí /deid: tên bệnh viện ở đầu trang'))
     for image in page.get_image_info():
         x0, y0, x1, y1 = image['bbox']

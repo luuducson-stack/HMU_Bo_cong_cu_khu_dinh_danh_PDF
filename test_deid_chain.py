@@ -1,4 +1,4 @@
-import json, tempfile, unittest
+import json, tempfile, unicodedata, unittest
 from pathlib import Path
 from unittest.mock import patch
 import fitz
@@ -15,6 +15,12 @@ def page_with(lines=(), images=(), size=(595, 842)):
 def boxed_text(p, qs):
     return [p.get_textbox(fitz.Rect(r)).strip() for q in qs for r in q['rects']]
 
+def header_texts(texts):
+    # helv cannot draw accents, so lines are fed in as word tuples, all at one height inside the header zone.
+    lines = [[(40 + 60 * i, 40, 95 + 60 * i, 50, w, 0, 0, i) for i, w in enumerate(t.split())] for t in texts]
+    with patch.object(d, 'lines_of', return_value=lines):
+        return [q['text'] for q in d.header_proposals(page_with()[1])]
+
 class HeaderTests(unittest.TestCase):
     def test_header_lines_and_logo_selected_title_and_body_kept(self):
         doc, p = page_with([(80, 40, 'BENH VIEN DAI HOC Y HA NOI'), (80, 55, 'Khoa Noi tong hop'), (40, 70, 'BM.01/XN'),
@@ -27,14 +33,18 @@ class HeaderTests(unittest.TestCase):
         self.assertTrue(all(q['selected'] and q['rule'].startswith('deid_') and 'id' not in q for q in qs))
 
     def test_accented_and_unaccented_header_match_but_form_title_kept(self):
-        # helv cannot draw accents, so accented lines are fed in as word tuples.
-        def line(y, text):
-            return [(40 + 60 * i, y, 95 + 60 * i, y + 10, w, 0, 0, i) for i, w in enumerate(text.split())]
         header = ['TRUONG DAI HOC Y HA NOI', 'TRƯỜNG ĐẠI HỌC Y HÀ NỘI', 'SỞ Y TẾ HÀ NỘI', 'Mau thuong quy']
         kept = ['PHIEU KHAM BENH VIEN', 'PHIẾU KHÁM BỆNH VIỆN', 'Khoa/Phong: Noi']
-        with patch.object(d, 'lines_of', return_value=[line(20 + 12 * i, t) for i, t in enumerate(header + kept)]):
-            qs = d.header_proposals(page_with()[1])
-        self.assertEqual([q['text'] for q in qs], header)
+        self.assertEqual(header_texts(header + kept), header)
+
+    def test_folded_pattern_applies_only_to_lines_without_any_diacritic(self):
+        def nfd(text): return unicodedata.normalize('NFD', text)
+        hospital = 'BỆNH VIỆN ĐẠI HỌC Y HÀ NỘI'
+        masked = ['Mẫu thường', hospital, nfd(hospital), 'TRUONG DAI HOC Y HA NOI']
+        kept = ['Xét nghiệm máu thường quy', nfd('Xét nghiệm máu thường quy'),
+                'TRUONG DAI HOC Y HA NOI đ',  # đ alone counts as a diacritic
+                'Chuyển từ Bệnh viện tỉnh', nfd('Chuyển từ Bệnh viện tỉnh'), nfd('PHIẾU KHÁM BỆNH VIỆN')]
+        self.assertEqual(header_texts(masked + kept), masked)
 
     def test_wide_banner_and_body_images_are_not_logos(self):
         doc, p = page_with(images=[(20, 20, 400, 90), (30, 300, 75, 345)])
