@@ -1,0 +1,48 @@
+import json, tempfile, unittest
+from pathlib import Path
+from unittest.mock import patch
+import fitz
+import deid_rules as d
+
+GRAY = fitz.Pixmap(fitz.csRGB, fitz.IRect(0, 0, 8, 8), 0); GRAY.clear_with(90)
+
+def page_with(lines=(), images=(), size=(595, 842)):
+    doc = fitz.open(); p = doc.new_page(width=size[0], height=size[1])
+    for x, y, t in lines: p.insert_text((x, y), t, fontsize=9)
+    for r in images: p.insert_image(fitz.Rect(r), pixmap=GRAY, keep_proportion=False)
+    return doc, p
+
+def boxed_text(p, qs):
+    return [p.get_textbox(fitz.Rect(r)).strip() for q in qs for r in q['rects']]
+
+class HeaderTests(unittest.TestCase):
+    def test_header_lines_and_logo_selected_title_and_body_kept(self):
+        doc, p = page_with([(80, 40, 'BENH VIEN DAI HOC Y HA NOI'), (80, 55, 'Khoa Noi tong hop'), (40, 70, 'BM.01/XN'),
+                            (330, 100, 'PHIEU KET QUA XET NGHIEM'), (40, 400, 'Glucose 5.2 mmol/L')], images=[(30, 25, 75, 70)])
+        qs = d.header_proposals(p)
+        self.assertEqual([q['kind'] for q in qs].count('HOSPITAL_LOGO'), 1)
+        text = ' '.join(boxed_text(p, [q for q in qs if q['kind'] == 'HOSPITAL_HEADER']))
+        for v in ('BENH VIEN', 'Khoa Noi', 'BM.01'): self.assertIn(v, text)
+        for v in ('PHIEU', 'Glucose'): self.assertNotIn(v, text)
+        self.assertTrue(all(q['selected'] and q['rule'].startswith('deid_') and 'id' not in q for q in qs))
+
+    def test_accented_and_unaccented_header_match_but_form_title_kept(self):
+        # helv cannot draw accents, so accented lines are fed in as word tuples.
+        def line(y, text):
+            return [(40 + 60 * i, y, 95 + 60 * i, y + 10, w, 0, 0, i) for i, w in enumerate(text.split())]
+        header = ['TRUONG DAI HOC Y HA NOI', 'TRƯỜNG ĐẠI HỌC Y HÀ NỘI', 'SỞ Y TẾ HÀ NỘI', 'Mau thuong quy']
+        kept = ['PHIEU KHAM BENH VIEN', 'PHIẾU KHÁM BỆNH VIỆN', 'Khoa/Phong: Noi']
+        with patch.object(d, 'lines_of', return_value=[line(20 + 12 * i, t) for i, t in enumerate(header + kept)]):
+            qs = d.header_proposals(page_with()[1])
+        self.assertEqual([q['text'] for q in qs], header)
+
+    def test_wide_banner_and_body_images_are_not_logos(self):
+        doc, p = page_with(images=[(20, 20, 400, 90), (30, 300, 75, 345)])
+        self.assertEqual([q for q in d.header_proposals(p) if q['kind'] == 'HOSPITAL_LOGO'], [])
+
+class CodeImageTests(unittest.TestCase):
+    def test_barcode_and_qr_images_masked_big_medical_image_kept(self):
+        doc, p = page_with(images=[(400, 300, 560, 340), (500, 700, 560, 760), (60, 400, 400, 700)])
+        rects = [fitz.Rect(q['rects'][0]) for q in d.code_image_proposals(p)]
+        self.assertEqual(len(rects), 2)
+        self.assertFalse(any(r.intersects(fitz.Rect(60, 400, 400, 700)) for r in rects))
