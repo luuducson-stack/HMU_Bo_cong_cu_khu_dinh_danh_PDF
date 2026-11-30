@@ -281,8 +281,14 @@ class TextRuleTests(unittest.TestCase):
 
     def test_bhyt_billing_values_and_short_runs_are_kept(self):
         doc, p = page_with([(40, 200, 'Quy BHYT 50000'), (40, 215, 'Muc huong BHYT: 4'), (40, 230, 'BHYT: 1234567'),
-                            (40, 245, 'Quy BHYT: 150.000 50.000'), (40, 260, 'BHYT 50000 . . . 40000')])
+                            (40, 245, 'Quy BHYT: 150.000 50.000'), (40, 260, 'BHYT 50000 . . . 40000'),
+                            (40, 275, 'Quy (BHYT): 50000')])
         self.assertEqual(d.bhyt_proposals(p), [])
+
+    def test_bhyt_label_in_parentheses_is_recognised(self):
+        for label in ('So the (BHYT):', 'So the (BHYT)', 'So the (BHYT) :', '(B.H.Y.T):', '(The BHYT):'):
+            doc, p = page_with([(40, 200, f'{label} DN 4 01 0123456789')])
+            self.assertEqual(boxed_text(p, d.bhyt_proposals(p)), ['DN', '4', '01', '0123456789'], label)
 
     def test_bhyt_card_gives_one_proposal_even_when_punctuated(self):
         for text, expected in (('BHYT: 12345678', ['12345678']),
@@ -294,23 +300,28 @@ class TextRuleTests(unittest.TestCase):
             self.assertEqual((len(qs), boxed_text(p, qs)), (1, expected), text)
             self.assertEqual(qs[0]['kind'], 'HEALTH_INSURANCE_ID')
 
-    def test_organism_names_and_places_are_not_staff_abbreviations(self):
-        kept = ['E.Coli', 'H.Pylori', 'S.Aureus', 'K.Pneumoniae', '(E.Coli),', 'TP.Ha', 'TT.Tram', 'TX.Son']
-        doc, p = page_with([(40, 200 + 15 * i, t) for i, t in enumerate(kept)] + [(40, 500, '(VC.Mau) NV.Thu, KTV.Hoa.')])
-        self.assertEqual(boxed_text(p, d.staff_short_proposals(p)), ['(VC.Mau)', 'NV.Thu,', 'KTV.Hoa.'])
+    def test_organism_place_and_exam_abbreviations_are_not_staff_names(self):
+        kept = ['E.Coli', 'H.Pylori', 'S.Aureus', 'K.Pneumoniae', '(E.Coli),', 'TP.Ha', 'TX.Son', 'CT.Scanner',
+                'MRI.So', 'XQ.Phoi', '(XQ.Phoi),', 'SA.Bung', 'XN.Mau', 'ECG.Thuong', 'EKG.Thuong']
+        masked = '(VC.Mau) NV.Thu, TT.Lan CTV.Hoa KTV.Hoa.'  # only a whole prefix is excluded, so CTV stays masked
+        doc, p = page_with([(40, 200 + 15 * i, t) for i, t in enumerate(kept)] + [(40, 600, masked)])
+        self.assertEqual(boxed_text(p, d.staff_short_proposals(p)), masked.split())
 
     def test_printed_by_keeps_a_following_date_or_time(self):
-        for tail in ('01/02/2026 14:30', '10:20:05', '14h30', '- 01/02/26', 'NGAY 1'):
-            doc, p = page_with([(40, 800, f'Nguoi in: Tran Van Binh {tail}')])
-            masked = boxed_text(p, d.staff_short_proposals(p))
-            self.assertEqual([w for w in masked if w != '-'], ['Tran', 'Van', 'Binh'], tail)
-        for text in ('Nguoi in: ngay 01/02/2026', 'Nguoi in:', 'Ban in: Tran Van Binh'):
+        for label in ('Nguoi in:', 'Nguoi in :'):
+            for tail in ('01/02/2026 14:30', '10:20:05', '14h30', '- 01/02/26', 'NGAY 1'):
+                doc, p = page_with([(40, 800, f'{label} Tran Van Binh {tail}')])
+                masked = boxed_text(p, d.staff_short_proposals(p))
+                self.assertEqual([w for w in masked if w != '-'], ['Tran', 'Van', 'Binh'], (label, tail))
+        for text in ('Nguoi in: ngay 01/02/2026', 'Nguoi in :', 'Nguoi in:', 'Ban in: Tran Van Binh',
+                     'Ban in : Tran Van Binh', 'Nguoi in Tran Van Binh', 'in : Tran Van Binh'):
             doc, p = page_with([(40, 800, text)])
             self.assertEqual(d.staff_short_proposals(p), [], text)
 
     def test_staff_rules_match_accented_text_in_both_unicode_forms(self):
         for form in ('NFC', 'NFD'):
             for text, expected in (('Người in: Trần Văn Bình, Ngày 01', ['Trần Văn Bình']),
+                                   ('Người in : Trần Văn Bình, Ngày 01', ['Trần Văn Bình']),
                                    ('(VC.Máu) ĐD.Hằng', ['VC.Máu', 'ĐD.Hằng'])):
                 with patch.object(d, 'lines_of', return_value=accented_line(text, form)):
                     found = [unicodedata.normalize('NFC', q['text']) for q in d.staff_short_proposals(None)]
@@ -328,6 +339,24 @@ class TextRuleTests(unittest.TestCase):
         r = fitz.Rect(d.caption_ink_proposals(p)[0]['rects'][0])
         self.assertTrue(r.contains(ink), r)
         self.assertTrue((ink + (-2.5, -2.5, 2.5, 2.5)).contains(r), r)
+
+    def test_large_picture_under_a_caption_is_not_cut(self):
+        for picture in ((300, 430, 500, 630), (250, 425, 560, 800)):  # exactly 200pt a side, and larger
+            doc, p = page_with([(390, 415, '(Ky ten)')], images=[picture])
+            self.assertEqual(d.caption_ink_proposals(p), [], picture)
+        sign_image = fitz.Rect(400, 425, 450, 445)  # a signature between the caption and a picture
+        doc, p = page_with([(390, 415, '(Ky ten)')], images=[sign_image, (300, 455, 520, 675)])
+        r = fitz.Rect(d.caption_ink_proposals(p)[0]['rects'][0])
+        self.assertTrue(r.contains(sign_image) and (sign_image + (-2.5, -2.5, 2.5, 2.5)).contains(r), r)
+
+    def test_images_with_a_side_under_200pt_under_a_caption_are_still_masked(self):
+        for image in ((400, 425, 460, 455),  # signature
+                      (380, 425, 460, 505),  # stamp
+                      (300, 425, 499, 624),  # 199pt a side
+                      (300, 425, 560, 485),  # wide but low
+                      (400, 425, 460, 640)):  # tall but narrow
+            doc, p = page_with([(390, 415, '(Ky ten)')], images=[image])
+            self.assertEqual(len(d.caption_ink_proposals(p)), 1, image)
 
     def test_text_rules_frames_and_batched_grid_under_a_caption_are_not_ink(self):
         doc, p = page_with([(390, 615, '(Ky ten)'), (390, 665, 'Tran Van Binh')])

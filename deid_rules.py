@@ -39,10 +39,10 @@ _NOT_CODE = re.compile(
 _EDGE_PUNCT = ',.;:()'
 
 BHYT_CARD = re.compile(r'^[A-Za-z]{2}\d{10,15}$')
-BHYT_LABEL = re.compile(r'(?i)b\.?h\.?y\.?t:?$')
+BHYT_LABEL = re.compile(r'(?i)b\.?h\.?y\.?t\)?:?$')
 BHYT_PART = re.compile(r'^(?:[A-Za-z]{2}\d*|\d+)$')
-# 2-3 capitals: one letter is an organism name (E.Coli, H.Pylori), and TP/TT/TX start place names.
-SHORT = re.compile(r'^\(?((?!(?:TP|TT|TX)\.)[A-ZĐ]{2,3}\.[A-ZÀ-ỸĐ][a-zà-ỹđ]+)\)?[.,;]?$')
+# 2-3 capitals: one letter is an organism name (E.Coli, H.Pylori). The excluded prefixes start places or exams.
+SHORT = re.compile(r'^\(?((?!(?:TP|TX|CT|MRI|XQ|SA|XN|ECG|EKG)\.)[A-ZĐ]{2,3}\.[A-ZÀ-ỸĐ][a-zà-ỹđ]+)\)?[.,;]?$')
 _CLOCK = re.compile(r'\d:\d\d')
 CAPTIONS = ('ghi ro ho ten', 'chu ky', 'ky ten', 'ky va ghi')
 _INK = bytes(value < 250 for value in range(256))  # translate table: 1 for ink, 0 for paper
@@ -236,10 +236,11 @@ def staff_short_proposals(page) -> list:
             if short:
                 out.append(proposal('HEALTHCARE_STAFF_NAME', [word[:4]], short[1], 'deid_staff_short',
                                     'Tiêu chí /deid: tên nhân viên y tế viết tắt'))
-            if folded[i] != 'in:' or not i or not folded[i - 1].endswith('nguoi'):
+            label = 1 if folded[i] == 'in:' else 2 if folded[i:i + 2] == ['in', ':'] else 0  # words in the label
+            if not label or not i or not folded[i - 1].endswith('nguoi'):
                 continue
             name = []
-            for j in range(i + 1, len(words)):
+            for j in range(i + label, len(words)):
                 # The print date or time may follow with or without "ngay"; it stays.
                 if folded[j].startswith('ngay') or _STAMP.search(folded[j]) or _CLOCK.search(folded[j]):
                     break
@@ -306,6 +307,10 @@ def caption_ink_proposals(page) -> list:
     if not captions:
         return []
     excluded = _rule_zones(page) + [(w[0] - 2, w[1] - 1, w[2] + 2, w[3] + 1) for words in lines for w in words]
+    # An image with both sides >= 200pt is a clinical picture, which must not be cut.
+    # shortcut: a full-page scan is such an image, so signatures on it are not found; revisit if scans need this rule.
+    pictures = [fitz.Rect(image['bbox']) for image in page.get_image_info()]
+    excluded += [r for r in pictures if min(r.width, r.height) >= 200]
     scale = 150 / 72
     out = []
     for caption in captions:
