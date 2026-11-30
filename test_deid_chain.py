@@ -60,6 +60,14 @@ class HeaderTests(unittest.TestCase):
             found += [q['text'] for q in d.header_proposals(p)]
         self.assertEqual(found, masked)
 
+    def test_short_header_lines_masked_anywhere_across_long_ones_only_on_the_left(self):
+        masked = ['BM.01/XN', 'Khoa Noi tong hop', 'Ghi chu cua Benh vien ve ket qua',  # the last has 8 words
+                  'Ghi chu ben trai cua Benh vien ve ket qua']  # long, but starts on the left
+        doc, p = page_with([(450, 25, masked[0]), (420, 40, masked[1]), (300, 55, masked[2]),
+                            (300, 70, 'Ghi chu cua Benh vien ve ket qua nay'),  # 9 words, right half
+                            (330, 85, 'PHIEU KET QUA BENH VIEN'), (40, 100, masked[3])])
+        self.assertEqual([q['text'] for q in d.header_proposals(p)], masked)
+
 class CodeImageTests(unittest.TestCase):
     def test_barcode_and_qr_images_masked_big_medical_image_kept(self):
         doc, p = page_with(images=[(400, 300, 560, 340), (500, 700, 560, 760), (60, 400, 400, 700)])

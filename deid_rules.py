@@ -34,7 +34,8 @@ def header_proposals(page) -> list:
         folded = _strip_accents(text)
         box = [min(w[0] for w in words), min(w[1] for w in words), max(w[2] for w in words), max(w[3] for w in words)]
         match = _HOSP_FOLDED.search(folded)
-        if (box[1] < .14 * height and box[0] < .5 * width and match and not folded.lower().startswith('phieu')
+        # Form codes and unit names also sit top-right; only lines over 8 words must start in the left half.
+        if (box[1] < .14 * height and (len(words) <= 8 or box[0] < .5 * width) and match and not folded.lower().startswith('phieu')
                 and not _NARRATIVE_LEAD.search(folded[:match.start()].lower())):
             out.append(proposal('HOSPITAL_HEADER', [box], text, 'deid_hospital_header', 'Tiêu chí /deid: tên bệnh viện ở đầu trang'))
     for image in page.get_image_info():
