@@ -140,6 +140,11 @@ class ValueTests(unittest.TestCase):
         glued = next(fitz.Rect(w[:4]) for w in p.get_text('words') if w[4] == 'BN:123456')
         self.assertGreater(qs[0]['rects'][0][0], glued.x0 + 5)  # the prefix stays
 
+    def test_value_match_ignores_case(self):
+        doc, p = page_with([(40, 200, 'xn2603-0815 BP:Xn2603-0815')])
+        qs = d.value_proposals(p, {'MEDICAL_RECORD_ID': ['XN2603-0815']})
+        self.assertEqual(inner_text(p, qs), ['xn2603-0815', 'Xn2603-0815'])
+
     def test_glued_value_without_a_search_hit_masks_the_whole_word(self):
         doc, p = page_with([(40, 200, 'BN:123456')])
         with patch.object(fitz.Page, 'search_for', return_value=[]):
@@ -160,11 +165,34 @@ class ValueTests(unittest.TestCase):
                 doc, p = page_with([label, (edge + gap, y, '12345678')])
                 self.assertEqual(d.code_values(p), expected, (y, gap))
 
+    def test_code_further_along_the_label_line_beats_the_line_below(self):
+        for text in ('So ho so benh an: 12345678', 'So ho so / So BA: 12345678', 'Ma ho so: 12345678 87654321'):
+            doc, p = page_with([(40, 200, text), (40, 215, '55555555')])
+            self.assertEqual(d.code_values(p), {'12345678'}, text)
+
+    def test_patient_id_is_looked_for_in_the_next_two_words(self):
+        wide = 'W' * 15  # wider than the 90pt same-row fallback, so only the two-word rule can reach past it
+        for text, expected in (('Ma NB: BN 9900000001', {'9900000001'}),
+                               (f'Ma NB: {wide} 9900000001', {'9900000001'}),
+                               (f'Ma NB : - {wide} ... 9900000001', {'9900000001'}),  # punctuation is not a word
+                               (f'Ma NB: {wide} so 9900000001', set()),  # third word
+                               ('Ma NB: 9900000001 0900000000', {'9900000001'})):
+            doc, p = page_with([(40, 200, text)])
+            self.assertEqual(d.patient_id_values(p), expected, text)
+
+    def test_letter_and_long_number_codes_stay_accepted(self):
+        for value in ('XN2603-0815', 'HS-2026-77', '26A-XNK-12345', 'AAA1234567', '1234567890', '26G1234567'):
+            doc, p = page_with([(40, 200, f'Ma so benh pham: {value}')])
+            self.assertEqual(d.code_values(p), {value}, value)
+
     def test_dates_times_decimals_and_short_numbers_are_never_codes(self):
         # A false code is erased from every file in the patient folder.
         bad = ('12/03/2026', '12.03.2026', '12-03-2026', '12/03/26', '2026-03-12', '03/2026', '12/03/2026.', '12/03/2026-',
                '01/02/2026-05/02/2026', '08h30-09h15', '14h30-12/03/2026', '14h30p25', '14:30:25',
-               '125.5', '123456.5', '1.250.000', '1234', 'XN-12345')
+               '125.5', '123456.5', '1.250.000', '1234', 'XN-12345',
+               '12/03/2026/14h30', '14h30/12/03/2026', 'Ngay12/03/2026', '12-15/03/2026', '12/03/2026-15h',
+               '150000-450000', '150.000-450.000', '1000000UI', '12345.67mg', '1000000UI/ml', '450000/ul',
+               '150000-450000UI')
         for value in bad:
             for lines in ([(40, 200, f'Ma so benh pham: {value}')], [(40, 200, 'Ma so benh pham:'), (40, 215, value)]):
                 doc, p = page_with(lines)
@@ -172,7 +200,7 @@ class ValueTests(unittest.TestCase):
 
     def test_real_code_shapes_and_every_label_accepted(self):
         labels = ('Ma so mau:', 'Ma ket noi:', 'So ho so/So BA:', 'Ma HS:', 'So BP:', 'Ma so benh pham :')
-        values = ('12345678', '1234567890', 'XN2603-0815', '26H1234567', 'GPB/26.12345', '26-12345678')
+        values = ('12345678', '1234567890', 'XN2603-0815', '26H1234567', 'GPB/26.12345', 'AAA1234567')
         for label, value in zip(labels, values):
             doc, p = page_with([(40, 200, f'{label} {value}.'), (40, 215, '55555555')])  # the line below must not win
             self.assertEqual(d.code_values(p), {value}, label)

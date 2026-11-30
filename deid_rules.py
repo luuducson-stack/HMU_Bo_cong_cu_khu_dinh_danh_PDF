@@ -17,10 +17,17 @@ LABEL = re.compile(r'(?i)(m[ãa]\s*s[ốo]\s*m[ẫa]u|m[ãa]\s*k[ếe]t\s*n[ốo
 VAL = re.compile(r'^(?=.*\d)[A-Za-z0-9][A-Za-z0-9\-/.]{3,}$')
 ID_LABEL = re.compile(r'(?i)m[ãa]\s*(nb|bn|ng[ưu][ờo]i\s*b[ệe]nh|b[ệe]nh\s*nh[âa]n|kh[áa]ch\s*h[àa]ng)\s*:?$')
 ID_VAL = re.compile(r'^\d{6,}$')
-# Matched against the whole value: dates, times, ranges of either, decimals and dot-grouped amounts.
+# A d/m/yyyy date anywhere inside a value rules it out.
+_DATE_INSIDE = re.compile(r'\d{1,2}([/.\-])\d{1,2}\1(?:19|20)\d{2}')
+# The rest is matched against the whole value.
 _DATE = r'\d{1,2}[/.\-]\d{1,2}(?:[/.\-](?:\d{4}|\d{2}))?|\d{1,2}[/.\-](?:19|20)\d{2}|\d{4}[/.\-]\d{1,2}[/.\-]\d{1,2}'
 _TIME = r'\d{1,2}[hg]\d{2}(?:(?:ph|p|m)(?:\d{2}s?)?)?'
-_NOT_CODE = re.compile(rf'(?i)(?:{_DATE}|{_TIME})(?:-(?:{_DATE}|{_TIME}))*|\d+(?:\.\d+)+')
+_UNIT = r'(?:ui|iu|miu|mui|u|mcg|mg|ug|ng|pg|kg|g|ml|dl|ul|l|mmol|umol|nmol|pmol|mol|meq|mm|cm|copies|cells|cfu|tb|vnd|dong)'
+_NOT_CODE = re.compile(
+    rf'(?i)(?:{_DATE}|{_TIME})(?:-(?:{_DATE}|{_TIME}))*'
+    r'|\d+(?:\.\d+)+'  # decimals and dot-grouped amounts
+    r'|[\d./\-]*\d-\d[\d./\-]*'  # digit-hyphen-digit ranges with no letters
+    rf'|\d+(?:[.\-]\d+)*(?:/?{_UNIT}){{1,3}}')  # a quantity with its unit; the cap bounds backtracking
 _EDGE_PUNCT = ',.;:()'
 
 
@@ -76,8 +83,9 @@ def code_image_proposals(page) -> list:
     return out
 
 
-def _labelled_values(page, label, accept, fallback) -> set:
-    """Per label hit: the next word on its line, else the first acceptable word among `fallback(words, start, end)`."""
+def _labelled_values(page, label, accept, fallback, reach=None) -> set:
+    """Per label hit: the first acceptable word among the next `reach` words on its line (None: all of them),
+    else among `fallback(words, start, end)`."""
     lines = list(lines_of(page))
     words = [word for line in lines for word in line]
     found = set()
@@ -89,8 +97,8 @@ def _labelled_values(page, label, accept, fallback) -> set:
             if not match:
                 continue
             start = window[text[:match.start()].count(' ')]
-            # A detached colon or dot leader still belongs to the label.
-            following = [w for w in line[i + 1:] if w[4].strip(':/.…_-')][:1]
+            # Detached colons, slashes and dot leaders do not count as words.
+            following = [w for w in line[i + 1:] if any(c.isalnum() for c in w[4])][:reach]
             for word in following + fallback(words, start, end):
                 value = word[4].strip(_EDGE_PUNCT)
                 if accept(value):
@@ -101,7 +109,8 @@ def _labelled_values(page, label, accept, fallback) -> set:
 
 def _is_code(value: str) -> bool:
     # A false code is erased from every file in the patient folder, so doubtful shapes are rejected.
-    return bool(VAL.match(value)) and sum(c.isdigit() for c in value) >= 6 and not _NOT_CODE.fullmatch(value.rstrip('-/'))
+    return (bool(VAL.match(value)) and sum(c.isdigit() for c in value) >= 6
+            and not _DATE_INSIDE.search(value) and not _NOT_CODE.fullmatch(value.rstrip('-/')))
 
 
 def _code_fallback(words, start, end) -> list:
@@ -124,7 +133,7 @@ def code_values(page) -> set:
 
 
 def patient_id_values(page) -> set:
-    return _labelled_values(page, ID_LABEL, ID_VAL.match, _id_fallback)
+    return _labelled_values(page, ID_LABEL, ID_VAL.match, _id_fallback, reach=2)
 
 
 def folder_values(folder: Path) -> dict:
@@ -144,10 +153,10 @@ def folder_values(folder: Path) -> dict:
 
 
 def value_proposals(page, values: dict) -> list:
-    """One proposal per known value in each word where no letter or digit touches it, labelled or not."""
+    """One proposal per known value (any case) in each word where no letter or digit touches it, labelled or not."""
     kinds = {value: kind for kind, found in values.items() for value in found}
     # [^\W_] is any letter or digit, accented ones included.
-    patterns = {value: re.compile(rf'(?<![^\W_]){re.escape(value)}(?![^\W_])') for value in kinds}
+    patterns = {value: re.compile(rf'(?<![^\W_]){re.escape(value)}(?![^\W_])', re.IGNORECASE) for value in kinds}
     out = []
     for word in page.get_text('words'):
         box = fitz.Rect(word[:4])
