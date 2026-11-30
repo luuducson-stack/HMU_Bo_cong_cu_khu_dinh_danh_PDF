@@ -1,4 +1,5 @@
 """Port of /deid skill scripts 8–12 as page-level proposals; run inside engine.prepare so QC verifies them."""
+import math
 import re
 import unicodedata
 from pathlib import Path
@@ -36,6 +37,15 @@ _NOT_CODE = re.compile(
     r'|\d+(?:\.\d+)+'  # decimals and dot-grouped amounts
     r'|[\d./\-]*\d-\d[\d./\-]*')  # digit-hyphen-digit ranges with no letters
 _EDGE_PUNCT = ',.;:()'
+
+BHYT_CARD = re.compile(r'^[A-Za-z]{2}\d{10,15}$')
+BHYT_LABEL = re.compile(r'(?i)b\.?h\.?y\.?t:?$')
+BHYT_PART = re.compile(r'^(?:[A-Za-z]{2}\d*|\d+)$')
+# 2-3 capitals: one letter is an organism name (E.Coli, H.Pylori), and TP/TT/TX start place names.
+SHORT = re.compile(r'^\(?((?!(?:TP|TT|TX)\.)[A-ZĐ]{2,3}\.[A-ZÀ-ỸĐ][a-zà-ỹđ]+)\)?[.,;]?$')
+_CLOCK = re.compile(r'\d:\d\d')
+CAPTIONS = ('ghi ro ho ten', 'chu ky', 'ky ten', 'ky va ghi')
+_INK = bytes(value < 250 for value in range(256))  # translate table: 1 for ink, 0 for paper
 
 
 def proposal(kind: str, rects: list, text: str, rule: str, provenance: str) -> dict:
@@ -189,3 +199,158 @@ def value_proposals(page, values: dict) -> list:
                 out.append(proposal(kinds[value], hits or [box], value, 'deid_repeated_value',
                                     'Tiêu chí /deid: mã người bệnh/mã hồ sơ, kể cả chỗ lặp trong folder'))
     return out
+
+
+def bhyt_proposals(page) -> list:
+    """Health insurance card numbers: one card-shaped word, or the parts that follow a BHYT label."""
+    out = []
+    for words in lines_of(page):
+        values = [w[4].strip(_EDGE_PUNCT) for w in words]
+        runs = []
+        for i, word in enumerate(words):
+            if not BHYT_LABEL.search(word[4]):
+                continue
+            start = i + 1
+            while start < len(words) and not any(map(str.isalnum, words[start][4])):  # a detached colon
+                start += 1
+            end = start
+            while end < len(words) and BHYT_PART.match(values[end]):
+                end += 1
+            # Fewer digits is a billing figure or a benefit level, not a card number.
+            if sum(c.isdigit() for c in ''.join(values[start:end])) >= 8:
+                runs.append(range(start, end))
+        taken = {i for run in runs for i in run}
+        runs += [range(i, i + 1) for i, value in enumerate(values) if i not in taken and BHYT_CARD.match(value)]
+        out += [proposal('HEALTH_INSURANCE_ID', [words[i][:4] for i in run], ' '.join(values[i] for i in run),
+                         'deid_bhyt', 'Tiêu chí /deid: số thẻ BHYT') for run in runs]
+    return out
+
+
+def staff_short_proposals(page) -> list:
+    """Abbreviated staff names ("NV.Thu") and the name after "Người in:"."""
+    out = []
+    for words in lines_of(page):
+        folded = [_strip_accents(w[4]).lower() for w in words]
+        for i, word in enumerate(words):
+            short = SHORT.match(unicodedata.normalize('NFC', word[4]))
+            if short:
+                out.append(proposal('HEALTHCARE_STAFF_NAME', [word[:4]], short[1], 'deid_staff_short',
+                                    'Tiêu chí /deid: tên nhân viên y tế viết tắt'))
+            if folded[i] != 'in:' or not i or not folded[i - 1].endswith('nguoi'):
+                continue
+            name = []
+            for j in range(i + 1, len(words)):
+                # The print date or time may follow with or without "ngay"; it stays.
+                if folded[j].startswith('ngay') or _STAMP.search(folded[j]) or _CLOCK.search(folded[j]):
+                    break
+                name.append(words[j])
+                if folded[j].endswith(','):
+                    break
+            if name:
+                out.append(proposal('HEALTHCARE_STAFF_NAME', [w[:4] for w in name],
+                                    ' '.join(w[4] for w in name).rstrip(','), 'deid_printed_by',
+                                    'Tiêu chí /deid: tên người in phiếu'))
+    return out
+
+
+def _caption_boxes(words) -> list:
+    """Boxes of one line's signature captions; phrases that overlap or touch make one caption."""
+    tokens = [(re.sub(r'[\W_]', '', _strip_accents(w[4]).lower()), w) for w in words]
+    tokens = [token for token in tokens if token[0]]  # a detached dash must not split a caption
+    spans = []
+    for i in range(len(tokens)):
+        for phrase in CAPTIONS:
+            end = i + len(phrase.split())
+            if ' '.join(text for text, _ in tokens[i:end]) != phrase:
+                continue
+            # "chu kỳ" is a cycle (menstrual, chemotherapy): what is under it is clinical content.
+            if phrase == 'chu ky' and 'ỳ' in unicodedata.normalize('NFC', tokens[i + 1][1][4]).lower():
+                continue
+            if spans and i <= spans[-1][1]:
+                spans[-1][1] = max(spans[-1][1], end)
+            else:
+                spans.append([i, end])
+    boxes = []
+    for start, end in spans:
+        x0, y0, x1, y1 = zip(*(word[:4] for _, word in tokens[start:end]))
+        boxes.append(fitz.Rect(min(x0), min(y0), max(x1), max(y1)))
+    return boxes
+
+
+def _rule_zones(page) -> list:
+    """Where ruled lines and frame edges are drawn; their pixels are not signature ink."""
+    zones = []
+    for drawing in page.get_drawings():
+        parts = [drawing['rect']]
+        # One path can batch a whole table, so its rectangles and long straight rules also count one by one.
+        for item in drawing['items']:
+            if item[0] == 're':
+                parts.append(item[1])
+            elif item[0] == 'l':
+                line = fitz.Rect(item[1], item[2]).normalize()
+                if min(line.width, line.height) < 1 and max(line.width, line.height) >= 20:
+                    parts.append(line)
+        for x0, y0, x1, y1 in parts:
+            if min(x1 - x0, y1 - y0) < 3:
+                zones.append((x0 - 2, y0 - 2, x1 + 2, y1 + 2))
+            else:  # only a 4pt band along each side: a signature may sit inside the frame
+                zones += [(x0 - 2, y0 - 2, x1 + 2, y0 + 2), (x0 - 2, y1 - 2, x1 + 2, y1 + 2),
+                          (x0 - 2, y0 - 2, x0 + 2, y1 + 2), (x1 - 2, y0 - 2, x1 + 2, y1 + 2)]
+    return zones
+
+
+def caption_ink_proposals(page) -> list:
+    """Ink that is neither text nor ruling, in the area under each signature caption."""
+    lines = list(lines_of(page))
+    captions = [box for words in lines for box in _caption_boxes(words)]
+    if not captions:
+        return []
+    excluded = _rule_zones(page) + [(w[0] - 2, w[1] - 1, w[2] + 2, w[3] + 1) for words in lines for w in words]
+    scale = 150 / 72
+    out = []
+    for caption in captions:
+        area = fitz.Rect(caption.x0 - 45, caption.y1, caption.x1 + 45, caption.y1 + 95) & page.rect
+        if area.is_empty:
+            continue
+        pix = page.get_pixmap(dpi=150, clip=area, colorspace=fitz.csGRAY, alpha=False)
+        left, top, width, height, stride = pix.x, pix.y, pix.width, pix.height, pix.stride  # each read is a slow call
+        gray = bytearray(pix.samples)
+        # Whiten the excluded boxes first, so the ink search itself runs on whole rows of bytes.
+        for x0, y0, x1, y1 in excluded:
+            a, b = max(0, math.floor(x0 * scale) - left), min(width, math.ceil(x1 * scale) - left)
+            if a < b:
+                for row in range(max(0, math.floor(y0 * scale) - top), min(height, math.ceil(y1 * scale) - top)):
+                    gray[row * stride + a:row * stride + b] = b'\xff' * (b - a)
+        ink = gray.translate(_INK)
+        if ink.count(1) < 25:
+            continue
+        spans = []  # (row, first ink column, last ink column)
+        for row in range(height):
+            begin = row * stride
+            first = ink.find(1, begin, begin + width)
+            if first >= 0:
+                spans.append((row, first - begin, ink.rfind(1, begin, begin + width) - begin))
+        rows, firsts, lasts = zip(*spans)
+        box = fitz.Rect((left + min(firsts) - 3) / scale, (top + rows[0] - 3) / scale,
+                        (left + max(lasts) + 4) / scale, (top + rows[-1] + 4) / scale) & area
+        out.append(proposal('SIGNATURE_IMAGE', [box], 'Mực chữ ký dưới chú thích ký tên', 'deid_caption_ink',
+                            'Tiêu chí /deid: mực chữ ký dưới chú thích'))
+    return out
+
+
+def page_proposals(page, values: dict | None = None) -> list:
+    """Every /deid proposal for one page; `values` adds the patient folder's known IDs and codes."""
+    # shortcut: rotated pages skipped (word coords vs display coords); handle when real samples need it
+    if page.rotation:
+        return []
+    known = {'MEDICAL_RECORD_ID': code_values(page), 'PATIENT_ID': patient_id_values(page)}
+    for kind, more in (values or {}).items():
+        known[kind] = known.get(kind, set()) | set(more)
+    # The header rules come first, so a logo that is also barcode-shaped stays HOSPITAL_LOGO.
+    found = (header_proposals(page) + code_image_proposals(page)
+             + value_proposals(page, {kind: sorted(more) for kind, more in known.items()})
+             + bhyt_proposals(page) + staff_short_proposals(page) + caption_ink_proposals(page))
+    unique = {}
+    for q in found:
+        unique.setdefault(str(q['rects']), q)
+    return list(unique.values())

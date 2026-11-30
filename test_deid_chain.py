@@ -241,3 +241,131 @@ class ValueTests(unittest.TestCase):
                 lines = [[(40 + 60 * i, 200, 95 + 60 * i, 210, w, 0, 0, i) for i, w in enumerate(words)]]
                 with patch.object(d, 'lines_of', return_value=lines):
                     self.assertEqual(values_of(None), {'12345678'}, (form, text))
+
+def accented_line(text, form='NFC', x=400, y=600):
+    # helv cannot draw accents, so accented lines are fed in as word tuples.
+    words = unicodedata.normalize(form, text).split()
+    return [[(x + 25 * i, y, x + 22 + 25 * i, y + 10, w, 0, 0, i) for i, w in enumerate(words)]]
+
+def sign(p):
+    p.draw_bezier((400, 650), (430, 620), (450, 680), (480, 640), color=(0, 0, .6), width=1.5)
+
+class TextRuleTests(unittest.TestCase):
+    def test_bhyt_staff_short_and_printed_by(self):
+        doc, p = page_with([(40, 200, 'The BHYT: DN4010123456789'), (40, 215, 'So the BHYT GD 4 01 0123456789'),
+                            (40, 300, 'Paracetamol 500mg (VC.Mau) NV.Thu'), (40, 800, 'Nguoi in: Tran Van Binh, ngay 01/02/2026'),
+                            (40, 330, 'BHYT chi tra 80%')])
+        qs = d.bhyt_proposals(p) + d.staff_short_proposals(p)
+        masked = boxed_text(p, qs)
+        for v in ('DN4010123456789', 'GD', '4', '01', '0123456789', '(VC.Mau)', 'NV.Thu', 'Tran', 'Van', 'Binh,'):
+            self.assertIn(v, masked)
+        for v in ('Paracetamol', '500mg', 'chi', '80%', 'ngay', '01/02/2026'): self.assertNotIn(v, masked)
+
+    def test_signature_ink_under_caption_masked_caption_and_date_kept(self):
+        doc, p = page_with([(380, 600, 'Ngay 01 thang 02 nam 2026'), (390, 615, '(Ky va ghi ro ho ten)')])
+        sign(p)
+        qs = d.caption_ink_proposals(p)
+        self.assertEqual(len(qs), 1); r = fitz.Rect(qs[0]['rects'][0])
+        self.assertTrue(r.contains(fitz.Point(440, 650)))
+        caption = p.search_for('(Ky va ghi ro ho ten)')[0]
+        self.assertGreaterEqual(r.y0, caption.y1 - .5)
+        self.assertEqual((qs[0]['kind'], qs[0]['rule']), ('SIGNATURE_IMAGE', 'deid_caption_ink'))
+
+    def test_page_proposals_dedupe_and_skip_rotated_pages(self):
+        doc, p = page_with([(80, 40, 'BENH VIEN DAI HOC Y HA NOI'), (40, 200, 'Ma NB: 9900000001')], images=[(400, 40, 560, 80)])
+        qs = d.page_proposals(p)
+        rect_lists = [json.dumps(q['rects']) for q in qs]
+        self.assertEqual(len(rect_lists), len(set(rect_lists)))
+        self.assertIn('9900000001', boxed_text(p, qs))
+        p.set_rotation(90); self.assertEqual(d.page_proposals(p), [])
+
+    def test_bhyt_billing_values_and_short_runs_are_kept(self):
+        doc, p = page_with([(40, 200, 'Quy BHYT 50000'), (40, 215, 'Muc huong BHYT: 4'), (40, 230, 'BHYT: 1234567'),
+                            (40, 245, 'Quy BHYT: 150.000 50.000'), (40, 260, 'BHYT 50000 . . . 40000')])
+        self.assertEqual(d.bhyt_proposals(p), [])
+
+    def test_bhyt_card_gives_one_proposal_even_when_punctuated(self):
+        for text, expected in (('BHYT: 12345678', ['12345678']),
+                               ('BHYT: DN4010123456789', ['DN4010123456789']),  # both rules hit this word
+                               ('B.H.Y.T : DN 4 01 0123456789, gia tri', ['DN', '4', '01', '0123456789,']),
+                               ('Ma the (DN4010123456789).', ['(DN4010123456789).'])):
+            doc, p = page_with([(40, 200, text)])
+            qs = d.bhyt_proposals(p)
+            self.assertEqual((len(qs), boxed_text(p, qs)), (1, expected), text)
+            self.assertEqual(qs[0]['kind'], 'HEALTH_INSURANCE_ID')
+
+    def test_organism_names_and_places_are_not_staff_abbreviations(self):
+        kept = ['E.Coli', 'H.Pylori', 'S.Aureus', 'K.Pneumoniae', '(E.Coli),', 'TP.Ha', 'TT.Tram', 'TX.Son']
+        doc, p = page_with([(40, 200 + 15 * i, t) for i, t in enumerate(kept)] + [(40, 500, '(VC.Mau) NV.Thu, KTV.Hoa.')])
+        self.assertEqual(boxed_text(p, d.staff_short_proposals(p)), ['(VC.Mau)', 'NV.Thu,', 'KTV.Hoa.'])
+
+    def test_printed_by_keeps_a_following_date_or_time(self):
+        for tail in ('01/02/2026 14:30', '10:20:05', '14h30', '- 01/02/26', 'NGAY 1'):
+            doc, p = page_with([(40, 800, f'Nguoi in: Tran Van Binh {tail}')])
+            masked = boxed_text(p, d.staff_short_proposals(p))
+            self.assertEqual([w for w in masked if w != '-'], ['Tran', 'Van', 'Binh'], tail)
+        for text in ('Nguoi in: ngay 01/02/2026', 'Nguoi in:', 'Ban in: Tran Van Binh'):
+            doc, p = page_with([(40, 800, text)])
+            self.assertEqual(d.staff_short_proposals(p), [], text)
+
+    def test_staff_rules_match_accented_text_in_both_unicode_forms(self):
+        for form in ('NFC', 'NFD'):
+            for text, expected in (('Người in: Trần Văn Bình, Ngày 01', ['Trần Văn Bình']),
+                                   ('(VC.Máu) ĐD.Hằng', ['VC.Máu', 'ĐD.Hằng'])):
+                with patch.object(d, 'lines_of', return_value=accented_line(text, form)):
+                    found = [unicodedata.normalize('NFC', q['text']) for q in d.staff_short_proposals(None)]
+                self.assertEqual(found, expected, (form, text))
+
+    def test_overlapping_or_touching_captions_make_one_proposal(self):
+        for caption in ('(Ky va ghi ro ho ten)', '(Ky va ghi ro ho, ten)', 'Chu ky, ghi ro ho ten',
+                        'Ky ten - ghi ro ho ten', 'Chu ky:', '(Ky ten)'):
+            doc, p = page_with([(390, 615, caption)]); sign(p)
+            self.assertEqual(len(d.caption_ink_proposals(p)), 1, caption)
+
+    def test_raster_signature_rect_covers_the_ink_tightly(self):
+        ink = fitz.Rect(400, 640, 460, 670)  # inside the caption's x range +/- 45pt
+        doc, p = page_with([(390, 615, '(Ky ten)')], images=[ink])
+        r = fitz.Rect(d.caption_ink_proposals(p)[0]['rects'][0])
+        self.assertTrue(r.contains(ink), r)
+        self.assertTrue((ink + (-2.5, -2.5, 2.5, 2.5)).contains(r), r)
+
+    def test_text_rules_frames_and_batched_grid_under_a_caption_are_not_ink(self):
+        doc, p = page_with([(390, 615, '(Ky ten)'), (390, 665, 'Tran Van Binh')])
+        p.draw_line((360, 630), (480, 630))
+        p.draw_rect(fitz.Rect(360, 640, 480, 700))
+        grid = p.new_shape()  # one path holding several rules and a cell
+        for y in (645, 677, 697): grid.draw_line((362, y), (478, y))
+        grid.draw_line((420, 645), (420, 697)); grid.draw_rect(fitz.Rect(430, 650, 470, 672))
+        grid.finish(width=.5); grid.commit()
+        self.assertEqual(d.caption_ink_proposals(p), [])
+        ink = fitz.Rect(375, 650, 405, 656)
+        p.insert_image(ink, pixmap=GRAY, keep_proportion=False)  # ink inside the frame
+        r = fitz.Rect(d.caption_ink_proposals(p)[0]['rects'][0])
+        self.assertTrue((ink + (-2.5, -2.5, 2.5, 2.5)).contains(r), r)
+
+    def test_specks_no_caption_and_caption_at_the_page_edge_give_nothing(self):
+        for lines, images in (([(390, 615, '(Ky ten)')], [(430, 650, 431.5, 651.5)]),  # under 25 pixels
+                              ([(390, 615, 'Ket luan')], [(400, 640, 470, 670)]),
+                              ([(390, 840, '(Ky ten)')], [])):
+            doc, p = page_with(lines, images=images)
+            self.assertEqual(d.caption_ink_proposals(p), [], lines)
+
+    def test_chu_ky_meaning_cycle_is_not_a_signature_caption(self):
+        doc, p = page_with(images=[(400, 640, 470, 670)])
+        for form in ('NFC', 'NFD'):
+            for text, expected in (('Chu kỳ', 0), ('CHU KỲ', 0), ('Chữ ký', 1), ('CHỮ KÝ', 1), ('(Ký tên)', 1)):
+                with patch.object(d, 'lines_of', return_value=accented_line(text, form)):
+                    self.assertEqual(len(d.caption_ink_proposals(p)), expected, (form, text))
+
+    def test_page_proposals_runs_every_rule_keeps_the_logo_and_adds_folder_values(self):
+        doc, p = page_with([(40, 200, 'Ma NB: 9900000001'), (40, 215, 'BHYT: DN4010123456789'), (40, 230, 'NV.Thu'),
+                            (300, 760, '9900000001 HS-2026-77'), (390, 615, '(Ky ten)')], images=[(400, 40, 560, 80)])
+        sign(p)
+        values = {'MEDICAL_RECORD_ID': ['HS-2026-77'], 'PATIENT_ID': []}
+        qs = d.page_proposals(p, values)
+        self.assertEqual([q['kind'] for q in qs if q['rects'] == [[400, 40, 560, 80]]], ['HOSPITAL_LOGO'])
+        self.assertEqual({q['kind'] for q in qs}, {'HOSPITAL_LOGO', 'PATIENT_ID', 'MEDICAL_RECORD_ID',
+                         'HEALTH_INSURANCE_ID', 'HEALTHCARE_STAFF_NAME', 'SIGNATURE_IMAGE'})
+        self.assertEqual(boxed_text(p, qs).count('9900000001'), 2)  # the page's own ID reaches its repeat
+        self.assertIn('HS-2026-77', boxed_text(p, qs))
+        self.assertEqual(values, {'MEDICAL_RECORD_ID': ['HS-2026-77'], 'PATIENT_ID': []})  # caller's dict untouched
