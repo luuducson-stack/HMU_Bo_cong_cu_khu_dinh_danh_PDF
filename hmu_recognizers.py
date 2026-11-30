@@ -135,6 +135,9 @@ def _valid(entity: str, value: str) -> bool:
         return False
     v_ascii = _strip_accents(v)
     if entity in {"PATIENT_NAME", "HEALTHCARE_STAFF_NAME", "PERSON_NAME_UNCLASSIFIED", "PERSON_NAME"}:
+        # Lab/department headings that start like a surname (Đông, Hồ); OCR garbles the diacritics.
+        if " ".join(_strip_accents(v).split()) in {"dong mau", "ho hap"}:
+            return False
         if v in NAME_BAD_WORDS or v_ascii in NAME_BAD_WORDS or any(x in v_ascii for x in (
             "benh an", "benh vien", "truong dai hoc", "hoc y ha noi", "trung uong",
             "kham benh", "chi dinh", "chuyen khoa", "xet nghiem", "so y te",

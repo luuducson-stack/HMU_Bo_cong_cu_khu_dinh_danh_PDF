@@ -230,6 +230,18 @@ def complete_address_rects(rects, chars):
 
 
 def name_geometry_valid(finding, chars):
+    if _name_boxes_connected(finding,chars):return True
+    # OCR glues the next cell's word ("Năm sinh" label or gender) onto the name; a real given name "Nam" is contiguous and never reaches here.
+    tail=re.search(r'\s+(?:[Nn][aăäåâ]m|NAM|N[ữuü]|NỮ)$',finding.text)
+    if not tail:return False
+    text,end=finding.text,finding.end
+    finding.text,finding.end=text[:tail.start()],end-(len(text)-tail.start())
+    if _name_boxes_connected(finding,chars):return True
+    finding.text,finding.end=text,end
+    return False
+
+
+def _name_boxes_connected(finding, chars):
     boxes=[fitz.Rect(r) for r in span_rects(chars,finding.start,finding.end)]
     if not boxes:return False
     connected=[boxes.pop()]
@@ -1013,7 +1025,7 @@ def boxed_dob_and_bhyt_proposals(page, chars, text, start_idx=0):
             })
 
     # Also check "Số thẻ BHYT" on cover sheet (row y < 310) to cover split BHYT boxes on that row
-    for m_bh in re.finditer(r'(?i)(?:\b202\d\s+(?:s[oố6]\s*)?th[eéẻ]\b(?:\s*BHYT)?|(?:s[oố6]\s*th[eéẻ]\s*|th[eéẻ]\s*)?BHYT(?![^\n]{0,15}gi[aáå]\s*(?:tr[iị]|d[eếé]n)))', text):
+    for m_bh in re.finditer(r'(?i)(?:\b202\d\s+(?:s[oố6]\s*)?th[eéẻ]\b(?:\s*BHYT)?|(?:s[oố6]\s*th[eéẻ]\s*|th[eéẻ]\s*)?BHYT(?![^\n]{0,15}gi[aáå]\s*(?:tr[iị]|d[eếé]n))(?!\s*ch[iìỉ]\s*tr))', text):  # 'BHYT chi trả' = fee table column title
         rs = span_rects(chars, max(m_bh.start(), m_bh.end() - 6), m_bh.end())
         if not rs:
             continue
