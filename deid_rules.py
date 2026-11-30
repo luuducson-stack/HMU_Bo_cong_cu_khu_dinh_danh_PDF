@@ -307,10 +307,12 @@ def caption_ink_proposals(page) -> list:
     if not captions:
         return []
     excluded = _rule_zones(page) + [(w[0] - 2, w[1] - 1, w[2] + 2, w[3] + 1) for words in lines for w in words]
-    # An image with both sides >= 200pt is a clinical picture, which must not be cut.
-    # shortcut: a full-page scan is such an image, so signatures on it are not found; revisit if scans need this rule.
-    pictures = [fitz.Rect(image['bbox']) for image in page.get_image_info()]
-    excluded += [r for r in pictures if min(r.width, r.height) >= 200]
+    # An image with both sides >= 200pt is a clinical picture or a scan background, which must not be cut.
+    # shortcut: a signature that is part of such an image's own pixels is not found; revisit if scans need this rule.
+    large, small = [], []
+    for image in page.get_image_info():
+        r = fitz.Rect(image['bbox'])
+        (large if min(r.width, r.height) >= 200 else small).append(r)
     scale = 150 / 72
     out = []
     for caption in captions:
@@ -319,13 +321,18 @@ def caption_ink_proposals(page) -> list:
             continue
         pix = page.get_pixmap(dpi=150, clip=area, colorspace=fitz.csGRAY, alpha=False)
         left, top, width, height, stride = pix.x, pix.y, pix.width, pix.height, pix.stride  # each read is a slow call
-        gray = bytearray(pix.samples)
-        # Whiten the excluded boxes first, so the ink search itself runs on whole rows of bytes.
-        for x0, y0, x1, y1 in excluded:
-            a, b = max(0, math.floor(x0 * scale) - left), min(width, math.ceil(x1 * scale) - left)
-            if a < b:
-                for row in range(max(0, math.floor(y0 * scale) - top), min(height, math.ceil(y1 * scale) - top)):
-                    gray[row * stride + a:row * stride + b] = b'\xff' * (b - a)
+        samples = pix.samples
+        paper = b'\xff' * len(samples)
+        gray = bytearray(samples)
+        # Prepare the buffer first, so the ink search itself runs on whole rows of bytes. In this order: blank the
+        # large pictures, bring back what smaller images (a signature on a scan) cover, blank rules and text.
+        for zones, source in ((large, paper), (small, samples), (excluded, paper)):
+            for x0, y0, x1, y1 in zones:
+                a, b = max(0, math.floor(x0 * scale) - left), min(width, math.ceil(x1 * scale) - left)
+                if a < b:
+                    for row in range(max(0, math.floor(y0 * scale) - top), min(height, math.ceil(y1 * scale) - top)):
+                        span = slice(row * stride + a, row * stride + b)
+                        gray[span] = source[span]
         ink = gray.translate(_INK)
         if ink.count(1) < 25:
             continue

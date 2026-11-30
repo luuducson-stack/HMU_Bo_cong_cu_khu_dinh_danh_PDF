@@ -341,13 +341,30 @@ class TextRuleTests(unittest.TestCase):
         self.assertTrue((ink + (-2.5, -2.5, 2.5, 2.5)).contains(r), r)
 
     def test_large_picture_under_a_caption_is_not_cut(self):
-        for picture in ((300, 430, 500, 630), (250, 425, 560, 800)):  # exactly 200pt a side, and larger
-            doc, p = page_with([(390, 415, '(Ky ten)')], images=[picture])
-            self.assertEqual(d.caption_ink_proposals(p), [], picture)
+        for pictures in ([(300, 430, 500, 630)], [(250, 425, 560, 800)], [(0, 0, 595, 842)],  # 200pt a side and up
+                         [(0, 0, 595, 842), (300, 430, 560, 640)]):  # one large picture on another
+            doc, p = page_with([(390, 415, '(Ky ten)')], images=pictures)
+            self.assertEqual(d.caption_ink_proposals(p), [], pictures)
         sign_image = fitz.Rect(400, 425, 450, 445)  # a signature between the caption and a picture
         doc, p = page_with([(390, 415, '(Ky ten)')], images=[sign_image, (300, 455, 520, 675)])
         r = fitz.Rect(d.caption_ink_proposals(p)[0]['rects'][0])
         self.assertTrue(r.contains(sign_image) and (sign_image + (-2.5, -2.5, 2.5, 2.5)).contains(r), r)
+
+    def test_signature_image_on_a_scan_background_is_masked(self):
+        # The background is dark too, so a tight rect shows that only the smaller image counted.
+        for signature in (fitz.Rect(400, 640, 460, 670), fitz.Rect(380, 630, 460, 710)):  # signature, stamp
+            doc, p = page_with([(390, 615, '(Ky ten)')], images=[(0, 0, 595, 842), signature])
+            qs = d.caption_ink_proposals(p)
+            self.assertEqual(len(qs), 1, signature)
+            r = fitz.Rect(qs[0]['rects'][0])
+            self.assertTrue(r.contains(signature) and (signature + (-2.5, -2.5, 2.5, 2.5)).contains(r), r)
+
+    def test_blank_small_image_on_a_scan_brings_back_neither_background_nor_text(self):
+        white = fitz.Pixmap(fitz.csRGB, fitz.IRect(0, 0, 8, 8), 0); white.clear_with(255)
+        doc, p = page_with([(390, 615, '(Ky ten)')], images=[(0, 0, 595, 842)])
+        p.insert_image(fitz.Rect(375, 640, 465, 680), pixmap=white, keep_proportion=False)
+        p.insert_text((390, 665), 'Tran Van Binh', fontsize=9)
+        self.assertEqual(d.caption_ink_proposals(p), [])
 
     def test_images_with_a_side_under_200pt_under_a_caption_are_still_masked(self):
         for image in ((400, 425, 460, 455),  # signature
