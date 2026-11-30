@@ -105,9 +105,10 @@ def _is_code(value: str) -> bool:
 
 
 def _code_fallback(words, start, end) -> list:
+    near = [w for w in words if w[0] - end[2] <= 200]  # real values start within 200pt of the label's end
     # MuPDF can split one row into several lines of one block, so compare (block, line), not the block alone.
-    right = [w for w in words if w[5:7] != end[5:7] and abs(w[1] - end[1]) < 4 and w[0] >= end[2]]
-    below = [w for w in words if w[1] - end[1] >= 4 and w[1] - end[3] <= 25 and w[0] >= start[0] - 60]
+    right = [w for w in near if w[5:7] != end[5:7] and abs(w[1] - end[1]) < 4 and w[0] >= end[2]]
+    below = [w for w in near if w[1] - end[1] >= 4 and w[1] - end[3] <= 25 and w[0] >= start[0] - 60]
     return sorted(right, key=lambda w: w[0]) + sorted(below, key=lambda w: (w[1], w[0]))
 
 
@@ -116,8 +117,10 @@ def _id_fallback(words, start, end) -> list:
 
 
 def code_values(page) -> set:
-    """Record and specimen code values that follow a label."""
-    return _labelled_values(page, LABEL, _is_code, _code_fallback)
+    """Record and specimen code values that follow a label; a '/'-joined one also counts part by part."""
+    found = _labelled_values(page, LABEL, _is_code, _code_fallback)
+    parts = {part.strip(_EDGE_PUNCT) for value in found for part in value.split('/')}
+    return found | {part for part in parts if _is_code(part)}
 
 
 def patient_id_values(page) -> set:
@@ -141,12 +144,16 @@ def folder_values(folder: Path) -> dict:
 
 
 def value_proposals(page, values: dict) -> list:
-    """One proposal per whole word equal to a known value, labelled or not."""
+    """One proposal per known value in each word where no letter or digit touches it, labelled or not."""
     kinds = {value: kind for kind, found in values.items() for value in found}
+    # [^\W_] is any letter or digit, accented ones included.
+    patterns = {value: re.compile(rf'(?<![^\W_]){re.escape(value)}(?![^\W_])') for value in kinds}
     out = []
     for word in page.get_text('words'):
-        value = word[4].strip(_EDGE_PUNCT)
-        if value in kinds:
-            out.append(proposal(kinds[value], [word[:4]], value, 'deid_repeated_value',
-                                'Tiêu chí /deid: mã người bệnh/mã hồ sơ, kể cả chỗ lặp trong folder'))
+        box = fitz.Rect(word[:4])
+        for value, pattern in patterns.items():
+            if pattern.search(word[4]):
+                hits = [r for r in page.search_for(value) if (r.tl + r.br) / 2 in box]
+                out.append(proposal(kinds[value], hits or [box], value, 'deid_repeated_value',
+                                    'Tiêu chí /deid: mã người bệnh/mã hồ sơ, kể cả chỗ lặp trong folder'))
     return out

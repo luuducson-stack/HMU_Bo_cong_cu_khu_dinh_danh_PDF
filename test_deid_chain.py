@@ -94,6 +94,10 @@ class CodeImageTests(unittest.TestCase):
         doc, p = page_with(images=[(36, 300, 559, 350), (0, 20, 595, 70), (400, 500, 560, 540)])
         self.assertEqual([q['rects'][0] for q in d.code_image_proposals(p)], [[0, 20, 595, 70], [400, 500, 560, 540]])
 
+def inner_text(p, qs):
+    # Rects are rounded to .001pt and get_textbox counts any overlap, so read sub-word boxes slightly inset.
+    return [p.get_textbox(fitz.Rect(r) + (.01, 0, -.01, 0)).strip() for q in qs for r in q['rects']]
+
 class ValueTests(unittest.TestCase):
     def test_label_values_found_labels_and_drug_names_kept(self):
         doc, p = page_with([(40, 200, 'Ma so benh pham: XN2603-0815'), (40, 215, 'Ma NB: 9900000001'), (40, 230, 'Ma ho so: Clariscan')])
@@ -125,7 +129,36 @@ class ValueTests(unittest.TestCase):
 
     def test_value_match_is_whole_word_only(self):
         doc, p = page_with([(40, 200, 'PLT 1234567 x123456 (123456),')])
-        self.assertEqual(boxed_text(p, d.value_proposals(p, {'PATIENT_ID': ['123456']})), ['(123456),'])
+        self.assertEqual(inner_text(p, d.value_proposals(p, {'PATIENT_ID': ['123456']})), ['123456'])
+
+    def test_glued_value_masks_only_its_own_characters(self):
+        doc, p = page_with([(40, 200, 'BN:123456'), (40, 215, '123456/987654'),
+                            (40, 230, 'x123456 1234567 123456x 9123456')])
+        qs = d.value_proposals(p, {'PATIENT_ID': ['123456', '987654']})
+        self.assertEqual(inner_text(p, qs), ['123456', '123456', '987654'])
+        self.assertEqual([len(q['rects']) for q in qs], [1, 1, 1])  # each word gets only its own hit
+        glued = next(fitz.Rect(w[:4]) for w in p.get_text('words') if w[4] == 'BN:123456')
+        self.assertGreater(qs[0]['rects'][0][0], glued.x0 + 5)  # the prefix stays
+
+    def test_glued_value_without_a_search_hit_masks_the_whole_word(self):
+        doc, p = page_with([(40, 200, 'BN:123456')])
+        with patch.object(fitz.Page, 'search_for', return_value=[]):
+            qs = d.value_proposals(p, {'PATIENT_ID': ['123456']})
+        self.assertEqual(boxed_text(p, qs), ['BN:123456'])
+
+    def test_slash_joined_codes_also_count_part_by_part(self):
+        for value, parts in (('12345678/XN260301/2026', {'12345678', 'XN260301'}),
+                             ('12345678/123456.5/1234', {'12345678'})):  # decimal and short parts stay out
+            doc, p = page_with([(40, 200, f'Ma so ho so: {value}')])
+            self.assertEqual(d.code_values(p), {value} | parts, value)
+
+    def test_code_fallback_reaches_at_most_200pt_right_of_the_label(self):
+        label = (40, 200, 'Ma so benh pham:')
+        edge = max(w[2] for w in page_with([label])[1].get_text('words'))
+        for y in (201, 215):  # same row, line below
+            for gap, expected in ((150, {'12345678'}), (250, set())):
+                doc, p = page_with([label, (edge + gap, y, '12345678')])
+                self.assertEqual(d.code_values(p), expected, (y, gap))
 
     def test_dates_times_decimals_and_short_numbers_are_never_codes(self):
         # A false code is erased from every file in the patient folder.
