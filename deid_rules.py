@@ -47,6 +47,9 @@ def code_image_proposals(page) -> list:
     for image in page.get_image_info():
         x0, y0, x1, y1 = image['bbox']
         w, h = x1 - x0, y1 - y0
+        # Below the letterhead, a full-width image may be a strip of the scan itself; masking it blanks content.
+        if w >= .9 * width and y1 >= .15 * height:
+            continue
         if not (w >= .9 * width and h >= .9 * height) and ((w >= 2.5 * h and h <= 70 and w >= 25) or (12 < w < 80 and 12 < h < 80)):
             out.append(proposal('CODE_IMAGE', [image['bbox']], 'Ảnh mã vạch/QR', 'deid_code_image', 'Tiêu chí /deid: ảnh cỡ mã vạch/QR'))
     return out

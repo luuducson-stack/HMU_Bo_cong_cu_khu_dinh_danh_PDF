@@ -46,3 +46,8 @@ class CodeImageTests(unittest.TestCase):
         rects = [fitz.Rect(q['rects'][0]) for q in d.code_image_proposals(p)]
         self.assertEqual(len(rects), 2)
         self.assertFalse(any(r.intersects(fitz.Rect(60, 400, 400, 700)) for r in rects))
+
+    def test_full_width_strip_masked_only_as_letterhead_banner(self):
+        # A scan stored as horizontal strips must not be blanked; only a top-of-page banner counts.
+        doc, p = page_with(images=[(0, 300, 595, 350), (0, 20, 595, 70)])
+        self.assertEqual([q['rects'][0] for q in d.code_image_proposals(p)], [[0, 20, 595, 70]])
