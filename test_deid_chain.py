@@ -170,6 +170,18 @@ class ValueTests(unittest.TestCase):
             doc, p = page_with([(40, 200, text), (40, 215, '55555555')])
             self.assertEqual(d.code_values(p), {'12345678'}, text)
 
+    def test_code_glued_to_a_date_keeps_only_its_code_part(self):
+        for value, code in (('12345678/12/2026', '12345678'), ('12345678/12/03/2026', '12345678'),
+                            ('123456/1/2026', '123456'), ('XN260312/11/2025', 'XN260312'),
+                            ('12345678/12-03-2026', '12345678'), ('12345678/14h30', '12345678'),
+                            ('2026-03-12/XN260312', 'XN260312')):
+            doc, p = page_with([(40, 200, f'Ma so benh pham: {value}'), (40, 215, '55555555')])
+            self.assertEqual(d.code_values(p), {code}, value)
+
+    def test_tail_of_a_longer_number_is_not_read_as_a_day(self):
+        doc, p = page_with([(40, 200, 'Ma so ho so: 12345678/2026'), (40, 215, '55555555')])
+        self.assertEqual(d.code_values(p), {'12345678/2026', '12345678'})
+
     def test_patient_id_is_looked_for_in_the_next_two_words(self):
         wide = 'W' * 15  # wider than the 90pt same-row fallback, so only the two-word rule can reach past it
         for text, expected in (('Ma NB: BN 9900000001', {'9900000001'}),
@@ -192,7 +204,8 @@ class ValueTests(unittest.TestCase):
                '125.5', '123456.5', '1.250.000', '1234', 'XN-12345',
                '12/03/2026/14h30', '14h30/12/03/2026', 'Ngay12/03/2026', '12-15/03/2026', '12/03/2026-15h',
                '150000-450000', '150.000-450.000', '1000000UI', '12345.67mg', '1000000UI/ml', '450000/ul',
-               '150000-450000UI')
+               '150000-450000UI', 'Thang03/2026', '12/03-15/03', '12.03/26',
+               '150000/mm3', '4500000/mm3', '250000/cm3', '150000/mm3/12/03/2026', '12/03/2026/150000/mm3')
         for value in bad:
             for lines in ([(40, 200, f'Ma so benh pham: {value}')], [(40, 200, 'Ma so benh pham:'), (40, 215, value)]):
                 doc, p = page_with(lines)

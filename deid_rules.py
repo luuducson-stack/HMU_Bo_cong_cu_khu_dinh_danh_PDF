@@ -17,17 +17,24 @@ LABEL = re.compile(r'(?i)(m[ãa]\s*s[ốo]\s*m[ẫa]u|m[ãa]\s*k[ếe]t\s*n[ốo
 VAL = re.compile(r'^(?=.*\d)[A-Za-z0-9][A-Za-z0-9\-/.]{3,}$')
 ID_LABEL = re.compile(r'(?i)m[ãa]\s*(nb|bn|ng[ưu][ờo]i\s*b[ệe]nh|b[ệe]nh\s*nh[âa]n|kh[áa]ch\s*h[àa]ng)\s*:?$')
 ID_VAL = re.compile(r'^\d{6,}$')
-# A d/m/yyyy date anywhere inside a value rules it out.
-_DATE_INSIDE = re.compile(r'\d{1,2}([/.\-])\d{1,2}\1(?:19|20)\d{2}')
-# The rest is matched against the whole value.
-_DATE = r'\d{1,2}[/.\-]\d{1,2}(?:[/.\-](?:\d{4}|\d{2}))?|\d{1,2}[/.\-](?:19|20)\d{2}|\d{4}[/.\-]\d{1,2}[/.\-]\d{1,2}'
-_TIME = r'\d{1,2}[hg]\d{2}(?:(?:ph|p|m)(?:\d{2}s?)?)?'
-_UNIT = r'(?:ui|iu|miu|mui|u|mcg|mg|ug|ng|pg|kg|g|ml|dl|ul|l|mmol|umol|nmol|pmol|mol|meq|mm|cm|copies|cells|cfu|tb|vnd|dong)'
+# A date or time inside a value. The digit boundaries stop the tail of a code number reading as a day.
+_STAMP = re.compile(
+    # d/m/yyyy and d/m/yy; a "yy" followed by a full year is really the month (`mm3/12/03/2026`).
+    r'(?i)(?<!\d)(?:\d{1,2}([/.\-])\d{1,2}\1(?:(?:19|20)\d{2}|\d{2}(?!\1(?:19|20)\d{2}))'
+    r'|(?:19|20)\d{2}([/.\-])\d{1,2}\2\d{1,2}'  # y-m-d
+    r'|\d{1,2}[/.\-](?:19|20)\d{2}'  # m/yyyy
+    r'|\d{1,2}[hg]\d{2}'  # 14h30
+    r')(?!\d)')
+_UNIT = (r'(?:ui|iu|miu|mui|u|mcg|mg|ug|ng|pg|kg|g|ml|dl|ul|fl|l|mmol|umol|nmol|pmol|mol|meq|mmhg'
+         r'|(?:mm|cm|um)[23]?|m[23]|copies|cells|cfu|tb|vnd|dong)')
+# A number or range with its unit; the cap bounds backtracking.
+_QUANTITY = re.compile(rf'(?i)\d+(?:[.\-]\d+)*(?:/?{_UNIT}){{1,3}}')
+# Other shapes that are never a code, matched against a whole value.
+_DAY = r'\d{1,2}[/.\-]\d{1,2}(?:[/.\-](?:\d{4}|\d{2}))?'
 _NOT_CODE = re.compile(
-    rf'(?i)(?:{_DATE}|{_TIME})(?:-(?:{_DATE}|{_TIME}))*'
+    rf'(?:{_DAY})(?:-(?:{_DAY}))*'  # what _STAMP misses: ranges without a year, mixed separators
     r'|\d+(?:\.\d+)+'  # decimals and dot-grouped amounts
-    r'|[\d./\-]*\d-\d[\d./\-]*'  # digit-hyphen-digit ranges with no letters
-    rf'|\d+(?:[.\-]\d+)*(?:/?{_UNIT}){{1,3}}')  # a quantity with its unit; the cap bounds backtracking
+    r'|[\d./\-]*\d-\d[\d./\-]*')  # digit-hyphen-digit ranges with no letters
 _EDGE_PUNCT = ',.;:()'
 
 
@@ -83,9 +90,9 @@ def code_image_proposals(page) -> list:
     return out
 
 
-def _labelled_values(page, label, accept, fallback, reach=None) -> set:
-    """Per label hit: the first acceptable word among the next `reach` words on its line (None: all of them),
-    else among `fallback(words, start, end)`."""
+def _labelled_values(page, label, values_in, fallback, reach=None) -> set:
+    """Per label hit: `values_in` of the first word that yields any, trying the next `reach` words on its line
+    (None: all of them), then `fallback(words, start, end)`."""
     lines = list(lines_of(page))
     words = [word for line in lines for word in line]
     found = set()
@@ -100,17 +107,34 @@ def _labelled_values(page, label, accept, fallback, reach=None) -> set:
             # Detached colons, slashes and dot leaders do not count as words.
             following = [w for w in line[i + 1:] if any(c.isalnum() for c in w[4])][:reach]
             for word in following + fallback(words, start, end):
-                value = word[4].strip(_EDGE_PUNCT)
-                if accept(value):
-                    found.add(value)
+                values = values_in(word[4].strip(_EDGE_PUNCT))
+                if values:
+                    found |= values
                     break
     return found
 
 
 def _is_code(value: str) -> bool:
     # A false code is erased from every file in the patient folder, so doubtful shapes are rejected.
-    return (bool(VAL.match(value)) and sum(c.isdigit() for c in value) >= 6
-            and not _DATE_INSIDE.search(value) and not _NOT_CODE.fullmatch(value.rstrip('-/')))
+    bare = value.rstrip('-/')
+    return (bool(VAL.match(value)) and sum(c.isdigit() for c in value) >= 6 and not _STAMP.search(value)
+            and not _NOT_CODE.fullmatch(bare) and not _QUANTITY.fullmatch(bare))
+
+
+def _codes_in(value: str) -> set:
+    """One word's codes: itself and its '/' parts. A word holding a date or time gives only the parts clear of it."""
+    if _QUANTITY.fullmatch(_STAMP.sub('', value).strip('-/')):
+        return set()  # a measurement, even next to a date: no part of it may count
+    stamps = [match.span() for match in _STAMP.finditer(value)]
+    if not stamps and not _is_code(value):
+        return set()
+    found = set() if stamps else {value}
+    for part in re.finditer(r'[^/]+', value):
+        text = part[0].strip(_EDGE_PUNCT)
+        # The overlap test matters: `2026-15h`, cut from `12/03/2026-15h`, would pass _is_code on its own.
+        if _is_code(text) and not any(a < part.end() and part.start() < b for a, b in stamps):
+            found.add(text)
+    return found
 
 
 def _code_fallback(words, start, end) -> list:
@@ -126,14 +150,13 @@ def _id_fallback(words, start, end) -> list:
 
 
 def code_values(page) -> set:
-    """Record and specimen code values that follow a label; a '/'-joined one also counts part by part."""
-    found = _labelled_values(page, LABEL, _is_code, _code_fallback)
-    parts = {part.strip(_EDGE_PUNCT) for value in found for part in value.split('/')}
-    return found | {part for part in parts if _is_code(part)}
+    """Record and specimen code values that follow a label."""
+    return _labelled_values(page, LABEL, _codes_in, _code_fallback)
 
 
 def patient_id_values(page) -> set:
-    return _labelled_values(page, ID_LABEL, ID_VAL.match, _id_fallback, reach=2)
+    return _labelled_values(page, ID_LABEL, lambda value: {value} if ID_VAL.match(value) else set(),
+                            _id_fallback, reach=2)
 
 
 def folder_values(folder: Path) -> dict:
