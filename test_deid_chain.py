@@ -46,12 +46,19 @@ class HeaderTests(unittest.TestCase):
             self.assertEqual([q['rects'][0] for q in d.header_proposals(p) if q['kind'] == 'HOSPITAL_LOGO'], expected)
 
     def test_hospital_mention_after_clinical_narrative_is_not_a_header(self):
+        # After the first two, each kept line ends its lead-in with a different narrative phrase.
         kept = ['Thoi gian dieu tri tai Benh vien tu ngay 01/02', 'Chuyen den tu Benh vien tuyen duoi vi sot cao',
-                'Vao vien tai Benh vien tuyen huyen', 'Nhap vien Benh vien tinh', 'Ra vien tu Benh vien tinh',
-                'Tien su mo tai Benh vien tinh']
-        masked = ['Kho nha thuoc Benh vien Dai hoc Y', 'BO Y TE - BENH VIEN DA KHOA', 'Benh vien Da khoa - noi dieu tri']
-        doc, p = page_with([(40, 20 + 11 * i, t) for i, t in enumerate(kept + masked)])
-        self.assertEqual([q['text'] for q in d.header_proposals(p)], masked)
+                'Vao vien tai Benh vien tinh', 'Nhap vien tai: Benh vien tinh', 'Ra vien tai - Benh vien tinh',
+                'Chuyen den Benh vien tinh', 'Chuyen tu Benh vien tinh', 'Den tu Benh vien tinh',
+                'Chuyen vien tu Benh vien tinh', 'Chuyen tuyen tu Benh vien tinh']
+        masked = ['Kho nha thuoc Benh vien Dai hoc Y', 'BO Y TE - BENH VIEN DA KHOA', 'Benh vien Da khoa - noi dieu tri',
+                  'PHONG KHAM CHUYEN KHOA - BENH VIEN DA KHOA', 'TRUNG TAM DIEU TRI THEO YEU CAU - BENH VIEN DA KHOA',
+                  'LODEN TU - BENH VIEN DA KHOA']  # 'den tu' only as whole words
+        found = []
+        for text in kept + masked:  # one page each, so every line sits in the header zone
+            doc, p = page_with([(40, 40, text)])
+            found += [q['text'] for q in d.header_proposals(p)]
+        self.assertEqual(found, masked)
 
 class CodeImageTests(unittest.TestCase):
     def test_barcode_and_qr_images_masked_big_medical_image_kept(self):

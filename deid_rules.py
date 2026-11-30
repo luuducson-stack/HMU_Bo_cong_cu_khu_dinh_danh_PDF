@@ -6,8 +6,8 @@ from hmu_recognizers import _strip_accents
 HOSP = re.compile(r'(?i)b[ệe]nh\s*vi[ệe]n|hanoi medical|university hospital|n[ơo]i tri th[ứu]c|s[ởo] y t[ếe]|tr[ưu][ờo]ng đ[ạa]i h[ọo]c|^bm\.\d|m[ẫa]u th[ưu][ờo]ng|^khoa\s+(?!/)[^:]*$|vilas|accreditation')
 # HOSP's literal đ misses unaccented "dai hoc", so a folded copy is matched against folded text.
 _HOSP_FOLDED = re.compile(_strip_accents(HOSP.pattern))
-# One of these before the keyword means clinical narrative ("chuyen tu benh vien ..."), not a letterhead.
-_NARRATIVE = ('dieu tri', 'chuyen', 'vao vien', 'nhap vien', 'ra vien', 'tien su')
+# One of these right before the keyword means clinical narrative ("chuyen tu benh vien ..."), not a letterhead.
+_NARRATIVE_LEAD = re.compile(r'\b(?:dieu tri tai|nhap vien tai|vao vien tai|ra vien tai|chuyen den|chuyen tu|den tu|chuyen vien tu|chuyen tuyen tu)[\W_]*$')
 
 
 def proposal(kind: str, rects: list, text: str, rule: str, provenance: str) -> dict:
@@ -35,7 +35,7 @@ def header_proposals(page) -> list:
         box = [min(w[0] for w in words), min(w[1] for w in words), max(w[2] for w in words), max(w[3] for w in words)]
         match = _HOSP_FOLDED.search(folded)
         if (box[1] < .14 * height and box[0] < .5 * width and match and not folded.lower().startswith('phieu')
-                and not any(s in folded[:match.start()].lower() for s in _NARRATIVE)):
+                and not _NARRATIVE_LEAD.search(folded[:match.start()].lower())):
             out.append(proposal('HOSPITAL_HEADER', [box], text, 'deid_hospital_header', 'Tiêu chí /deid: tên bệnh viện ở đầu trang'))
     for image in page.get_image_info():
         x0, y0, x1, y1 = image['bbox']
