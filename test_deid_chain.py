@@ -40,6 +40,19 @@ class HeaderTests(unittest.TestCase):
         doc, p = page_with(images=[(20, 20, 400, 90), (30, 300, 75, 345)])
         self.assertEqual([q for q in d.header_proposals(p) if q['kind'] == 'HOSPITAL_LOGO'], [])
 
+    def test_large_top_image_is_logo_only_up_to_160_wide(self):
+        for rect, expected in (((30, 5, 230, 115), []), ((30, 10, 170, 110), [[30, 10, 170, 110]])):
+            doc, p = page_with(images=[rect])
+            self.assertEqual([q['rects'][0] for q in d.header_proposals(p) if q['kind'] == 'HOSPITAL_LOGO'], expected)
+
+    def test_hospital_mention_after_clinical_narrative_is_not_a_header(self):
+        kept = ['Thoi gian dieu tri tai Benh vien tu ngay 01/02', 'Chuyen den tu Benh vien tuyen duoi vi sot cao',
+                'Vao vien tai Benh vien tuyen huyen', 'Nhap vien Benh vien tinh', 'Ra vien tu Benh vien tinh',
+                'Tien su mo tai Benh vien tinh']
+        masked = ['Kho nha thuoc Benh vien Dai hoc Y', 'BO Y TE - BENH VIEN DA KHOA', 'Benh vien Da khoa - noi dieu tri']
+        doc, p = page_with([(40, 20 + 11 * i, t) for i, t in enumerate(kept + masked)])
+        self.assertEqual([q['text'] for q in d.header_proposals(p)], masked)
+
 class CodeImageTests(unittest.TestCase):
     def test_barcode_and_qr_images_masked_big_medical_image_kept(self):
         doc, p = page_with(images=[(400, 300, 560, 340), (500, 700, 560, 760), (60, 400, 400, 700)])
@@ -51,3 +64,7 @@ class CodeImageTests(unittest.TestCase):
         # A scan stored as horizontal strips must not be blanked; only a top-of-page banner counts.
         doc, p = page_with(images=[(0, 300, 595, 350), (0, 20, 595, 70)])
         self.assertEqual([q['rects'][0] for q in d.code_image_proposals(p)], [[0, 20, 595, 70]])
+
+    def test_margined_strip_kept_banner_and_mid_page_barcode_masked(self):
+        doc, p = page_with(images=[(36, 300, 559, 350), (0, 20, 595, 70), (400, 500, 560, 540)])
+        self.assertEqual([q['rects'][0] for q in d.code_image_proposals(p)], [[0, 20, 595, 70], [400, 500, 560, 540]])

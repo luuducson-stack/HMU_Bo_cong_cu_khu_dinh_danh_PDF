@@ -6,6 +6,8 @@ from hmu_recognizers import _strip_accents
 HOSP = re.compile(r'(?i)b[ệe]nh\s*vi[ệe]n|hanoi medical|university hospital|n[ơo]i tri th[ứu]c|s[ởo] y t[ếe]|tr[ưu][ờo]ng đ[ạa]i h[ọo]c|^bm\.\d|m[ẫa]u th[ưu][ờo]ng|^khoa\s+(?!/)[^:]*$|vilas|accreditation')
 # HOSP's literal đ misses unaccented "dai hoc", so a folded copy is matched against folded text.
 _HOSP_FOLDED = re.compile(_strip_accents(HOSP.pattern))
+# One of these before the keyword means clinical narrative ("chuyen tu benh vien ..."), not a letterhead.
+_NARRATIVE = ('dieu tri', 'chuyen', 'vao vien', 'nhap vien', 'ra vien', 'tien su')
 
 
 def proposal(kind: str, rects: list, text: str, rule: str, provenance: str) -> dict:
@@ -31,12 +33,15 @@ def header_proposals(page) -> list:
         text = ' '.join(w[4] for w in words)
         folded = _strip_accents(text)
         box = [min(w[0] for w in words), min(w[1] for w in words), max(w[2] for w in words), max(w[3] for w in words)]
-        if (box[1] < .14 * height and box[0] < .5 * width and _HOSP_FOLDED.search(folded)
-                and not folded.lower().startswith('phieu')):
+        match = _HOSP_FOLDED.search(folded)
+        if (box[1] < .14 * height and box[0] < .5 * width and match and not folded.lower().startswith('phieu')
+                and not any(s in folded[:match.start()].lower() for s in _NARRATIVE)):
             out.append(proposal('HOSPITAL_HEADER', [box], text, 'deid_hospital_header', 'Tiêu chí /deid: tên bệnh viện ở đầu trang'))
     for image in page.get_image_info():
         x0, y0, x1, y1 = image['bbox']
-        if y1 < .15 * height and y1 - y0 <= 120 and x1 - x0 < .5 * width:
+        w, h = x1 - x0, y1 - y0
+        # With both sides >= 80, only images up to 160 wide are logos; wider ones are pictures.
+        if y1 < .15 * height and h <= 120 and w < .5 * width and not (min(w, h) >= 80 and w > 160):
             out.append(proposal('HOSPITAL_LOGO', [image['bbox']], 'Logo đầu trang', 'deid_hospital_logo', 'Tiêu chí /deid: logo ở đầu trang'))
     return out
 
@@ -47,9 +52,8 @@ def code_image_proposals(page) -> list:
     for image in page.get_image_info():
         x0, y0, x1, y1 = image['bbox']
         w, h = x1 - x0, y1 - y0
-        # Below the letterhead, a full-width image may be a strip of the scan itself; masking it blanks content.
-        if w >= .9 * width and y1 >= .15 * height:
-            continue
-        if not (w >= .9 * width and h >= .9 * height) and ((w >= 2.5 * h and h <= 70 and w >= 25) or (12 < w < 80 and 12 < h < 80)):
+        # Below the letterhead, a wide flat image may be a strip of the scan itself; masking it blanks content.
+        barcode = w >= 2.5 * h and h <= 70 and w >= 25 and (w <= .6 * width or y1 < .15 * height)
+        if not (w >= .9 * width and h >= .9 * height) and (barcode or (12 < w < 80 and 12 < h < 80)):
             out.append(proposal('CODE_IMAGE', [image['bbox']], 'Ảnh mã vạch/QR', 'deid_code_image', 'Tiêu chí /deid: ảnh cỡ mã vạch/QR'))
     return out
