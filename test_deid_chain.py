@@ -93,3 +93,77 @@ class CodeImageTests(unittest.TestCase):
     def test_margined_strip_kept_banner_and_mid_page_barcode_masked(self):
         doc, p = page_with(images=[(36, 300, 559, 350), (0, 20, 595, 70), (400, 500, 560, 540)])
         self.assertEqual([q['rects'][0] for q in d.code_image_proposals(p)], [[0, 20, 595, 70], [400, 500, 560, 540]])
+
+class ValueTests(unittest.TestCase):
+    def test_label_values_found_labels_and_drug_names_kept(self):
+        doc, p = page_with([(40, 200, 'Ma so benh pham: XN2603-0815'), (40, 215, 'Ma NB: 9900000001'), (40, 230, 'Ma ho so: Clariscan')])
+        self.assertEqual(d.code_values(p), {'XN2603-0815'})
+        self.assertEqual(d.patient_id_values(p), {'9900000001'})
+        qs = d.value_proposals(p, {'MEDICAL_RECORD_ID': ['XN2603-0815'], 'PATIENT_ID': ['9900000001']})
+        self.assertEqual(sorted(boxed_text(p, qs)), ['9900000001', 'XN2603-0815'])
+        self.assertEqual({q['kind'] for q in qs}, {'MEDICAL_RECORD_ID', 'PATIENT_ID'})
+        self.assertTrue(all(q['rule'] == 'deid_repeated_value' and q['text'] in boxed_text(p, [q]) and 'id' not in q for q in qs))
+
+    def test_folder_values_reach_unlabelled_repeats(self):
+        with tempfile.TemporaryDirectory() as td:
+            folder = Path(td) / '9900000001_NGUYEN_VAN_A'; folder.mkdir()
+            for name, text in (('a.pdf', 'Ma NB: 9900000001'), ('b.pdf', 'Ma so ho so: HS-2026-77')):
+                doc, _ = page_with([(40, 200, text)]); doc.save(folder / name)
+            (folder / 'broken.pdf').write_bytes(b'not a pdf')
+            values = d.folder_values(folder)
+            self.assertEqual(values, {'MEDICAL_RECORD_ID': ['HS-2026-77'], 'PATIENT_ID': ['9900000001']})
+            doc, p = page_with([(300, 760, '9900000001'), (300, 775, 'HS-2026-77')])
+            self.assertEqual(len(d.value_proposals(p, values)), 2)
+
+    def test_folder_values_skip_locked_files_and_subfolders(self):
+        with tempfile.TemporaryDirectory() as td:
+            folder = Path(td); (folder / 'sub').mkdir()
+            doc, _ = page_with([(40, 200, 'Ma NB: 9900000001')])
+            doc.save(folder / 'locked.pdf', encryption=fitz.PDF_ENCRYPT_AES_256, user_pw='u', owner_pw='o')
+            doc.save(folder / 'sub' / 'nested.pdf')
+            self.assertEqual(d.folder_values(folder), {'MEDICAL_RECORD_ID': [], 'PATIENT_ID': []})
+
+    def test_value_match_is_whole_word_only(self):
+        doc, p = page_with([(40, 200, 'PLT 1234567 x123456 (123456),')])
+        self.assertEqual(boxed_text(p, d.value_proposals(p, {'PATIENT_ID': ['123456']})), ['(123456),'])
+
+    def test_dates_times_decimals_and_short_numbers_are_never_codes(self):
+        # A false code is erased from every file in the patient folder.
+        bad = ('12/03/2026', '12.03.2026', '12-03-2026', '12/03/26', '2026-03-12', '03/2026', '12/03/2026.', '12/03/2026-',
+               '01/02/2026-05/02/2026', '08h30-09h15', '14h30-12/03/2026', '14h30p25', '14:30:25',
+               '125.5', '123456.5', '1.250.000', '1234', 'XN-12345')
+        for value in bad:
+            for lines in ([(40, 200, f'Ma so benh pham: {value}')], [(40, 200, 'Ma so benh pham:'), (40, 215, value)]):
+                doc, p = page_with(lines)
+                self.assertEqual(d.code_values(p), set(), lines)
+
+    def test_real_code_shapes_and_every_label_accepted(self):
+        labels = ('Ma so mau:', 'Ma ket noi:', 'So ho so/So BA:', 'Ma HS:', 'So BP:', 'Ma so benh pham :')
+        values = ('12345678', '1234567890', 'XN2603-0815', '26H1234567', 'GPB/26.12345', '26-12345678')
+        for label, value in zip(labels, values):
+            doc, p = page_with([(40, 200, f'{label} {value}.'), (40, 215, '55555555')])  # the line below must not win
+            self.assertEqual(d.code_values(p), {value}, label)
+
+    def test_code_fallback_takes_one_value_right_of_or_just_below_the_label(self):
+        def codes(*lines): return d.code_values(page_with([(200, 200, 'Ma so benh pham:'), *lines])[1])
+        self.assertEqual(codes((160, 215, '12345678')), {'12345678'})  # below, a little to the left
+        self.assertEqual(codes((420, 201, '12345678')), {'12345678'})  # same row, separate text line
+        self.assertEqual(codes((200, 212, '12345678'), (200, 224, '87654321')), {'12345678'})
+        for far in ((100, 215), (200, 245), (40, 201), (200, 185)):  # too far left or below, left on the row, above
+            self.assertEqual(codes((*far, '12345678')), set(), far)
+
+    def test_patient_id_fallback_is_same_row_within_90pt(self):
+        def ids(*lines): return d.patient_id_values(page_with([(40, 200, 'Ma NB:'), *lines])[1])
+        self.assertEqual(ids((110, 202, '9900000001')), {'9900000001'})
+        self.assertEqual(ids((200, 202, '9900000001')), set())
+        self.assertEqual(ids((40, 215, '9900000001')), set())
+
+    def test_accented_labels_match_in_both_unicode_forms(self):
+        cases = ((d.code_values, 'Mã số bệnh phẩm: 12345678'), (d.code_values, 'SỐ HỒ SƠ: 12345678'),
+                 (d.patient_id_values, 'Mã người bệnh: 12345678'), (d.patient_id_values, 'MÃ BỆNH NHÂN: 12345678'))
+        for values_of, text in cases:
+            for form in ('NFC', 'NFD'):  # helv cannot draw accents, so words are fed in as tuples
+                words = unicodedata.normalize(form, text).split()
+                lines = [[(40 + 60 * i, 200, 95 + 60 * i, 210, w, 0, 0, i) for i, w in enumerate(words)]]
+                with patch.object(d, 'lines_of', return_value=lines):
+                    self.assertEqual(values_of(None), {'12345678'}, (form, text))

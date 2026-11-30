@@ -1,6 +1,9 @@
 """Port of /deid skill scripts 8–12 as page-level proposals; run inside engine.prepare so QC verifies them."""
 import re
 import unicodedata
+from pathlib import Path
+
+import fitz
 
 from hmu_recognizers import _strip_accents
 
@@ -9,6 +12,16 @@ HOSP = re.compile(r'(?i)b[ệe]nh\s*vi[ệe]n|hanoi medical|university hospital|
 _HOSP_FOLDED = re.compile(_strip_accents(HOSP.pattern))
 # One of these right before the keyword means clinical narrative ("chuyen tu benh vien ..."), not a letterhead.
 _NARRATIVE_LEAD = re.compile(r'\b(?:dieu tri tai|nhap vien tai|vao vien tai|ra vien tai|chuyen den|chuyen tu|den tu|chuyen vien tu|chuyen tuyen tu)[\W_]*$')
+
+LABEL = re.compile(r'(?i)(m[ãa]\s*s[ốo]\s*m[ẫa]u|m[ãa]\s*k[ếe]t\s*n[ốo]i|s[ốo]\s*h[ồo]\s*s[ơo]\s*/\s*s[ốo]\s*ba|(m[ãa]|s[ốo])\s*(s[ốo]\s*)?(b[ệe]nh\s*ph[ẩa]m|h[ồo]\s*s[ơo]|hs|bp))\s*[:/]?$')
+VAL = re.compile(r'^(?=.*\d)[A-Za-z0-9][A-Za-z0-9\-/.]{3,}$')
+ID_LABEL = re.compile(r'(?i)m[ãa]\s*(nb|bn|ng[ưu][ờo]i\s*b[ệe]nh|b[ệe]nh\s*nh[âa]n|kh[áa]ch\s*h[àa]ng)\s*:?$')
+ID_VAL = re.compile(r'^\d{6,}$')
+# Matched against the whole value: dates, times, ranges of either, decimals and dot-grouped amounts.
+_DATE = r'\d{1,2}[/.\-]\d{1,2}(?:[/.\-](?:\d{4}|\d{2}))?|\d{1,2}[/.\-](?:19|20)\d{2}|\d{4}[/.\-]\d{1,2}[/.\-]\d{1,2}'
+_TIME = r'\d{1,2}[hg]\d{2}(?:(?:ph|p|m)(?:\d{2}s?)?)?'
+_NOT_CODE = re.compile(rf'(?i)(?:{_DATE}|{_TIME})(?:-(?:{_DATE}|{_TIME}))*|\d+(?:\.\d+)+')
+_EDGE_PUNCT = ',.;:()'
 
 
 def proposal(kind: str, rects: list, text: str, rule: str, provenance: str) -> dict:
@@ -60,4 +73,80 @@ def code_image_proposals(page) -> list:
         barcode = w >= 2.5 * h and h <= 70 and w >= 25 and (w <= .6 * width or y1 < .15 * height)
         if not (w >= .9 * width and h >= .9 * height) and (barcode or (12 < w < 80 and 12 < h < 80)):
             out.append(proposal('CODE_IMAGE', [image['bbox']], 'Ảnh mã vạch/QR', 'deid_code_image', 'Tiêu chí /deid: ảnh cỡ mã vạch/QR'))
+    return out
+
+
+def _labelled_values(page, label, accept, fallback) -> set:
+    """Per label hit: the next word on its line, else the first acceptable word among `fallback(words, start, end)`."""
+    lines = list(lines_of(page))
+    words = [word for line in lines for word in line]
+    found = set()
+    for line in lines:
+        for i, end in enumerate(line):
+            window = line[max(0, i - 3):i + 1]
+            text = unicodedata.normalize('NFC', ' '.join(w[4] for w in window))
+            match = label.search(text)
+            if not match:
+                continue
+            start = window[text[:match.start()].count(' ')]
+            # A detached colon or dot leader still belongs to the label.
+            following = [w for w in line[i + 1:] if w[4].strip(':/.…_-')][:1]
+            for word in following + fallback(words, start, end):
+                value = word[4].strip(_EDGE_PUNCT)
+                if accept(value):
+                    found.add(value)
+                    break
+    return found
+
+
+def _is_code(value: str) -> bool:
+    # A false code is erased from every file in the patient folder, so doubtful shapes are rejected.
+    return bool(VAL.match(value)) and sum(c.isdigit() for c in value) >= 6 and not _NOT_CODE.fullmatch(value.rstrip('-/'))
+
+
+def _code_fallback(words, start, end) -> list:
+    # MuPDF can split one row into several lines of one block, so compare (block, line), not the block alone.
+    right = [w for w in words if w[5:7] != end[5:7] and abs(w[1] - end[1]) < 4 and w[0] >= end[2]]
+    below = [w for w in words if w[1] - end[1] >= 4 and w[1] - end[3] <= 25 and w[0] >= start[0] - 60]
+    return sorted(right, key=lambda w: w[0]) + sorted(below, key=lambda w: (w[1], w[0]))
+
+
+def _id_fallback(words, start, end) -> list:
+    return sorted((w for w in words if abs(w[1] - end[1]) < 4 and 0 <= w[0] - end[2] <= 90), key=lambda w: w[0])
+
+
+def code_values(page) -> set:
+    """Record and specimen code values that follow a label."""
+    return _labelled_values(page, LABEL, _is_code, _code_fallback)
+
+
+def patient_id_values(page) -> set:
+    return _labelled_values(page, ID_LABEL, ID_VAL.match, _id_fallback)
+
+
+def folder_values(folder: Path) -> dict:
+    """Labelled values from the text layer of every PDF directly in `folder`."""
+    codes, ids = set(), set()
+    for path in folder.glob('*.pdf'):
+        try:
+            with fitz.open(path) as doc:
+                if doc.needs_pass:
+                    continue
+                for page in doc:
+                    codes |= code_values(page)
+                    ids |= patient_id_values(page)
+        except (OSError, RuntimeError, ValueError, fitz.mupdf.FzErrorBase):
+            continue  # an unreadable file only contributes no values
+    return {'MEDICAL_RECORD_ID': sorted(codes), 'PATIENT_ID': sorted(ids)}
+
+
+def value_proposals(page, values: dict) -> list:
+    """One proposal per whole word equal to a known value, labelled or not."""
+    kinds = {value: kind for kind, found in values.items() for value in found}
+    out = []
+    for word in page.get_text('words'):
+        value = word[4].strip(_EDGE_PUNCT)
+        if value in kinds:
+            out.append(proposal(kinds[value], [word[:4]], value, 'deid_repeated_value',
+                                'Tiêu chí /deid: mã người bệnh/mã hồ sơ, kể cả chỗ lặp trong folder'))
     return out
