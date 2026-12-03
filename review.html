@@ -351,7 +351,8 @@ function acceptState(r,preservePage){
 }
 function setWorking(on){working=on;document.querySelectorAll('button,input,select,textarea').forEach(e=>e.disabled=on);renderBatch();updateWorkspace();updateSelectAllControl();syncWorkspaceApproval()}
 function setMode(mode){
- if(workspaceMode!==mode){
+ const changed=workspaceMode!==mode;
+ if(changed){
   const destination=$('folderDestination');
   folderDestinations[workspaceMode]=destination.value;
   destination.value=folderDestinations[mode];
@@ -360,7 +361,8 @@ function setMode(mode){
  }
  workspaceMode=mode;
  updateWorkspace();
- if(mode==='batch'&&currentWorkspace)loadWorkspaceIssues();
+ // Only on a real change: every queue file open calls setMode('batch'), and a load rescans the workspace.
+ if(changed&&mode==='batch'&&currentWorkspace)loadWorkspaceIssues();
  if(!data)status(mode==='batch'?'Nhập đường dẫn để thêm PDF vào hàng đợi':'Chọn PDF hoặc nhập đường dẫn của một ca');
 }
 function queueReviewRows(){return batchRows.filter(r=>r.id===queueId||!r.state||['NEEDS_REVIEW','READY'].includes(r.state))}
@@ -414,6 +416,7 @@ $('initWorkspace').onclick=async()=>{
   setWorking(true);
   const r=await request('/workspace/init',JSON.stringify({workspace_name:name}));
   applyWorkspace(r);
+  if(workspaceMode==='batch')loadWorkspaceIssues();
   const msg='Đã kết nối Workspace: '+r.workspace_name;
   status(msg);
   notify(msg,'success');
@@ -975,7 +978,8 @@ async function refreshBatch(){
      seenFailedJobs.set(j.id,j.updated);
      notify(formatErrorToast(j.error_detail||j.error,j.source_name),'err');
     }
-   }else if(retryingIds.has(j.id)&&j.state==='NEEDS_REVIEW'&&!autoOpenedRetries.has(j.id)){
+   // Not marked as handled while the approval dialog is open, so it still opens afterwards.
+   }else if(wsShownDigest===null&&retryingIds.has(j.id)&&j.state==='NEEDS_REVIEW'&&!autoOpenedRetries.has(j.id)){
     autoOpenedRetries.add(j.id);
     if(!autoOpenId)autoOpenId=j.id;
    }
@@ -1148,6 +1152,8 @@ async function confirmWorkspaceApproval(){
  const message='Đã duyệt '+r.approved+' file ('+r.accepted_files.length+' file chấp nhận cảnh báo). Danh sách: '+r.report+'. Bấm "Xuất các PDF đã duyệt" để xuất.';
  const skipped=r.skipped.length?' Bỏ qua '+r.skipped.length+' file: '+r.skipped.map(s=>s.source_name+' — '+s.reason).join('; '):'';
  await refreshBatch();
+ // Approval bumps revisions: reload the open job (before the messages, which opening would overwrite).
+ if(queueId&&!dirty)await openBatch(queueId);
  showResult($('batchResult'),message,r.skipped,batchReviewAction);
  status(message);
  notify(message+skipped,'success');

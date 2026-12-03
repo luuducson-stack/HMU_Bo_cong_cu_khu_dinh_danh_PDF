@@ -99,6 +99,7 @@ const consent=name=>{$('wsReviewer').value=name;$('wsConsent').checked=true;run(
  run('setWorking(false);handleShortcutKeydown(key)');
  assert.equal($('wsApproveConfirm').disabled,true);
  assert.equal($('wsApproveDialog').classList.contains('hide'),false);
+ run("opened=[];openBatch=async id=>{opened.push(id)};queueId='q';dirty=false");
  calls=[];
  answer({ok:true,json:async()=>({approved:1,accepted_files:[{id:'b'}],skipped:[{id:'n',source_name:'n.pdf',reason:'Lỗi xử lý'}],report:'R.md'})});
  await first;await second;
@@ -108,6 +109,18 @@ const consent=name=>{$('wsReviewer').value=name;$('wsConsent').checked=true;run(
  assert.ok(toast.includes('n.pdf — Lỗi xử lý'));
  assert.ok(text($('batchResult')).includes('n.pdf — Lỗi xử lý'));
  assert.equal(asked('/batch/status').length,1);assert.equal(asked('/batch/workspace_issues').length,1);
+ assert.deepEqual([...run('opened')],['q'],'the open job is reloaded to get its new revision');
+
+ // ...but unsaved edits made while the request ran are never overwritten
+ run('opened=[];openWorkspaceApproval()');consent('BS A');
+ approval=()=>new Promise(res=>{answer=res});
+ const third=run('confirmWorkspaceApproval()');
+ await new Promise(setImmediate);
+ run('dirty=true');
+ answer({ok:true,json:async()=>({approved:1,accepted_files:[],skipped:[],report:'R.md'})});
+ await third;
+ assert.deepEqual([...run('opened')],[]);
+ run('dirty=false');
 
  // 5. refusal reloads the list and unticks consent
  run('openWorkspaceApproval()');consent('BS A');
@@ -117,12 +130,36 @@ const consent=name=>{$('wsReviewer').value=name;$('wsConsent').checked=true;run(
  assert.equal(asked('/batch/workspace_issues').length,1);
  assert.equal($('wsConsent').checked,false);
  assert.equal($('wsApproveConfirm').disabled,true);
+ assert.deepEqual([...run('opened')],[],'a refused approval reopens nothing');
+
+ // a retried job is not auto-opened under the dialog; it opens once the dialog is closed
+ run("queueId=null;retryingIds.add('r')");
+ const normal=ctx.fetch;
+ ctx.fetch=async(path,opts)=>path==='/batch/status'?{ok:true,json:async()=>({jobs:[{id:'r',source_name:'r.pdf',pages:1,state:'NEEDS_REVIEW'}],coordinator:{active:0}})}:normal(path,opts);
+ run('openWorkspaceApproval()');
+ await run('refreshBatch()');
+ assert.deepEqual([...run('opened')],[]);
+ run('closeWorkspaceApproval()');
+ await run('refreshBatch()');
+ assert.deepEqual([...run('opened')],['r']);
+ ctx.fetch=normal;
 
  // reload triggers: entering batch mode, and the queue going from busy to idle
- run("currentWorkspace=null");calls=[];run("setMode('batch')");
+ run("currentWorkspace=null;setMode('local')");calls=[];run("setMode('batch')");
  assert.equal(asked('/batch/workspace_issues').length,0);
- run("currentWorkspace={}");run("setMode('batch')");
+ run("currentWorkspace={};setMode('local');setMode('batch')");
  assert.equal(asked('/batch/workspace_issues').length,1);
+ run("setMode('batch')");
+ assert.equal(asked('/batch/workspace_issues').length,1,'same mode again fetches nothing');
+ const base=ctx.fetch;
+ ctx.fetch=async(path,opts)=>path==='/workspace/init'?{ok:true,json:async()=>({workspace_name:'W'})}:base(path,opts);
+ $('workspaceName').value='W';
+ calls=[];await run("$('initWorkspace').onclick()");
+ assert.equal(asked('/batch/workspace_issues').length,1,'connecting a workspace in batch mode reloads');
+ run("setMode('local')");calls=[];await run("$('initWorkspace').onclick()");
+ assert.equal(asked('/batch/workspace_issues').length,0);
+ run("setMode('batch')");
+ ctx.fetch=base;
  calls=[];run('lastCoordinator={active:2}');await run('refreshBatch()');await run('refreshBatch()');
  assert.equal(asked('/batch/workspace_issues').length,1);
 
