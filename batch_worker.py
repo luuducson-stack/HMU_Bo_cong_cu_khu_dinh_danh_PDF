@@ -71,7 +71,11 @@ def folder_deid_values(row):
 
 # Labelled-anchor rules: the value follows an explicit label ("Địa chỉ:", "Điện thoại:"...) so masking it is safe.
 FEEDBACK_RULES = {'v20_strict_field', 'v20_inline_patient_field', 'patient_phone_anchor', 'bhyt_anchor', 'yob_anchor',
-                  'workflow_document_known_review'}
+                  'workflow_document_known_review',
+                  # values and names already known for this patient, read again on the output
+                  'qc_leaked_value', 'qc_folder_name_pair'}
+# Identifiers recognisable by their own format, unless the finding still needs context.
+FEEDBACK_KINDS = {'HEALTH_INSURANCE_ID', 'NATIONAL_ID', 'PHONE_NUMBER_VN', 'CONTACT_PHONE', 'EMAIL'}
 
 
 FEEDBACK_PASSES = 2  # a known value masked in pass 1 can show up again elsewhere on the page and only then be read by QC
@@ -81,6 +85,7 @@ def feedback_candidates(findings):
     """Findings the output OCR still reads that are certain enough to mask without a human (never unlabelled names)."""
     return [f for f in findings if f.get('reason') == 'visible_output_candidate' and f.get('rects')
             and (f.get('rule') in FEEDBACK_RULES
+                 or (f.get('kind') in FEEDBACK_KINDS and f.get('review_status') != 'CONTEXT_REQUIRED')
                  # an address value already masked elsewhere, read again with OCR accent noise: same value, safe to mask
                  or (f.get('kind') == 'ADDRESS_VN' and f.get('rule') == 'workflow_known_accent_variant_review'))]
 

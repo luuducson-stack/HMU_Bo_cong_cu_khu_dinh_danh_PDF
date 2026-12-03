@@ -6,8 +6,10 @@ from pathlib import Path
 import re
 import tempfile
 import time
+import unicodedata
 
 import fitz
+import deid_rules
 import engine
 import hmu_recognizers as recognizers
 from ocr_helper import ocr_pdf_pages, ocr_settings_fingerprint
@@ -16,6 +18,9 @@ PII_TYPES={'PATIENT_NAME','PATIENT_NAME_REVIEW','RELATIVE_NAME','HEALTHCARE_STAF
            'PERSON_NAME','PERSON_NAME_UNCLASSIFIED','DATE_OF_BIRTH','YEAR_OF_BIRTH',
            'ADDRESS_VN','PHONE_NUMBER_VN','CONTACT_PHONE','NATIONAL_ID','HEALTH_INSURANCE_ID',
            'EMAIL','ACCESS_CREDENTIAL'}
+DEID_KINDS={'HOSPITAL_HEADER','HOSPITAL_LOGO','PATIENT_ID','MEDICAL_RECORD_ID','CODE_IMAGE'}
+# Export removes only the image under these boxes, so text there can stay readable: they prove no masking by themselves.
+IMAGE_FRAME_KINDS={'CODE_IMAGE','HOSPITAL_LOGO'}
 
 
 def verifier_fingerprint():
@@ -61,6 +66,49 @@ def _covered(rect, masks):
                 (r[0],b,a,d),(c,b,r[2],d)) if x[0]<x[2] and x[1]<x[3])
         remaining=parts
     return not remaining
+
+
+def _masks(page,skip=frozenset()):
+    return [r for q in page['proposals'] if q['selected'] and q['kind'] not in {'WATERMARK_TEXT',*skip}
+            for r in q['rects']]+page['manual_rects']
+
+
+def _blocks_when_unselected(q):
+    return q['kind'] in PII_TYPES|DEID_KINDS|{'BARCODE_CANDIDATE'} or q.get('rule','').startswith('deid_')
+
+
+def _visible(page,kind,text,rects,rule):
+    return dict(page=page,kind=kind,text=text,rects=rects,score=1,rule=rule,
+                reason='visible_output_candidate',review_status='PENDING_REVIEW')
+
+
+def leaked_value_findings(review,maps):
+    """ID values masked somewhere in this file that the output OCR still reads, on any page."""
+    # shortcut: a card number printed in spaced groups fails VAL and is not searched; add it if real files show that.
+    values={q['text']:q['kind'] for page in review['pages'] for q in page['proposals']
+            if q['selected'] and q['kind'] in {'PATIENT_ID','MEDICAL_RECORD_ID','HEALTH_INSURANCE_ID'}
+            and deid_rules.VAL.match(q.get('text',''))}
+    return [_visible(pn,kind,value,engine.span_rects(chars,*m.span()),'qc_leaked_value')
+            for pn,(text,chars) in sorted(maps.items()) for value,kind in sorted(values.items())
+            # [^\W_] is any letter or digit: the value must not be part of a longer number or word.
+            for m in re.finditer(rf'(?<![^\W_]){re.escape(value)}(?![^\W_])',text,re.IGNORECASE)]
+
+
+def folder_name_findings(pn,text,chars,names):
+    """Neighbouring capitalised words in the patient folder name's own order.
+
+    These are masked without a human, and folded clinical phrases collide with name words, so one word alone,
+    lowercase words or another order never count.
+    """
+    fold=lambda value:recognizers._strip_accents(value).lower()
+    pairs={pair for name in names for tokens in [fold(name).split()] for pair in zip(tokens,tokens[1:])
+           if min(map(len,pair))>=2}
+    words=[(m,re.sub(r'^[\W_]+|[\W_]+$','',unicodedata.normalize('NFC',m[0]))) for m in re.finditer(r'\S+',text)]
+    hits=set()
+    for i,((_,a),(_,b)) in enumerate(zip(words,words[1:])):
+        if a[:1].isupper() and b[:1].isupper() and (fold(a),fold(b)) in pairs:hits|={i,i+1}
+    return [_visible(pn,'PATIENT_NAME',words[i][1],engine.span_rects(chars,*words[i][0].span()),'qc_folder_name_pair')
+            for i in sorted(hits)]
 
 
 def _has_ink(pix,rects,threshold):
@@ -110,13 +158,14 @@ def verify_output(job: Path, pdf: Path, *, expected_revision: int, ocr_workers: 
                 progress_cb=(lambda done,total:progress_cb(f'Kiểm PDF {done}/{total} trang')) if progress_cb else None)
             for ref in review['pages']:
                 cells=[q for q in ref['proposals'] if q['selected'] and q.get('rule')=='explicit_identity_column_cell']
-                masks=[r for q in ref['proposals'] if q['selected'] and q['kind']!='WATERMARK_TEXT' for r in q['rects']]+ref['manual_rects']
+                masks=_masks(ref,IMAGE_FRAME_KINDS);painted=_masks(ref)
                 near=[]
                 for q in ref['proposals']:
-                    if q['kind'] not in PII_TYPES or q['selected'] or not q['rects']:continue
+                    if not _blocks_when_unselected(q) or q['selected'] or not q['rects']:continue
                     if all(_covered(r,masks) for r in q['rects']):continue
                     # OCR boxes can overshoot a selected field by a fraction of a point; pixels must prove the whole box blank.
-                    if all(r[2]-r[0]>1 and r[3]-r[1]>1 and _covered([r[0]+.5,r[1]+.5,r[2]-.5,r[3]-.5],masks) for r in q['rects']):near.append(q)
+                    # Image frames count here only because the pixel proof below decides.
+                    if all(r[2]-r[0]>1 and r[3]-r[1]>1 and _covered([r[0]+.5,r[1]+.5,r[2]-.5,r[3]-.5],painted) for r in q['rects']):near.append(q)
                 if not cells and not near:continue
                 pix=fitz.Pixmap(str(Path(temporary)/f"{ref['page']}.png"))
                 for q in near:
@@ -149,10 +198,13 @@ def verify_output(job: Path, pdf: Path, *, expected_revision: int, ocr_workers: 
                 if f.entity_type not in PII_TYPES:continue
                 findings.append(dict(page=pn,kind=f.entity_type,text=f.text,rects=engine.span_rects(chars,f.start,f.end),
                     score=f.score,rule=f.rule,reason='visible_output_candidate',review_status=f.review_status))
+        findings+=leaked_value_findings(review,maps)
+        names=review.get('case_seeds',{}).get('PATIENT_NAME',[])
+        for pn,(text,chars) in sorted(maps.items()):findings+=folder_name_findings(pn,text,chars,names)
         for page in review['pages']:
-            masks=[r for q in page['proposals'] if q['selected'] and q['kind']!='WATERMARK_TEXT' for r in q['rects']]+page['manual_rects']
+            masks=_masks(page,IMAGE_FRAME_KINDS)
             for q in page['proposals']:
-                if q['kind'] in PII_TYPES and not q['selected'] and (page['page'],q['id']) not in erased_source and not all(_covered(r,masks) for r in q['rects']):
+                if _blocks_when_unselected(q) and not q['selected'] and (page['page'],q['id']) not in erased_source and not all(_covered(r,masks) for r in q['rects']):
                     findings.append(dict(page=page['page'],kind=q['kind'],text=q.get('text',''),rects=q['rects'],
                         score=q.get('score'),rule=q.get('rule',''),reason='unselected_source_candidate',proposal_id=q['id']))
     unique={}

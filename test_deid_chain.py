@@ -718,3 +718,102 @@ class EngineIntegrationTests(unittest.TestCase):
             with self.assertRaises(Stop):
                 batch_worker.process_job(row, ocr_workers=1, render_workers=1)
         self.assertEqual(prepare.call_args.kwargs['deid_values']['MEDICAL_RECORD_ID'], ['XN2603-0815'])
+
+class QcTests(unittest.TestCase):
+    def review(self, kind='PATIENT_ID', value='9900000001', selected=True):
+        return {'case_seeds': {'PATIENT_NAME': ['TRẦN VĂN MẪU']},
+                'pages': [{'page': 1, 'manual_rects': [], 'proposals': [
+                    {'id': 'p1-deid0', 'kind': kind, 'text': value, 'selected': selected, 'rects': [[40, 690, 120, 702]], 'rule': 'deid_label_value'}]}]}
+
+    def leaks(self, line, **kw):
+        _, p = page_with([(40, 700, line)])
+        return output_qc.leaked_value_findings(self.review(**kw), {1: engine.char_map(p)})
+
+    def test_leaked_value_reported_with_rects(self):
+        fs = self.leaks('Ma NB 9900000001')
+        self.assertEqual([(f['page'], f['kind'], f['rule'], f['reason']) for f in fs], [(1, 'PATIENT_ID', 'qc_leaked_value', 'visible_output_candidate')])
+        self.assertTrue(fs[0]['rects'])
+
+    def test_masked_value_gives_no_finding(self):
+        self.assertEqual(self.leaks('Ma NB'), [])
+
+    def test_leaked_value_matches_whole_words_only(self):
+        for line in ('Ref 199000000012', 'Ref A9900000001', 'Ref 9900000001B'):
+            self.assertEqual(self.leaks(line), [], line)
+        self.assertEqual([f['text'] for f in self.leaks('NB:9900000001')], ['9900000001'])
+
+    def test_deselected_or_other_kind_values_are_not_searched(self):
+        self.assertEqual(self.leaks('Ma NB 9900000001', selected=False), [])
+        self.assertEqual(self.leaks('Ma NB 9900000001', kind='NATIONAL_ID'), [])
+
+    def folder(self, line):
+        _, p = page_with([(40, 100, line)])
+        return output_qc.folder_name_findings(1, *engine.char_map(p), ['TRẦN VĂN MẪU'])
+
+    def test_folder_name_pair_found_single_token_ignored(self):
+        fs = self.folder('Nguoi benh: Van Mau da kham. Van ban')
+        self.assertEqual(sorted(f['text'] for f in fs), ['Mau', 'Van'])
+        self.assertTrue(all(f['rule'] == 'qc_folder_name_pair' and f['rects'] for f in fs))
+
+    def test_folder_name_needs_capitals_and_name_order(self):
+        for line in ('van mau', 'Van mau', 'van Mau', 'Mau Van', 'Tran Mau'):
+            self.assertEqual(self.folder(line), [], line)
+
+    def test_folder_name_third_word_only_if_next_token(self):
+        self.assertEqual([f['text'] for f in self.folder('(TRAN VAN MAU),')], ['TRAN', 'VAN', 'MAU'])
+        self.assertEqual([f['text'] for f in self.folder('Tran Van Tran')], ['Tran', 'Van'])
+
+    def test_feedback_masks_leaks_folder_pairs_and_strict_formats_only(self):
+        f = lambda kind, rule, status='PENDING_REVIEW': dict(page=1, kind=kind, rule=rule, reason='visible_output_candidate', rects=[[1, 1, 5, 5]], review_status=status)
+        got = batch_worker.feedback_candidates([f('PATIENT_ID', 'qc_leaked_value'), f('PATIENT_NAME', 'qc_folder_name_pair'),
+            f('HEALTH_INSURANCE_ID', 'bhyt_pattern'), f('PHONE_NUMBER_VN', 'phone', 'CONTEXT_REQUIRED'), f('HEALTHCARE_STAFF_NAME', 'title_name')])
+        self.assertEqual([g['kind'] for g in got], ['PATIENT_ID', 'PATIENT_NAME', 'HEALTH_INSURANCE_ID'])
+
+    def exported_job(self, lines, **kw):
+        src = save_source(Path(self.enterContext(tempfile.TemporaryDirectory())) / 'a.pdf', lines)
+        job = src.parent / 'job'
+        with patch.object(engine, 'ocr_pdf_pages', return_value={1: ('', [])}):
+            data = engine.prepare(src, job, case_xml_index=[], **kw)
+            pdf, _ = engine.export(job, draft=True)
+        return src, job, data, pdf
+
+    def verify(self, job, pdf, data, maps=None):
+        with patch('output_qc.ocr_pdf_pages', return_value=maps or {1: ('', [])}):
+            return output_qc.verify_output(job, pdf, expected_revision=data['revision'], ocr_workers=1)
+
+    def test_verify_reports_leaked_values_and_folder_names(self):
+        _, job, data, pdf = self.exported_job([(40, 400, 'Glucose 5.2')], external_seeds={'PATIENT_NAME': ['TRẦN VĂN MẪU']})
+        data['pages'][0]['proposals'].append(dict(id='v', kind='PATIENT_ID', text='9900000001', selected=True,
+            rects=[[40, 690, 120, 702]], rule='deid_repeated_value', clinical_overlap=False))
+        engine.save_json(job / 'review.json', data)
+        _, p = page_with([(40, 700, '9900000001'), (40, 500, 'Van Mau')])
+        rules = {f['rule'] for f in self.verify(job, pdf, data, {1: engine.char_map(p)})['findings']}
+        self.assertLessEqual({'qc_leaked_value', 'qc_folder_name_pair'}, rules)
+
+    def test_deselected_deid_proposal_blocks_qc(self):
+        _, job, data, _ = self.exported_job([(80, 40, 'BENH VIEN DAI HOC Y HA NOI')])
+        for q in data['pages'][0]['proposals']:
+            if q['kind'] == 'HOSPITAL_HEADER': q['selected'] = False
+        engine.save_json(job / 'review.json', data)
+        with patch.object(engine, 'ocr_pdf_pages', return_value={1: ('', [])}):
+            pdf, _ = engine.export(job, draft=True)
+        qc = self.verify(job, pdf, data)
+        self.assertIn(('HOSPITAL_HEADER', 'unselected_source_candidate'), {(f['kind'], f['reason']) for f in qc['findings']})
+
+    def test_unselected_barcodes_and_deid_rules_are_reported_even_under_image_boxes(self):
+        src, job, data, pdf = self.exported_job([(40, 400, 'Glucose 5.2')])
+        with fitz.open(src) as doc:
+            ink = list(doc[0].search_for('Glucose')[0])
+        q = lambda i, kind, rect, selected=False, rule='': dict(id=i, kind=kind, text=i, rects=[rect], selected=selected,
+                                                              rule=rule, clinical_overlap=False)
+        data['pages'][0]['proposals'] = [
+            q('logo', 'HOSPITAL_LOGO', [20, 370, 200, 420], selected=True),
+            q('code', 'CODE_IMAGE', [300, 370, 500, 420], selected=True),
+            q('name', 'PERSON_NAME', ink),  # still readable under a selected logo box
+            q('bars', 'BARCODE_CANDIDATE', ink),
+            q('caption', 'SIGNATURE_IMAGE', ink, rule='deid_caption_ink:auto_deselected_clinical_overlap'),
+            q('picture', 'IMAGE_REVIEW', ink),
+            q('blank', 'CODE_IMAGE', [320, 380, 360, 400])]  # under a code box and proved blank by its pixels
+        engine.save_json(job / 'review.json', data)
+        found = {f.get('proposal_id') for f in self.verify(job, pdf, data)['findings']}
+        self.assertEqual(found - {None}, {'name', 'bars', 'caption'})
