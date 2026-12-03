@@ -51,13 +51,14 @@ def folder_deid_values(row):
     if row.get('job_dir'):
         try:
             listing = sorted((p.name, p.stat().st_size, p.stat().st_mtime_ns) for p in folder.glob('*.pdf'))
-            key = hashlib.sha256(json.dumps([str(folder.resolve()), listing]).encode()).hexdigest()
+            rules = engine.sha(Path(__file__).with_name('deid_rules.py'))  # new rules can find new values
+            key = hashlib.sha256(json.dumps([str(folder.resolve()), listing, rules]).encode()).hexdigest()
             cache = Path(row['job_dir']).parent.parent / 'folder_values_private' / f'{key}.json'
             return json.loads(cache.read_text(encoding='utf8'))
         except (OSError, ValueError):
             pass  # not cached yet, or unreadable: compute
-    # shortcut: the key ignores code changes and a sibling that was locked while read; delete folder_values_private
-    # after either, or add them to the key if that happens in practice.
+    # shortcut: a sibling that was locked while read leaves a partial result cached; delete folder_values_private
+    # after that, or have folder_values report skipped files if it happens in practice.
     values = deid_rules.folder_values(folder)
     if cache:
         try:

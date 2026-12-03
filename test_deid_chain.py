@@ -669,6 +669,16 @@ class EngineIntegrationTests(unittest.TestCase):
             self.assertEqual(read.call_count, 2)
             self.assertEqual(third['MEDICAL_RECORD_ID'], ['HS-2026-77', 'XN2603-0815'])
 
+    def test_folder_values_are_recomputed_after_a_rule_change(self):
+        _, src = self.patient_folder()
+        row = {'source_path': str(src), 'job_dir': str(self.root / 'queue' / 'jobs' / 'one')}
+        real = engine.sha
+        with patch.object(d, 'folder_values', wraps=d.folder_values) as read:
+            batch_worker.folder_deid_values(row)
+            with patch.object(engine, 'sha', lambda path: 'changed' if Path(path).name == 'deid_rules.py' else real(path)):
+                batch_worker.folder_deid_values(row)
+            self.assertEqual(read.call_count, 2)
+
     def test_folder_values_cache_errors_never_fail_the_job(self):
         _, src = self.patient_folder()
         row = {'source_path': str(src), 'job_dir': str(self.root / 'queue' / 'jobs' / 'one')}
