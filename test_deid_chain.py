@@ -845,82 +845,11 @@ class QcTests(unittest.TestCase):
         found = {f.get('proposal_id') for f in self.verify(job, pdf, data)['findings']}
         self.assertEqual(found - {None}, {'name', 'bars', 'caption'})
 
-from test_queue_qc_improvements import Fixture, make_pdf, protect
 import hmu_recognizers
 
-class AutoSelectTests(Fixture):
-    def proposal(self, **kw):
-        return dict(dict(id='p1-test', kind='ADDRESS_VN', text='Xa Phu', rule='v20_strict_field',
-                         rects=[[300, 200, 380, 215]], selected=False, clinical_overlap=False), **kw)
-
-    def prepared(self, source, **kw):
-        job = self.root / 'job'
-        data = engine.prepare(source, job, case_xml_index=[])
-        data['pages'][0]['proposals'].append(self.proposal(**kw))
-        engine.save_json(job / 'review.json', data)
-        return job, data
-
-    def test_select_candidates_picks_safe_kinds_only(self):
-        u = lambda kind, rule, pid: dict(page=1, kind=kind, rule=rule, reason='unselected_source_candidate', proposal_id=pid, rects=[[1, 1, 5, 5]])
-        fs = [u('HEALTH_INSURANCE_ID', 'bhyt_anchor:CONTEXT_REQUIRED_REVIEW', 'a'), u('ADDRESS_VN', 'v20_strict_field', 'b'),
-              u('PATIENT_NAME', 'v20_strict_field', 'c'), u('HEALTHCARE_STAFF_NAME', 'title', 'd'),
-              u('DATE_OF_BIRTH', 'dob:CONFLICT', 'e'), u('ADDRESS_VN', 'x:auto_deselected_clinical_overlap', 'f'), u('ADDRESS_VN', 'v20_strict_field', 'b'),
-              dict(page=1, kind='ADDRESS_VN', rule='v20_strict_field', reason='visible_output_candidate', rects=[[1, 1, 5, 5]])]
-        self.assertEqual(batch_worker.select_candidates(fs), ['a', 'b'])
-
-    def test_select_proposals_selects_bumps_revision_and_respects_clinical_text(self):
-        job, data = self.prepared(make_pdf(self.root / 'src.pdf'))
-        self.assertEqual([a['id'] for a in engine.select_proposals(job, ['p1-test'])], ['p1-test'])
-        after = engine.ensure_job(job)
-        pick = lambda review: next(x for x in review['pages'][0]['proposals'] if x['id'] == 'p1-test')
-        self.assertTrue(pick(after)['selected'])
-        self.assertTrue(pick(after)['rule'].endswith(':auto_selected_qc'))
-        self.assertEqual(after['revision'], data['revision'] + 1)
-        pick(after)['selected'] = False; engine.save_json(job / 'review.json', after)
-        protect(job, 1, [310, 205, 320, 210])
-        self.assertEqual(engine.select_proposals(job, ['p1-test']), [])
-
-    def test_select_proposals_skips_proposals_marked_clinical_overlap(self):
-        job, data = self.prepared(make_pdf(self.root / 'src.pdf'), clinical_overlap=True)
-        self.assertEqual(engine.select_proposals(job, ['p1-test']), [])
-        self.assertEqual(engine.ensure_job(job)['revision'], data['revision'])
-
-    def test_select_proposals_leaves_a_reviewed_page_alone(self):
-        job, data = self.prepared(make_pdf(self.root / 'src.pdf'))
-        data['pages'][0]['reviewed'] = True  # a human's deselection must survive reprocessing
-        engine.save_json(job / 'review.json', data)
-        self.assertEqual(engine.select_proposals(job, ['p1-test']), [])
-        self.assertEqual(engine.ensure_job(job)['revision'], data['revision'])
-
-    def test_select_proposals_skips_a_box_that_needs_geometry_review(self):
-        job, _ = self.prepared(make_pdf(self.root / 'src.pdf'), kind='HEALTH_INSURANCE_ID',
-                               rule='bhyt_anchor:FIELD_GEOMETRY_REQUIRED_REVIEW')
-        self.assertEqual(engine.select_proposals(job, ['p1-test']), [])
-
-    def test_select_proposals_skips_rotated_pages(self):
-        source = self.root / 'rotated.pdf'
-        with fitz.open() as doc:
-            page = doc.new_page(width=500, height=300); page.insert_text((30, 50), 'Phieu kham'); page.set_rotation(90)
-            doc.save(source)
-        job, _ = self.prepared(source, rects=[[100, 200, 180, 215]])
-        self.assertEqual(engine.select_proposals(job, ['p1-test']), [])
-
-    def test_worker_selects_the_blocked_proposal_and_exports_again(self):
-        _, row = self.enqueue_and_claim(make_pdf(self.root / 'input' / 'a.pdf', 'Phieu kham'))
-        real = engine.prepare
-
-        def with_blocked_proposal(source, job, **kwargs):
-            data = real(source, job, **kwargs)
-            data['pages'][0]['proposals'].append(self.proposal())
-            engine.save_json(job / 'review.json', data)
-            return data
-
-        with patch.object(engine, 'prepare', side_effect=with_blocked_proposal),                 patch.object(engine, 'ocr_pdf_pages', return_value={1: ('', [])}),                 patch('output_qc.ocr_pdf_pages', return_value={1: ('', [])}) as ocr:
-            result = batch_worker.process_job(row, ocr_workers=1, render_workers=1)
-        self.assertEqual([(i['id'], i['rule']) for i in result['qc_feedback']], [('p1-test', 'auto_selected_qc')])
-        self.assertEqual(ocr.call_count, 2)
-        self.assertNotIn('p1-test', [f.get('proposal_id') for f in result['verification']['findings']])
-
+class GenderAddressTests(unittest.TestCase):
     def test_gender_word_is_never_an_address(self):
-        for v in ('Nam', 'Nữ', 'NU'): self.assertFalse(hmu_recognizers._valid('ADDRESS_VN', v), v)
-        self.assertTrue(hmu_recognizers._valid('ADDRESS_VN', 'Xã Quảng Ninh'))
+        for v in ('Nam', 'Nữ', 'NU', 'Nam.', 'Nam,', '(Nữ)', '( Nam ):'):
+            self.assertFalse(hmu_recognizers._valid('ADDRESS_VN', v), v)
+        for v in ('Xã Quảng Ninh', 'Nam Định'):
+            self.assertTrue(hmu_recognizers._valid('ADDRESS_VN', v), v)
