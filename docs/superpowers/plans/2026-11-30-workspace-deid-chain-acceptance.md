@@ -16,6 +16,29 @@ Nhánh `feature/workspace-deid-chain`, commit cuối trước báo cáo: `e63ee8
 
 Test: 534 Python, 6 lỗi có sẵn từ trước và 1 test chập chờn (`test_batch_runtime`, chạy riêng đạt); giao diện chỉ còn lỗi huy hiệu phiên bản có sẵn.
 
+## Xem bằng mắt toàn bộ trang (sau đợt sửa cuối): **CHƯA ĐẠT**
+
+Số thứ tự file theo `13_contact_sheet.py`. Không ghi giá trị ở đây.
+
+**Lộ mà công cụ KHÔNG cảnh báo (nhãn `WORKSPACE_APPROVED`):**
+
+| File | Còn thấy |
+|---|---|
+| 22, 23 | số điện thoại sau "SĐT liên hệ:" |
+| 5, 9 | một phần năm sinh (hai số cuối) |
+| 41 | tên nhân viên sau "KS." |
+
+**Lộ nhưng có cảnh báo (nhãn `ACCEPTED_WARNINGS` khi người duyệt đồng ý):**
+
+| File | Còn thấy |
+|---|---|
+| 26 | trang chụp "giấy ủy quyền": tên, ngày sinh, CCCD, chữ ký viết tay, không che gì (chỉ được đánh dấu là trang scan) |
+| 4, 7, 8 | tên nhân viên sau "Digital signed by" / "Printed by" |
+| 32, 33, 34 | tên kế toán dưới khối ký |
+| 25 | tên người thụ hưởng viết không dấu |
+
+Kết luận: **chưa nên bàn giao hồ sơ chỉ dựa vào nút "Duyệt workspace"**. Phải xem tay các file bị chặn và trang scan, và sửa các rule trên trước.
+
 ## Còn sót hoặc chưa làm (cần bạn biết trước khi dùng)
 
 - Một số điện thoại sau "SĐT liên hệ:" trong 1 file không được engine nhận ra (engine cũ, chưa sửa).
