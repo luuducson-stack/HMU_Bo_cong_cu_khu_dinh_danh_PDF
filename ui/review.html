@@ -47,6 +47,13 @@
 <p><button id="batchSelectAll">Chọn tất cả đang hiển thị</button> <button id="batchClearSelection">Bỏ chọn</button> <button id="batchRetrySelected" disabled>Thử lại đã chọn</button> <button id="batchDeleteSelected" disabled>Xóa đã chọn</button> <span id="batchSelectedCount">0 đã chọn</span></p>
 <div id="batchList" class="result"></div>
 <div id="batchResult" class="result" role="status" aria-live="polite"></div>
+<section id="wsIssuesPanel" class="hide">
+ <h3>Cảnh báo trong workspace</h3>
+ <p id="wsIssuesSummary" role="status" aria-live="polite"></p>
+ <div id="wsPatterns"></div>
+ <div id="wsIssuesList" class="result"></div>
+ <p><button type="button" id="wsRefresh">Làm mới</button> <button type="button" id="wsApprove" class="success" disabled>Duyệt workspace</button> <span id="wsApproveHint" class="muted small"></span></p>
+</section>
 </section>
 <section id="upload" class="panel" aria-labelledby="localHeading">
  <div id="uploadInputs">
@@ -105,6 +112,19 @@
    <button type="button" id="btnRollbackPrev">Quay lại bản trước</button>
   </div>
   <div id="updateRestartNotice" class="update-restart-notice hide"></div>
+ </div>
+</div>
+<div id="wsApproveDialog" class="update-overlay hide" role="dialog" aria-modal="true" aria-labelledby="wsApproveHeading">
+ <div class="update-dialog panel">
+  <h2 id="wsApproveHeading">Xác nhận duyệt toàn bộ workspace</h2>
+  <p id="wsApproveText"></p>
+  <div id="wsApproveList" class="result"></div>
+  <p><label><input type="checkbox" id="wsConsent"> Tôi đã xem danh sách cảnh báo ở trên và đồng ý chấp nhận toàn bộ cảnh báo còn lại.</label></p>
+  <p><label>Người duyệt <input id="wsReviewer" autocomplete="name"></label></p>
+  <div class="form-row">
+   <button type="button" id="wsApproveConfirm" class="primary" disabled>Đồng ý và duyệt</button>
+   <button type="button" id="wsApproveCancel">Hủy</button>
+  </div>
  </div>
 </div>
 <div id="workflow" class="hide"><nav><button id="newCase">Mở ca bệnh khác</button><button id="prevFile" class="hide">← File trước</button><select id="caseFile" aria-label="PDF trong ca bệnh" class="hide"></select><span id="filePos" class="hide"></span><button id="nextFile" class="hide">File sau →</button><label id="caseScope" class="hide"><input id="wholeCase" type="checkbox"> Xuất cả ca</label><button id="prev">← Trang trước</button><input id="pageNo" type="number" min="1" style="width:65px"><span id="pageTotal"></span><button id="next">Trang sau →</button><button id="mode">Khoanh thêm vùng xóa</button><button class="primary" id="done">Đã duyệt trang này</button><button class="success" id="approveAll">Duyệt tất cả trang</button><button id="viewAudit">Báo cáo Markdown</button><button id="save">Lưu</button><button id="draft">Xuất PDF thử</button><button class="primary" id="export">Xuất PDF chính thức</button><a id="download" class="hide" href="/download" download>Tải PDF</a></nav><section id="fileIssues" class="panel file-issues hide" role="alert" aria-live="polite" aria-label="File lỗi hoặc chưa xuất được"></section>
