@@ -131,7 +131,7 @@ CLI (chạy từ thư mục công cụ):
 |---|---|
 | Bị chặn | Còn cảnh báo chưa xử lý. Mở từng trang, che thêm hoặc xác nhận giữ. |
 | Không xuất được | File lỗi, bản trùng hoặc QC không còn hợp lệ. Xem lý do; duyệt workspace **bỏ qua** các file này. |
-| Cần xem trang scan | Có trang không có lớp chữ hoặc trang xoay. Phải xem bằng mắt. |
+| Cần xem trang scan | Có trang không có lớp chữ, trang xoay, hoặc ảnh phủ từ 75% chiều rộng và chiều cao trang. Phải xem bằng mắt. |
 | Đang xử lý | Đang chạy hoặc chờ chạy; chưa duyệt workspace được. |
 | Sẵn sàng duyệt | Máy không còn cảnh báo. Đây không phải bảo đảm đã che sạch. |
 | Đã xuất | Đã bàn giao. |
@@ -153,13 +153,13 @@ Tên người duyệt, thời gian và cảnh báo đã chấp nhận được g
 | Nhãn | Ý nghĩa |
 |---|---|
 | `HUMAN_REVIEWED` | Duyệt tay từng file, không qua duyệt hàng loạt. |
-| `WORKSPACE_APPROVED` | Duyệt hàng loạt, file không có cảnh báo. Không có nghĩa là đã có người xem từng trang. |
-| `ACCEPTED_WARNINGS` | Duyệt hàng loạt, có cảnh báo được chấp nhận. |
+| `WORKSPACE_APPROVED` | Duyệt hàng loạt, file không có cảnh báo và không có trang scan. Không có nghĩa là đã có người xem từng trang. |
+| `ACCEPTED_WARNINGS` | Duyệt hàng loạt, có cảnh báo được chấp nhận hoặc có trang scan chưa ai xem (liệt kê ở `unverified_scan_pages` trong `qc.json`). |
 | `BULK_THEN_EDITED` | Đã duyệt hàng loạt rồi nội dung bị sửa. File này không bao giờ được gắn `HUMAN_REVIEWED`; kiểm lại bằng mắt trước khi bàn giao. |
 
 ### Giới hạn: phải kiểm bằng mắt
 
-- Trang scan, ảnh chụp và trang xoay: các rule che mới chỉ đọc lớp chữ, trang xoay bị bỏ qua. Ảnh chụp chèn trong trang có chữ **không** được liệt kê ở “Cần xem trang scan”.
+- Trang scan, ảnh chụp và trang xoay: các rule che mới chỉ đọc lớp chữ, trang xoay bị bỏ qua. Ảnh chụp nhỏ hơn mức 75% nói trên, chèn trong trang có chữ, **không** được liệt kê ở “Cần xem trang scan”.
 - Chữ viết tay; chữ ký nằm sẵn trong ảnh quét.
 - Tên nhân viên viết tắt chỉ có một chữ cái đầu (giữ lại để không che nhầm `E.Coli`, `H.Pylori`).
 - Số đứng sau nhãn BHYT có dưới 8 chữ số.

@@ -933,7 +933,7 @@ def _approved_output(row, expected_revision):
     elif approval['content_sha256'] != qc['content_sha256']:
         status = 'BULK_THEN_EDITED'
     else:
-        status = 'ACCEPTED_WARNINGS' if approval['accepted'] else 'WORKSPACE_APPROVED'
+        status = 'ACCEPTED_WARNINGS' if approval['accepted'] or approval.get('scan_pages') else 'WORKSPACE_APPROVED'
     manifest = dict(
         case_id='CASE_' + row['id'][:16], pages=len(review['pages']), source_hash=row['source_sha256'],
         output_hash=qc['pdf_sha256'], policy=review['policy'], revision=expected_revision, qc_status=status,
@@ -944,7 +944,7 @@ def _approved_output(row, expected_revision):
         human_reviewed_pages=len(review['pages']), adjudicated_findings=len(issues), status=status,
     )
     if approval:
-        report['human_reviewed_pages'] = 0
+        report.update(human_reviewed_pages=0, unverified_scan_pages=approval.get('scan_pages', []))
         if status != 'BULK_THEN_EDITED':
             report.update(approved_by=approval['reviewer'], approved_pages=len(review['pages']))
     return pdf, manifest, report
@@ -1181,11 +1181,14 @@ def _warning_entry(row):
                 review = engine.ensure_job(job)
                 entry['revision'] = review['revision']
                 _, qc, _ = current_verification(row, review['revision'])
-                # Pages the text rules cannot vouch for: no native text, or rotated (/deid rules skip those).
+                # Pages the text rules cannot vouch for: no native text, rotated (/deid rules skip those), or a
+                # scan-sized image, which may sit under a thin text layer.
                 with fitz.open(job / 'working_private.pdf') as doc:
                     entry['scan_pages'] = [
                         pn for pn, page in enumerate(doc, 1)
                         if page.rotation or json.loads((job / 'analysis_private' / f'{pn}.json').read_text(encoding='utf8'))['native_length'] == 0
+                        or any(r.width >= .75 * page.rect.width and r.height >= .75 * page.rect.height
+                               for r in (fitz.Rect(i['bbox']) & page.rect for i in page.get_image_info()))
                     ]
             issues, binding, _ = review_issues(row, qc)
             entry['issues'] = [dict(id=i['id'], page=i['page'], kind=i['kind'], reason=i.get('reason', 'unreadable_page'))
@@ -1249,7 +1252,8 @@ def _approve_file(db_path, entry, binding, reviewer, stamp):
         before = [p.read_bytes() if p.exists() else None for p in paths]
         try:
             engine.save_json(marker, dict(mode='WORKSPACE', reviewer=reviewer, at=at,
-                                          content_sha256=qc['content_sha256'], accepted=earlier + len(pending)))
+                                          content_sha256=qc['content_sha256'], accepted=earlier + len(pending),
+                                          scan_pages=entry['scan_pages']))
             review = engine.approve_all_pages(job)
             revision = review['revision']
             if pending:
@@ -1267,6 +1271,17 @@ def _approve_file(db_path, entry, binding, reviewer, stamp):
                     engine.save_json(path, json.loads(data))
             raise
     return len(pending)
+
+
+# Reasons the consent record may quote. Any other text comes from an exception and can contain file paths.
+_RECORD_REASONS = {
+    *STATE_REASONS.values(),
+    'File đang xử lý; chờ PDF để duyệt',
+    'Vùng khử hoặc phiên bản QC thay đổi; cần xuất và kiểm lại',
+    'QC còn cảnh báo chưa xử lý hoặc kiểm tra thiếu trang',
+    'Cảnh báo đã thay đổi trong lúc duyệt; xem lại danh sách',
+    'Chưa duyệt: phiên duyệt bị gián đoạn',
+}
 
 
 def approve_workspace(db_path: Path, data_root: Path, *, reviewer, consent, digest, report_dir: Path) -> dict:
@@ -1309,7 +1324,8 @@ def approve_workspace(db_path: Path, data_root: Path, *, reviewer, consent, dige
             f'- Tình trạng: {state}', '',
             f'| File | Nhóm | {column} | Trang scan cần xem |', '|---|---|---|---|', *rows, '',
             '## Không duyệt', '',
-            *([f"- {name(s)}: {s['reason']}" for s in skipped] or ['- Không có']), '',
+            *([f"- {name(s)}: {s['reason'] if s['reason'] in _RECORD_REASONS else 'Lỗi khi duyệt file; xem thông báo trong công cụ'}"
+               for s in skipped] or ['- Không có']), '',
         ]), encoding='utf8')
         os.replace(pending, report)
 

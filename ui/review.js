@@ -809,9 +809,9 @@ function closeWorkspaceApproval(){
 }
 function openWorkspaceApproval(){
  if(!wsIssues||wsApproveBlock()){closeWorkspaceApproval();return}
- const todo=wsTodo(),warned=todo.filter(f=>f.issues.length).length;
+ const todo=wsTodo(),warned=todo.filter(f=>f.issues.length).length,scans=todo.filter(f=>f.scan_pages.length).length;
  wsShownDigest=wsIssues.digest;
- $('wsApproveText').textContent='Sẽ duyệt '+todo.length+' file. '+warned+' file còn cảnh báo sẽ được ghi là đã chấp nhận và vẫn được xuất dù CHƯA chắc che sạch. '+wsIssues.counts.NOT_EXPORTABLE+' file không xuất được sẽ bị bỏ qua.';
+ $('wsApproveText').textContent='Sẽ duyệt '+todo.length+' file. '+warned+' file còn cảnh báo sẽ được ghi là đã chấp nhận và vẫn được xuất dù CHƯA chắc che sạch. '+wsIssues.counts.NOT_EXPORTABLE+' file không xuất được sẽ bị bỏ qua.'+(scans?' '+scans+' file có trang scan chưa ai xem.':'');
  $('wsApproveList').replaceChildren();
  $('wsApproveList').append(...todo.map(wsFileRow));
  $('wsConsent').checked=false;

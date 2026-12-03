@@ -20,7 +20,7 @@ Bước 1 (`/workspace/init`), 2 (`/batch/enqueue` + coordinator), 5 (`/batch/re
 | Mã số bệnh phẩm / mã số hồ sơ / mã HS / số hồ sơ / mã số mẫu / mã kết nối (chỉ giá trị, có chữ số), mọi chỗ lặp trong folder | script 9, 10 | `MEDICAL_RECORD_ID` |
 | Số thẻ BHYT (2 chữ + 10–15 số; các mã sau nhãn "BHYT") | script 10 | `HEALTH_INSURANCE_ID` |
 | Logo + tên bệnh viện, khoa/phòng, mã BM, logo kiểm định ở đầu trang | script 9, 10 | `HOSPITAL_LOGO`, `HOSPITAL_HEADER` |
-| Mã vạch, QR nhỏ, tem (ảnh nhúng: rộng ≥2,5×cao và cao ≤70pt, hoặc hai cạnh <80pt) | script 11 | `CODE_IMAGE` |
+| Mã vạch, QR nhỏ, tem (ảnh nhúng: rộng ≥2,5×cao và cao ≤70pt, hoặc hai cạnh <80pt, hoặc một cạnh <80pt và cạnh kia <240pt; trừ ảnh engine đánh dấu là ảnh chuyên môn) | script 11 | `CODE_IMAGE` |
 | Mã vạch vẽ vector | engine hiện có (đổi sang tự chọn) | `BARCODE_CANDIDATE` |
 | Tên NV viết tắt "(VC.Mau)", "NV.Thu"; "Người in: <tên>" | script 12 | `HEALTHCARE_STAFF_NAME` |
 | Mực chữ ký dưới chú thích "ghi rõ họ tên / Chữ ký / ký tên / Ký và ghi" | script 8 | `SIGNATURE_IMAGE` (rule `deid_caption_ink`) |

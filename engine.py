@@ -18,7 +18,7 @@ from ocr_helper import ocr_pdf_pages, ocr_pdf_regions, ocr_settings_fingerprint
 import deid_rules
 
 VERSION = 'HMU-PDF-Workflow-2.0'
-POLICY = 'remove_names_dob_phone_address_staff_signatures_keep_age_clinical_and_record_ids_geometry_v21'
+POLICY = 'remove_names_dob_phone_address_staff_signatures_ids_codes_header_keep_age_gender_clinical_geometry_v21'
 fitz.TOOLS.set_small_glyph_heights(True)
 
 def sha(path):
@@ -1774,6 +1774,11 @@ def prepare(source, job, study_id='HMU_CASE_0001', external_seeds=None, progress
 
             for q in deid_rules.page_proposals(p, deid_values):
                 q['id']=f'p{pn}-deid{len(proposals)}';proposals.append(q)
+            # A picture the engine keeps as clinical stays a human's call, even when it is as small as a code image.
+            clinical_pictures=[q['rects'][0] for q in img_props if q.get('provenance')=='clinical_heading_band']
+            for q in proposals:
+                if q.get('rule')=='deid_code_image' and any(max(abs(a-b) for a,b in zip(q['rects'][0],r))<=.5 for r in clinical_pictures):
+                    q['selected']=False
             # A region selected over a clinical code aborts export. The engine's own logo and barcode boxes are
             # checked too: its logo box is often the very image a deid rule also boxed.
             protected_rects=[r for kind,a,b,_ in clinical if kind == 'ICD10' for r in span_rects(chars,a,b)]

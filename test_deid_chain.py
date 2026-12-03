@@ -609,7 +609,25 @@ class EngineIntegrationTests(unittest.TestCase):
                 engine.apply_review_to_page(blank, {**state, 'protected_rects': [[40, 40, 60, 60]]}, 1)
 
     def test_policy_is_v21(self):
-        self.assertTrue(engine.POLICY.endswith('_v21'))
+        self.assertEqual(engine.POLICY, 'remove_names_dob_phone_address_staff_signatures_ids_codes_header_'
+                                        'keep_age_gender_clinical_geometry_v21')
+
+    def test_small_clinical_image_under_a_heading_is_kept_and_left_for_a_human(self):
+        pix = fitz.Pixmap(fitz.csRGB, fitz.IRect(0, 0, 80, 50), False); pix.clear_with(90)
+        rect = (40, 320, 160, 395)  # 120 x 75: small enough for the code-image rule
+        doc, p = page_with([(40, 300, 'HINH ANH NOI SOI'), (40, 450, 'KET LUAN: binh thuong')])
+        p.insert_image(fitz.Rect(rect), pixmap=pix, keep_proportion=False)
+        src = self.root / 'a.pdf'; doc.save(src)
+        data = self.prepare(src)
+        boxes = {q['kind']: q['selected'] for q in data['pages'][0]['proposals'] if q['rects'] == [list(rect)]}
+        self.assertEqual(boxes, {'IMAGE_REVIEW': False, 'CODE_IMAGE': False})
+        with patch.object(engine, 'ocr_pdf_pages', return_value={1: ('', [])}):
+            out, _ = engine.export(self.root / 'job', draft=True)
+        with fitz.open(out) as final:
+            self.assertLess(max(final[0].get_pixmap(clip=fitz.Rect(rect) + (5, 5, -5, -5), colorspace=fitz.csGRAY).samples), 120)
+        with patch('output_qc.ocr_pdf_pages', return_value={1: ('', [])}):
+            qc = output_qc.verify_output(self.root / 'job', Path(out), expected_revision=data['revision'], ocr_workers=1)
+        self.assertIn(('CODE_IMAGE', 'unselected_source_candidate'), {(f['kind'], f['reason']) for f in qc['findings']})
 
     def test_engine_logo_branch_selects_logos_and_keeps_wide_pictures(self):
         # The engine skips images of 20x15 pixels or less, so GRAY is too small here.
@@ -720,6 +738,25 @@ class EngineIntegrationTests(unittest.TestCase):
         cache.write_text('{"MEDICAL', encoding='utf8')  # half-written
         self.assertEqual(batch_worker.folder_deid_values(row), expected)
         self.assertEqual(json.loads(cache.read_text(encoding='utf8')), expected)
+
+    def test_partial_folder_values_are_not_cached(self):
+        folder, src = self.patient_folder()
+        locked = save_source(folder / 'b.pdf', [(40, 200, 'Ma so ho so: HS-2026-77')])
+        row = {'source_path': str(src), 'job_dir': str(self.root / 'queue' / 'jobs' / 'one')}
+        real = fitz.open
+
+        def busy(path, *args, **kwargs):
+            if Path(path).name == 'b.pdf':
+                raise PermissionError('locked')
+            return real(path, *args, **kwargs)
+
+        skipped = []
+        with patch.object(d.fitz, 'open', busy):
+            self.assertEqual(d.folder_values(folder, skipped)['MEDICAL_RECORD_ID'], ['XN2603-0815'])
+            self.assertEqual(batch_worker.folder_deid_values(row)['MEDICAL_RECORD_ID'], ['XN2603-0815'])
+        self.assertEqual(skipped, [locked])
+        self.assertEqual(list((self.root / 'queue').glob('folder_values_private/*.json')), [])
+        self.assertEqual(batch_worker.folder_deid_values(row)['MEDICAL_RECORD_ID'], ['HS-2026-77', 'XN2603-0815'])
 
     def test_worker_passes_folder_values_to_prepare(self):
         _, src = self.patient_folder()

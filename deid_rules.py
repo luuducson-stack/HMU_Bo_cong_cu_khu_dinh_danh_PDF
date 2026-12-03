@@ -173,19 +173,21 @@ def patient_id_values(page) -> set:
                             _id_fallback, reach=2)
 
 
-def folder_values(folder: Path) -> dict:
-    """Labelled values from the text layer of every PDF directly in `folder`."""
+def folder_values(folder: Path, skipped: list | None = None) -> dict:
+    """Labelled values from the text layer of every PDF directly in `folder`; unread files are added to `skipped`."""
+    skipped = [] if skipped is None else skipped
     codes, ids = set(), set()
     for path in folder.glob('*.pdf'):
         try:
             with fitz.open(path) as doc:
                 if doc.needs_pass:
+                    skipped.append(path)
                     continue
                 for page in doc:
                     codes |= code_values(page)
                     ids |= patient_id_values(page)
         except (OSError, RuntimeError, ValueError, fitz.mupdf.FzErrorBase):
-            continue  # an unreadable file only contributes no values
+            skipped.append(path)  # an unreadable file only contributes no values
     return {'MEDICAL_RECORD_ID': sorted(codes), 'PATIENT_ID': sorted(ids)}
 
 

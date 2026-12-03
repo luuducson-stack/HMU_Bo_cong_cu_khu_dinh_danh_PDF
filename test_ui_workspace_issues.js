@@ -62,7 +62,7 @@ const consent=name=>{$('wsReviewer').value=name;$('wsConsent').checked=true;run(
  run('openWorkspaceApproval()');
  assert.equal($('wsApproveDialog').classList.contains('hide'),false);
  assert.equal($('wsApproveConfirm').disabled,true);
- assert.equal($('wsApproveText').textContent,'Sẽ duyệt 1 file. 1 file còn cảnh báo sẽ được ghi là đã chấp nhận và vẫn được xuất dù CHƯA chắc che sạch. 1 file không xuất được sẽ bị bỏ qua.');
+ assert.equal($('wsApproveText').textContent,'Sẽ duyệt 1 file. 1 file còn cảnh báo sẽ được ghi là đã chấp nhận và vẫn được xuất dù CHƯA chắc che sạch. 1 file không xuất được sẽ bị bỏ qua. 1 file có trang scan chưa ai xem.');
  assert.ok(text($('wsApproveList')).includes('tr.2 PATIENT_NAME'));
  $('wsReviewer').value='BS A';run('updateApproveButton()');
  assert.equal($('wsApproveConfirm').disabled,true);
@@ -77,6 +77,14 @@ const consent=name=>{$('wsReviewer').value=name;$('wsConsent').checked=true;run(
  assert.equal($('wsConsent').checked,false);
  assert.equal($('wsApproveConfirm').disabled,true);
  list={...list,digest:'d1'};
+ await run('loadWorkspaceIssues()');
+
+ // no scan sentence when no file to approve has scan pages
+ const seen=list;
+ list={...list,digest:'d3',files:[{...blocked,scan_pages:[]},hostile]};
+ await run('loadWorkspaceIssues()');
+ assert.ok($('wsApproveText').textContent.endsWith('sẽ bị bỏ qua.'));
+ list=seen;
  await run('loadWorkspaceIssues()');
 
  // global shortcuts are locked while open; Escape cancels

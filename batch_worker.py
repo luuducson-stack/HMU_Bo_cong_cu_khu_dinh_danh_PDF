@@ -57,10 +57,10 @@ def folder_deid_values(row):
             return json.loads(cache.read_text(encoding='utf8'))
         except (OSError, ValueError):
             pass  # not cached yet, or unreadable: compute
-    # shortcut: a sibling that was locked while read leaves a partial result cached; delete folder_values_private
-    # after that, or have folder_values report skipped files if it happens in practice.
-    values = deid_rules.folder_values(folder)
-    if cache:
+    skipped = []
+    values = deid_rules.folder_values(folder, skipped)
+    # A sibling locked while read gives a partial result, which must not be reused for the rest of the folder.
+    if cache and not skipped:
         try:
             cache.parent.mkdir(parents=True, exist_ok=True)
             engine.save_json(cache, values)

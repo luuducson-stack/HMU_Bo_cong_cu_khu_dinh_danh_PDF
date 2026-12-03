@@ -127,6 +127,38 @@ class WorkspaceIssuesTests(WorkspaceFixture):
         # The 170x15 pt box stays wide in display coordinates; an underotated draw would stand upright.
         self.assertGreater(max(x for x, _ in red) - min(x for x, _ in red), 4 * (max(y for _, y in red) - min(y for _, y in red)))
 
+    def add_scan(self, name, image=None, text=''):
+        """A processed one-page file (500x300 pt) with no warnings."""
+        batch.cancel_job(self.db, self.ids['c'])  # claim_next is FIFO
+        source = self.folder / f'{name}.pdf'
+        pix = fitz.Pixmap(fitz.csRGB, fitz.IRect(0, 0, 50, 30), False)
+        pix.clear_with(230)
+        with fitz.open() as doc:
+            page = doc.new_page(width=500, height=300)
+            if image:
+                page.insert_image(fitz.Rect(image), pixmap=pix, keep_proportion=False)
+            else:
+                page.draw_line((30, 30), (200, 30))
+            if text:
+                page.insert_text((30, 50), text)
+            doc.save(source)
+        with patch.object(engine, 'ocr_pdf_pages', return_value={1: ('', [])}):
+            ident = self.add_processed(source)
+        self.block(ident, findings=[])
+        return ident
+
+    def test_page_without_native_text_needs_eye(self):
+        entry = self.entry(self.add_scan('s'))
+        self.assertEqual((entry['category'], entry['scan_pages']), ('NEEDS_EYE', [1]))
+
+    def test_scan_with_a_thin_text_layer_needs_eye(self):
+        entry = self.entry(self.add_scan('s', image=(0, 0, 375, 225), text='Trang 1'))  # exactly 75% x 75%
+        self.assertEqual((entry['category'], entry['scan_pages']), ('NEEDS_EYE', [1]))
+
+    def test_image_narrower_than_a_scan_needs_no_eye(self):
+        entry = self.entry(self.add_scan('s', image=(0, 0, 500, 200), text='Trang 1'))  # full width, 67% high
+        self.assertEqual((entry['category'], entry['scan_pages']), ('READY_TO_APPROVE', []))
+
     def test_issue_crop_is_png_and_leaves_the_working_pdf_alone(self):
         work = self.review_dir(self.ids['b']) / 'working_private.pdf'
         before = work.read_bytes()
@@ -189,6 +221,51 @@ class ApproveWorkspaceTests(WorkspaceFixture):
                          {('WORKSPACE_APPROVED', 'BS A'), ('ACCEPTED_WARNINGS', 'BS A')})
         self.assertEqual({(q['human_reviewed_pages'], q['approved_pages']) for q in qc}, {(0, 1)})
         self.assertNotIn('SECRET', json.dumps(out, ensure_ascii=False))
+
+    def test_unseen_scan_pages_are_never_labelled_warning_free(self):
+        batch.cancel_job(self.db, self.ids['c'])  # claim_next is FIFO
+        source = self.folder / 's.pdf'
+        with fitz.open() as doc:
+            doc.new_page(width=500, height=300).draw_line((30, 30), (200, 30))
+            doc.save(source)
+        with patch.object(engine, 'ocr_pdf_pages', return_value={1: ('', [])}):
+            ident = self.add_processed(source)
+        self.block(ident, findings=[])
+        self.approve(batch.workspace_issues(self.db, self.data_root))
+        marker = self.review_dir(ident).parent / 'workspace_approval_private.json'
+        self.assertEqual(json.loads(marker.read_text(encoding='utf8'))['scan_pages'], [1])
+        res = batch.release_folder(self.db, [str(self.data_root / '9900000001_NGUYEN_VAN_A' / name)
+                                             for name in ('a.pdf', 's.pdf')], self.root / 'out')
+        folder = Path(res['exported'][0]['output']).parent
+        manifest = json.loads((folder / 'manifest.json').read_text(encoding='utf8'))['files']
+        self.assertEqual({m['file']: m['qc_status'] for m in manifest},
+                         {'a.pdf': 'WORKSPACE_APPROVED', 's.pdf': 'ACCEPTED_WARNINGS'})
+        qc = json.loads((folder / 'qc.json').read_text(encoding='utf8'))['files']
+        self.assertEqual({q['status']: q['unverified_scan_pages'] for q in qc},
+                         {'WORKSPACE_APPROVED': [], 'ACCEPTED_WARNINGS': [1]})
+
+    def test_consent_record_never_contains_file_paths(self):
+        self.ready()
+        (self.review_dir(self.ids['a']) / 'output_verification_private.json').unlink()  # reason quotes the path
+        info = batch.workspace_issues(self.db, self.data_root)
+        error = FileNotFoundError(2, 'No such file or directory', str(self.root / 'bi_mat' / 'review.json'))
+        real = batch._approve_file
+
+        def approve_one(db, entry, *args):
+            if entry['id'] == self.ids['b']:
+                raise error
+            if entry['id'] == self.ids['c']:
+                raise ValueError('Cảnh báo đã thay đổi trong lúc duyệt; xem lại danh sách')
+            return real(db, entry, *args)
+
+        with patch('batch._approve_file', approve_one):
+            out = self.approve(info)
+        record = Path(out['report']).read_text(encoding='utf8')
+        for leak in ('output_verification_private', 'bi_mat', 'Errno', self.root.name):
+            self.assertNotIn(leak, record)
+        refused = record.split('## Không duyệt')[1]
+        self.assertEqual(refused.count('Lỗi khi duyệt file; xem thông báo trong công cụ'), 2)
+        self.assertIn('Cảnh báo đã thay đổi trong lúc duyệt; xem lại danh sách', refused)
 
     def test_second_approval_with_old_digest_is_refused(self):
         info = self.ready(); self.approve(info)
