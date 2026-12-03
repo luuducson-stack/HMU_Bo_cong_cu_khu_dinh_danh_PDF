@@ -853,3 +853,78 @@ class GenderAddressTests(unittest.TestCase):
             self.assertFalse(hmu_recognizers._valid('ADDRESS_VN', v), v)
         for v in ('Xã Quảng Ninh', 'Nam Định'):
             self.assertTrue(hmu_recognizers._valid('ADDRESS_VN', v), v)
+
+import contextlib, importlib.util, io
+
+def load_parity():
+    spec = importlib.util.spec_from_file_location('parity', Path(__file__).with_name('benchmarks') / 'deid_parity_check.py')
+    parity = importlib.util.module_from_spec(spec); spec.loader.exec_module(parity)
+    return parity
+
+class ParityTests(unittest.TestCase):
+    FOLDER = '9900000001_NGUYEN_VAN_A'
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory(); self.addCleanup(temp.cleanup)
+        self.ws = Path(temp.name); self.parity = load_parity()
+
+    def pair(self, lines, name='a.pdf', folder=FOLDER):
+        """A source whose "export" is an unmasked copy of itself."""
+        src = save_source(self.ws / 'Data_Root' / folder / name, lines)
+        out = self.ws / 'Data_Deidentified' / folder / name; out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(src.read_bytes())
+        return src, out
+
+    def found(self):
+        return [(r['kind'], r['page']) for r in self.parity.check(self.ws)]
+
+    def run_cli(self):
+        text = io.StringIO()
+        with contextlib.redirect_stdout(text):
+            code = self.parity.main([str(self.ws)])
+        return code, text.getvalue()
+
+    def test_parity_reports_unmasked_rule_rect(self):
+        self.pair([(40, 200, 'Ma NB: 9900000001')])
+        self.assertEqual(self.found(), [('PATIENT_ID', 1)])
+
+    def test_real_export_leaves_no_ink_even_with_text_touching_the_mask(self):
+        src, out = self.pair([(40, 200, 'Ma NB: 9900000001'), (40, 300, 'XX:9900000001/KEEP')])
+        with patch.object(engine, 'ocr_pdf_pages', return_value={1: ('', [])}):
+            engine.prepare(src, self.ws / 'job', case_xml_index=[])
+            exported, _ = engine.export(self.ws / 'job', draft=True)
+        out.write_bytes(Path(exported).read_bytes())
+        self.assertEqual(self.found(), [])
+        code, text = self.run_cli()
+        self.assertEqual(code, 0, text)
+
+    def test_folder_values_apply_only_to_patient_folders(self):
+        for folder, expected in ((self.FOLDER, 2), ('input', 1)):
+            with self.subTest(folder):
+                self.pair([(40, 200, 'Ma NB: 9900000001')], 'a.pdf', folder)
+                self.pair([(40, 200, 'Phieu 9900000001')], 'b.pdf', folder)  # unlabelled repeat
+                self.assertEqual(sum(r['file'].startswith(folder + '/') for r in self.parity.check(self.ws)), expected)
+
+    def test_cli_prints_counts_without_values_or_folder_names_and_flags_unchecked_files(self):
+        self.pair([(40, 200, 'Ma NB: 9900000001')])
+        code, text = self.run_cli()
+        self.assertEqual(code, 1)
+        self.assertIn('PATIENT_ID: 1', text); self.assertIn('a.pdf trang 1', text)
+        for secret in ('9900000001', 'NGUYEN'): self.assertNotIn(secret, text)
+        (self.ws / 'Data_Deidentified' / self.FOLDER / 'a.pdf').unlink()
+        code, text = self.run_cli()
+        self.assertEqual(code, 1)
+        self.assertIn('Đã so 0 file', text); self.assertIn('chưa kiểm: 1', text)
+
+    def test_rotated_pages_are_counted_and_copy_folders_fail_the_run(self):
+        src, _ = self.pair([(40, 200, 'Glucose')])
+        with fitz.open(src) as doc:
+            doc[0].set_rotation(90); data = doc.tobytes()
+        src.write_bytes(data)
+        code, text = self.run_cli()
+        self.assertEqual(code, 0, text)
+        self.assertIn('Trang xoay (rule /deid bỏ qua): 1', text)
+        (self.ws / 'Data_Deidentified' / f'{self.FOLDER}_Copy1').mkdir()
+        code, text = self.run_cli()
+        self.assertEqual(code, 1)
+        self.assertIn('_CopyN: 1', text)

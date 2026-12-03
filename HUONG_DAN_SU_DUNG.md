@@ -12,9 +12,9 @@ Kết quả triển khai, checklist 15 vấn đề, kiểm thử và benchmark t
 
 ## Kịch bản mỗi bệnh án — ba thao tác
 
-**1. Mở:** chạy `MO_CONG_CU.bat`, nhập mã nghiên cứu (ví dụ HMU_CASE_0001), chọn PDF gốc và bấm “Mở và đánh dấu PDF”. Công cụ đề xuất vùng tên, ngày sinh, địa chỉ đầy đủ (kể cả tỉnh/thành), số điện thoại, CCCD/BHYT, email, thông tin truy cập kết quả, chữ ký và QR. Mã hồ sơ/mã bệnh nhân/mã nguồn liên kết và barcode được giữ theo chính sách hậu kiểm; người duyệt phải kiểm tra nội dung liên kết còn lại. Watermark không bị bóc trước duyệt; chỉ xóa đối tượng đã xác nhận an toàn khi xuất. Không phủ trắng hộp lớn của watermark chéo vì có thể xóa chữ chuyên môn nằm dưới. Khi không tách an toàn được, công cụ từ chối cách xóa đó để xử lý lại nguồn.
+**1. Mở:** chạy `MO_CONG_CU.bat`, nhập mã nghiên cứu (ví dụ HMU_CASE_0001), chọn PDF gốc và bấm “Mở và đánh dấu PDF”. Công cụ đề xuất vùng tên, ngày sinh, địa chỉ đầy đủ (kể cả tỉnh/thành), số điện thoại, CCCD/BHYT, email, thông tin truy cập kết quả, chữ ký và QR. Mã người bệnh, mã hồ sơ/bệnh phẩm, mã vạch, logo và tên bệnh viện cũng được che (xem “Dây chuyền workspace”); người duyệt phải kiểm tra nội dung liên kết còn lại. Watermark không bị bóc trước duyệt; chỉ xóa đối tượng đã xác nhận an toàn khi xuất. Không phủ trắng hộp lớn của watermark chéo vì có thể xóa chữ chuyên môn nằm dưới. Khi không tách an toàn được, công cụ từ chối cách xóa đó để xử lý lại nguồn.
 
-**2. Duyệt trực tiếp:** vùng đỏ sẽ xóa; ảnh, ghi chú và trường biểu mẫu màu cam cần kiểm tra; trường chữ ký số được chọn sẵn. Bỏ chọn vùng không phải định danh hoặc thông tin chuyên môn. Chọn ảnh chữ ký, QR và ảnh có tên; giữ logo, ảnh chuyên môn và checkbox. Với ảnh chuyên môn có chữ định danh, giữ ảnh và dùng “Khoanh thêm vùng xóa” chỉ khoanh chữ. Kiểm tra cả phần chưa được đánh dấu. Bấm “Đã duyệt trang này” để chuyển sang trang tiếp. Việc duyệt chỉ thực hiện một vòng, trạng thái tự lưu và có thể mở lại.
+**2. Duyệt trực tiếp:** vùng đỏ sẽ xóa; ảnh, ghi chú và trường biểu mẫu màu cam cần kiểm tra; trường chữ ký số được chọn sẵn. Bỏ chọn vùng không phải định danh hoặc thông tin chuyên môn. Chọn ảnh chữ ký, QR, logo bệnh viện và ảnh có tên; giữ ảnh chuyên môn và checkbox. Với ảnh chuyên môn có chữ định danh, giữ ảnh và dùng “Khoanh thêm vùng xóa” chỉ khoanh chữ. Kiểm tra cả phần chưa được đánh dấu. Bấm “Đã duyệt trang này” để chuyển sang trang tiếp. Việc duyệt chỉ thực hiện một vòng, trạng thái tự lưu và có thể mở lại.
 
 **3. Xuất:** bấm “Xuất sau khi duyệt đủ trang”. Công cụ xóa trên text/pixel/đồ họa rồi dựng lại PDF từ các trang đã xử lý; không đưa đối tượng PDF gốc, metadata, file đính kèm, annotation hay lớp text cũ vào bản bàn giao. PDF và JSON QC được lưu theo thế hệ xuất bất biến trong `exports/<export_id>/`. Chỉ thế hệ được `last_export.json` trỏ tới mới là kết quả đã công bố; lỗi xuất không thay thế bản hợp lệ trước đó. Nút “Xuất PDF thử để kiểm tra” cho phép tạo bản thử trước khi hoàn tất duyệt và luôn gắn trạng thái DRAFT.
 
@@ -55,7 +55,7 @@ Kiểm thử phát hiện và offset; kiểm thử xuất/xóa bằng PDF giả 
 - Không đóng cửa sổ khi còn thay đổi chưa lưu. Đang OCR/xuất thì đợi tác vụ xong trước khi mở ca khác.
 - Nếu job cũ từng bị bóc stream watermark, cần PDF nguồn khớp SHA-256 để chuẩn bị lại. Không có nguồn đúng hash thì chỉ xem nội bộ, chưa được xuất chính thức với trạng thái SOURCE_RECHECK_REQUIRED.
 - Cổng 8765 đang bận: launcher không dừng chương trình khác. Đóng đúng phiên HMU nếu không còn dùng hoặc chạy `.venv\Scripts\python.exe app.py --port 8766`.
-- OCR, PNG và xuất vẫn 200 dpi mặc định; tối ưu không hạ chất lượng, không bỏ bước hash hoặc kiểm QC. Không cam kết tự động phát hiện 100% định danh hoặc đã loại mọi khả năng liên kết vì mã hồ sơ được giữ có chủ ý.
+- OCR, PNG và xuất vẫn 200 dpi mặc định; tối ưu không hạ chất lượng, không bỏ bước hash hoặc kiểm QC. Không cam kết tự động phát hiện 100% định danh hoặc đã loại mọi khả năng liên kết.
 
 
 ## Phục hồi job cũ từ nguồn đã xác minh
@@ -76,7 +76,7 @@ Bản ngày 30/10 dùng policy `geometry_v6`: nhận diện thêm ngày sinh n�
 
 Tên đứng riêng và tên được suy diễn từ trang khác nhưng thiếu ngữ cảnh trường họ tên/người ký được hiển thị dưới dạng đề xuất chưa chọn (`CONTEXT_REQUIRED`), kể cả tên đầy đủ. Cần kiểm tra rồi chọn vùng cần khử; các đề xuất này không tự trở thành tên đã biết để suy diễn tiếp. Cách này tránh khử nhầm thuật ngữ chuyên môn trùng với họ/tên, nhưng cần người duyệt bổ sung các tên thật chưa chắc chắn trước khi xuất chính thức.
 
-Chính sách cập nhật: giữ nguyên toàn bộ trường Tuổi, kể cả số tuổi, đơn vị và đường ô; tiếp tục giữ giới tính và số chuyên môn. Vùng định danh đã xác nhận được tự tích đỏ khi quét; ảnh chuyên môn, mã vạch hậu kiểm và vùng chưa chắc vẫn để chưa chọn. Công việc tạo theo chính sách cũ phải chuẩn bị lại từ PDF gốc; không dùng lại các lựa chọn cũ để xuất theo chính sách mới. Vùng ký điều dưỡng được tách theo ô bảng, cần kiểm tra cả chữ ký và tên dọc; ô thiếu đường bảng/neo có thể phải khoanh thủ công. Nguồn nhận diện được hiển thị cạnh mỗi đề xuất; trạng thái chọn không thay thế nghiệm thu bằng mắt.
+Chính sách cập nhật: giữ nguyên toàn bộ trường Tuổi, kể cả số tuổi, đơn vị và đường ô; tiếp tục giữ giới tính và số chuyên môn. Vùng định danh đã xác nhận được tự tích đỏ khi quét; ảnh chuyên môn và vùng chưa chắc vẫn để chưa chọn (mã vạch nay được tự chọn). Công việc tạo theo chính sách cũ phải chuẩn bị lại từ PDF gốc; không dùng lại các lựa chọn cũ để xuất theo chính sách mới. Vùng ký điều dưỡng được tách theo ô bảng, cần kiểm tra cả chữ ký và tên dọc; ô thiếu đường bảng/neo có thể phải khoanh thủ công. Nguồn nhận diện được hiển thị cạnh mỗi đề xuất; trạng thái chọn không thay thế nghiệm thu bằng mắt.
 
 
 ## Hai chế độ làm việc
@@ -107,6 +107,65 @@ CLI (chạy từ thư mục công cụ):
 .venv\Scripts\python.exe -X utf8 batch.py run --queue HMU_JOBS/batch/queue.sqlite3 --jobs 2 --ocr-workers 1 --render-workers 1
 .venv\Scripts\python.exe -X utf8 batch.py status --queue HMU_JOBS/batch/queue.sqlite3
 ```
+
+## Dây chuyền workspace
+
+**Trước khi cập nhật:** công việc tạo bằng bản cũ không mở lại được (chính sách `v21`). Hoàn tất bàn giao và sao lưu `HMU_JOBS` trước; hồ sơ cần làm lại thì **Xóa** khỏi hàng đợi rồi thêm lại từ PDF gốc.
+
+### 5 bước
+
+1. **Lập workspace:** bấm **Tạo / Kết nối Workspace trên Desktop**, rồi chép PDF vào `Data_Root\<mã>_<TÊN>\` (mã từ 6 chữ số, có thể có `BA` phía trước). Tên folder đúng mẫu này giúp công cụ nhận tên bệnh nhân và che mã lặp lại giữa các file cùng folder.
+2. **Quét:** bấm **Quét toàn bộ Data_Root** (chỉ điền đường dẫn), rồi **Thêm vào hàng đợi**.
+3. **Nhận diện:** bấm **Chạy / tiếp tục** và đợi hết file đang xử lý.
+4. **Duyệt workspace:** xem **Cảnh báo trong workspace**, mở file cần sửa, rồi bấm **Duyệt workspace**. Danh sách không tự cập nhật sau khi bạn duyệt tay, xóa hoặc xác nhận cảnh báo: bấm **Làm mới**.
+5. **Xuất:** giữ đường dẫn `Data_Root` ở ô đầu hàng đợi, thư mục nhận là `Data_Deidentified`, bấm **Xuất các PDF đã duyệt**. Nếu folder đích đã có bản xuất, bản mới nằm ở `<folder>_Copy1`, `_Copy2`…
+
+### Tiêu chí che
+
+- **Che thêm:** mã người bệnh; mã hồ sơ, mã bệnh phẩm/mẫu; số thẻ BHYT; logo, tên bệnh viện, khoa/phòng, mã biểu mẫu ở đầu trang; mã vạch, QR; tên nhân viên viết tắt; tên sau “Người in”; mực chữ ký dưới chú thích ký tên. Tên, ngày sinh, địa chỉ, SĐT, CCCD vẫn che như trước.
+- **Giữ:** giới tính, tuổi, kết quả, chẩn đoán, thuốc, ngày giờ khám/lấy mẫu/ký, ảnh chuyên môn cỡ lớn.
+
+### Nhóm cảnh báo
+
+| Nhóm | Ý nghĩa và việc cần làm |
+|---|---|
+| Bị chặn | Còn cảnh báo chưa xử lý. Mở từng trang, che thêm hoặc xác nhận giữ. |
+| Không xuất được | File lỗi, bản trùng hoặc QC không còn hợp lệ. Xem lý do; duyệt workspace **bỏ qua** các file này. |
+| Cần xem trang scan | Có trang không có lớp chữ hoặc trang xoay. Phải xem bằng mắt. |
+| Đang xử lý | Đang chạy hoặc chờ chạy; chưa duyệt workspace được. |
+| Sẵn sàng duyệt | Máy không còn cảnh báo. Đây không phải bảo đảm đã che sạch. |
+| Đã xuất | Đã bàn giao. |
+
+File “Bị chặn” cũng có thể có nhãn “trang scan”. Ghi chú “nhiều file cùng mẫu” nghĩa là có thể công cụ nhận diện sai: báo người phụ trách thay vì che tay từng file.
+
+### Tích đồng ý nghĩa là gì
+
+**Duyệt workspace** là tất cả hoặc không. Khi tích đồng ý và ghi tên, bạn:
+
+- đánh dấu đã duyệt **mọi trang** của các file Bị chặn, Cần xem trang scan và Sẵn sàng duyệt, kể cả trang bạn chưa mở;
+- chấp nhận **toàn bộ cảnh báo còn lại**: các file đó vẫn được xuất dù chưa chắc đã che sạch;
+- chỉ đồng ý với đúng danh sách đang hiển thị. Danh sách thay đổi thì phải xem lại và tích lại.
+
+Tên người duyệt, thời gian và cảnh báo đã chấp nhận được ghi vào file `DANH_SACH_CANH_BAO_DA_DONG_Y_<thời gian>.md` trong thư mục workspace. Giữ file này để đối chiếu; không gửi kèm bản bàn giao vì có tên file nguồn.
+
+### Nhãn bàn giao (`qc_status` trong `manifest.json`)
+
+| Nhãn | Ý nghĩa |
+|---|---|
+| `HUMAN_REVIEWED` | Duyệt tay từng file, không qua duyệt hàng loạt. |
+| `WORKSPACE_APPROVED` | Duyệt hàng loạt, file không có cảnh báo. Không có nghĩa là đã có người xem từng trang. |
+| `ACCEPTED_WARNINGS` | Duyệt hàng loạt, có cảnh báo được chấp nhận. |
+| `BULK_THEN_EDITED` | Đã duyệt hàng loạt rồi nội dung bị sửa. File này không bao giờ được gắn `HUMAN_REVIEWED`; kiểm lại bằng mắt trước khi bàn giao. |
+
+### Giới hạn: phải kiểm bằng mắt
+
+- Trang scan, ảnh chụp và trang xoay: các rule che mới chỉ đọc lớp chữ, trang xoay bị bỏ qua. Ảnh chụp chèn trong trang có chữ **không** được liệt kê ở “Cần xem trang scan”.
+- Chữ viết tay; chữ ký nằm sẵn trong ảnh quét.
+- Tên nhân viên viết tắt chỉ có một chữ cái đầu (giữ lại để không che nhầm `E.Coli`, `H.Pylori`).
+- Số đứng sau nhãn BHYT có dưới 8 chữ số.
+- Bộ nhận diện không nhận ra họ **Kim**.
+
+`HMU_JOBS\batch\folder_values_private\` lưu mã người bệnh, mã hồ sơ để chạy nhanh hơn; **Xóa** công việc không dọn thư mục này. Xóa tay sau nghiệm thu, khi hàng đợi đã dừng.
 
 ## Cấu trúc mã và kiểm thử
 
