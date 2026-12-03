@@ -926,9 +926,14 @@ def _approved_output(row, expected_revision):
     if not qc['structural_ok'] or qc['pages_checked'] != qc['pages_expected'] or any(not f['resolved'] for f in issues):
         raise ValueError('QC còn cảnh báo chưa xử lý hoặc kiểm tra thiếu trang')
     # Bound to content, not revision: a note-only save after bulk approval must not claim a page-by-page review.
+    # Any marker rules out HUMAN_REVIEWED: pages stay reviewed=True after later edits although nobody saw them.
     approval = _workspace_approval(row)
-    bulk = approval.get('mode') == 'WORKSPACE' and approval.get('content_sha256') == qc['content_sha256']
-    status = ('ACCEPTED_WARNINGS' if approval['accepted'] else 'WORKSPACE_APPROVED') if bulk else 'HUMAN_REVIEWED'
+    if not approval:
+        status = 'HUMAN_REVIEWED'
+    elif approval['content_sha256'] != qc['content_sha256']:
+        status = 'BULK_THEN_EDITED'
+    else:
+        status = 'ACCEPTED_WARNINGS' if approval['accepted'] else 'WORKSPACE_APPROVED'
     manifest = dict(
         case_id='CASE_' + row['id'][:16], pages=len(review['pages']), source_hash=row['source_sha256'],
         output_hash=qc['pdf_sha256'], policy=review['policy'], revision=expected_revision, qc_status=status,
@@ -938,8 +943,10 @@ def _approved_output(row, expected_revision):
         verifier_fingerprint=qc['verifier_fingerprint'], output_hash=qc['pdf_sha256'], revision=expected_revision,
         human_reviewed_pages=len(review['pages']), adjudicated_findings=len(issues), status=status,
     )
-    if bulk:
-        report.update(approved_by=approval['reviewer'], human_reviewed_pages=0, approved_pages=len(review['pages']))
+    if approval:
+        report['human_reviewed_pages'] = 0
+        if status != 'BULK_THEN_EDITED':
+            report.update(approved_by=approval['reviewer'], approved_pages=len(review['pages']))
     return pdf, manifest, report
 
 
@@ -1236,18 +1243,29 @@ def _approve_file(db_path, entry, binding, reviewer, stamp):
         previous = _workspace_approval(row)
         earlier = previous['accepted'] if previous.get('content_sha256') == qc['content_sha256'] else 0
         at = stamp.isoformat(timespec='seconds')
-        # Marker first: if a later step fails, a release can only be labelled weaker, never HUMAN_REVIEWED.
-        engine.save_json(Path(row['job_dir']) / 'workspace_approval_private.json', dict(
-            mode='WORKSPACE', reviewer=reviewer, at=at, content_sha256=qc['content_sha256'], accepted=earlier + len(pending)))
-        review = engine.approve_all_pages(job)
-        revision = review['revision']
-        approval = dict(mode='WORKSPACE', reviewer=reviewer, at=at, revision=revision, accepted=len(pending))
-        set_stage_result(db_path, row['id'], expected_state='NEEDS_REVIEW', result={
-            **row['result'], 'state': 'NEEDS_REVIEW', 'revision': revision, 'reviewed_pages': len(review['pages']),
-            'approval': approval})
-        if pending:
-            _save_decisions(row, current, decisions, pending, revision,
-                            f'Duyệt workspace {at}: đồng ý chấp nhận cảnh báo', reviewer)
+        marker = Path(row['job_dir']) / 'workspace_approval_private.json'
+        # The marker is written first and restored last: a killed or half-undone approval keeps the weaker label.
+        paths = [job / 'review.json', Path(row['job_dir']) / 'decisions_private.json', marker]
+        before = [p.read_bytes() if p.exists() else None for p in paths]
+        try:
+            engine.save_json(marker, dict(mode='WORKSPACE', reviewer=reviewer, at=at,
+                                          content_sha256=qc['content_sha256'], accepted=earlier + len(pending)))
+            review = engine.approve_all_pages(job)
+            revision = review['revision']
+            if pending:
+                _save_decisions(row, current, decisions, pending, revision,
+                                f'Duyệt workspace {at}: đồng ý chấp nhận cảnh báo', reviewer)
+            # Last, and the only database write: any failure up to here is undone by restoring the files.
+            set_stage_result(db_path, row['id'], expected_state='NEEDS_REVIEW', result={
+                **row['result'], 'state': 'NEEDS_REVIEW', 'revision': revision, 'reviewed_pages': len(review['pages']),
+                'approval': dict(mode='WORKSPACE', reviewer=reviewer, at=at, revision=revision, accepted=len(pending))})
+        except BaseException:
+            for path, data in zip(paths, before):
+                if data is None:
+                    path.unlink(missing_ok=True)
+                else:
+                    engine.save_json(path, json.loads(data))
+            raise
     return len(pending)
 
 
@@ -1266,35 +1284,56 @@ def approve_workspace(db_path: Path, data_root: Path, *, reviewer, consent, dige
     if not todo:
         raise ValueError('Không có file nào để duyệt trong workspace')
     report_dir = Path(report_dir)
-    report_dir.mkdir(parents=True, exist_ok=True)  # Fail before approving if the consent record has nowhere to go.
+    report_dir.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now()
-    approved, accepted_files, lines = 0, [], []
-    skipped = [dict(id=f['id'], source_name=f['source_name'], reason=f['reason'])
-               for f in info['files'] if f['category'] == 'NOT_EXPORTABLE']
-    # shortcut: files are approved one by one inside the request; run in background if large workspaces stall the UI.
-    for f in todo:
-        try:
-            count = _approve_file(db_path, f, bindings[f['id']], reviewer, stamp)
-        except (OSError, ValueError, RuntimeError, KeyError) as exc:
-            skipped.append(dict(id=f['id'], source_name=f['source_name'], reason=vi_message(str(exc))))
-            continue
-        approved += 1
-        if count:
-            accepted_files.append(dict(id=f['id'], source_name=f['source_name'], accepted=count))
-        warnings = ', '.join(f"tr.{i['page']} {i['kind']}" for i in f['issues']) if count else ''
-        # The CASE_ id tells same-named files apart and matches manifest.json without writing patient folder names.
-        lines.append(f"| {f['source_name']} (CASE_{f['id'][:16]}) | {f['category']} | {warnings or '-'} | "
-                     f"{', '.join(map(str, f['scan_pages'])) or '-'} |")
     report = report_dir / f'DANH_SACH_CANH_BAO_DA_DONG_Y_{stamp:%Y%m%d_%H%M%S}.md'
     while report.exists():  # Never overwrite an earlier consent record.
         report = report.with_stem(report.stem + '_2')
-    report.write_text('\n'.join([
-        '# Danh sách cảnh báo đã đồng ý', '',
-        f'- Người duyệt: {reviewer}', f'- Thời gian: {stamp:%Y-%m-%d %H:%M:%S}', f"- Digest: {info['digest']}", '',
-        '| File | Nhóm | Cảnh báo đã chấp nhận | Trang scan cần xem |', '|---|---|---|---|', *lines, '',
-        '## Không duyệt', '',
-        *([f"- {s['source_name']} (CASE_{s['id'][:16]}): {s['reason']}" for s in skipped] or ['- Không có']), '',
-    ]), encoding='utf8')
+    approved, accepted_files, lines, handled = 0, [], [], set()
+    skipped = [dict(id=f['id'], source_name=f['source_name'], reason=f['reason'])
+               for f in info['files'] if f['category'] == 'NOT_EXPORTABLE']
+
+    # The CASE_ id tells same-named files apart and matches manifest.json without writing patient folder names.
+    def name(f):
+        return f"{f['source_name']} (CASE_{f['id'][:16]})"
+
+    def line(f, issues):
+        warnings = ', '.join(f"tr.{i['page']} {i['kind']}" for i in issues)
+        return f"| {name(f)} | {f['category']} | {warnings or '-'} | {', '.join(map(str, f['scan_pages'])) or '-'} |"
+
+    def write_record(state, column, rows):
+        pending = report.with_suffix('.pending')
+        pending.write_text('\n'.join([
+            '# Danh sách cảnh báo đã đồng ý', '',
+            f'- Người duyệt: {reviewer}', f'- Thời gian: {stamp:%Y-%m-%d %H:%M:%S}', f"- Digest: {info['digest']}",
+            f'- Tình trạng: {state}', '',
+            f'| File | Nhóm | {column} | Trang scan cần xem |', '|---|---|---|---|', *rows, '',
+            '## Không duyệt', '',
+            *([f"- {name(s)}: {s['reason']}" for s in skipped] or ['- Không có']), '',
+        ]), encoding='utf8')
+        os.replace(pending, report)
+
+    # Written before the first approval: an unwritable folder accepts nothing, and a killed run keeps what was consented.
+    write_record('đang duyệt; bảng dưới là kế hoạch, chưa phải kết quả', 'Cảnh báo dự kiến chấp nhận',
+                 [line(f, f['issues']) for f in todo])
+    try:
+        # shortcut: files are approved one by one inside the request; run in background if large workspaces stall the UI.
+        for f in todo:
+            try:
+                count = _approve_file(db_path, f, bindings[f['id']], reviewer, stamp)
+            except (OSError, ValueError, RuntimeError, KeyError, sqlite3.Error) as exc:
+                skipped.append(dict(id=f['id'], source_name=f['source_name'], reason=vi_message(str(exc))))
+                handled.add(f['id'])
+                continue
+            handled.add(f['id'])
+            approved += 1
+            if count:
+                accepted_files.append(dict(id=f['id'], source_name=f['source_name'], accepted=count))
+            lines.append(line(f, f['issues'] if count else []))
+    finally:
+        skipped += [dict(id=f['id'], source_name=f['source_name'], reason='Chưa duyệt: phiên duyệt bị gián đoạn')
+                    for f in todo if f['id'] not in handled]
+        write_record('đã kết thúc', 'Cảnh báo đã chấp nhận', lines)
     return dict(approved=approved, accepted_files=accepted_files, skipped=skipped, report=str(report))
 
 

@@ -1,6 +1,7 @@
 import http.client
 import json
 from pathlib import Path
+import sqlite3
 import tempfile
 import threading
 import unittest
@@ -10,6 +11,7 @@ import fitz
 
 import app
 import batch
+import batch_worker
 import engine
 from delivery import init_desktop_workspace
 from test_queue_qc_improvements import Fixture, make_pdf
@@ -206,15 +208,122 @@ class ApproveWorkspaceTests(WorkspaceFixture):
         engine.save_json(path, review)
         self.assertEqual(self.labels()['b.pdf'], 'ACCEPTED_WARNINGS')
 
-    def test_marker_for_other_content_gives_the_human_label(self):
+    def release_one(self, ident):
+        revision = json.loads((self.review_dir(ident) / 'review.json').read_text(encoding='utf8'))['revision']
+        released = batch.release_job(self.db, ident, expected_revision=revision, destination=self.root / 'one')
+        folder = Path(released['directory'])
+        return tuple(json.loads((folder / name).read_text(encoding='utf8')) for name in ('manifest.json', 'qc.json'))
+
+    def test_marker_for_other_content_never_gives_the_human_label(self):
         self.approve(self.ready())
         path = self.review_dir(self.ids['a']).parent / 'workspace_approval_private.json'
         engine.save_json(path, {**json.loads(path.read_text(encoding='utf8')), 'content_sha256': 'other'})
-        self.assertEqual(self.labels()['a.pdf'], 'HUMAN_REVIEWED')
-        qc = json.loads(next((self.root / 'out').rglob('qc.json')).read_text(encoding='utf8'))['files']
-        human = next(q for q in qc if q['status'] == 'HUMAN_REVIEWED')
-        self.assertEqual(human['human_reviewed_pages'], 1)
-        self.assertNotIn('approved_pages', human)
+        self.assertEqual(self.labels()['a.pdf'], 'BULK_THEN_EDITED')
+
+    def test_release_without_a_marker_is_still_human_reviewed(self):
+        engine.approve_all_pages(self.review_dir(self.ids['a']))
+        manifest, qc = self.release_one(self.ids['a'])
+        self.assertEqual((manifest['qc_status'], qc['status'], qc['human_reviewed_pages']), ('HUMAN_REVIEWED', 'HUMAN_REVIEWED', 1))
+        self.assertNotIn('approved_pages', qc)
+
+    def test_content_edit_after_bulk_approval_is_labelled_edited(self):
+        batch.cancel_job(self.db, self.ids['c'])  # claim_next is FIFO
+        source = make_pdf(self.folder / 'm.pdf', 'Phieu nhieu trang')
+        with fitz.open(source) as doc:
+            doc.new_page(width=500, height=300).insert_text((30, 50), 'Trang hai')
+            doc.saveIncr()
+        ocr = {pn: ('Clinical C34 / Glucose 5.2', []) for pn in (1, 2)}
+
+        def run():
+            with patch('output_qc.ocr_pdf_pages', return_value=ocr):
+                batch.finish_worker(self.db, ident, batch_worker.process_job(batch.claim_next(self.db), ocr_workers=1, render_workers=1))
+
+        ident = batch.enqueue(self.db, [source])[0]
+        run()
+        self.approve(batch.workspace_issues(self.db, self.data_root))
+        review = json.loads((self.review_dir(ident) / 'review.json').read_text(encoding='utf8'))
+        review['revision'] += 1
+        review['pages'][1]['manual_rects'] = [[5, 5, 15, 15]]
+        engine.save_json(self.review_dir(ident) / 'review.json', review)
+        batch.reprocess_job(self.db, ident, expected_revision=review['revision'])
+        run()
+        manifest, qc = self.release_one(ident)
+        self.assertEqual((manifest['qc_status'], qc['status'], qc['human_reviewed_pages']), ('BULK_THEN_EDITED', 'BULK_THEN_EDITED', 0))
+        self.assertNotIn('approved_by', qc)
+
+    def untouched(self, ident):
+        job = self.review_dir(ident)
+        review = json.loads((job / 'review.json').read_text(encoding='utf8'))
+        self.assertFalse(any(p['reviewed'] for p in review['pages']))
+        self.assertFalse((job.parent / 'decisions_private.json').exists())
+        self.assertFalse((job.parent / 'workspace_approval_private.json').exists())
+
+    def failing_commit(self, *idents):
+        real = batch.set_stage_result
+
+        def commit(db, ident, **kwargs):
+            if ident in idents:
+                raise sqlite3.OperationalError('database is locked')
+            return real(db, ident, **kwargs)
+
+        return patch('batch.set_stage_result', commit)
+
+    def test_database_error_rolls_the_file_back_and_continues(self):
+        info = self.ready()
+        with self.failing_commit(self.ids['a'], self.ids['b']):
+            out = self.approve(info)
+        self.assertEqual(out['approved'], 1)
+        self.assertEqual({s['id'] for s in out['skipped']}, {self.ids['a'], self.ids['b']})
+        for name in ('a', 'b'):
+            self.untouched(self.ids[name])
+        self.assertEqual(self.entry(self.ids['b'])['category'], 'BLOCKED')
+
+    def test_failed_second_approval_keeps_the_previous_marker(self):
+        self.approve(self.ready())
+        marker = self.review_dir(self.ids['b']).parent / 'workspace_approval_private.json'
+        before = marker.read_bytes()
+        info = batch.workspace_issues(self.db, self.data_root)
+        with self.failing_commit(self.ids['b']):
+            self.approve(info)
+        self.assertEqual(json.loads(marker.read_bytes()), json.loads(before))
+        self.assertEqual(self.labels()['b.pdf'], 'ACCEPTED_WARNINGS')
+
+    def test_unwritable_record_folder_accepts_nothing(self):
+        info = self.ready()
+        real = Path.write_text
+
+        def deny(path, *args, **kwargs):
+            if path.name.startswith('DANH_SACH'):
+                raise PermissionError('denied')
+            return real(path, *args, **kwargs)
+
+        with patch.object(Path, 'write_text', deny), self.assertRaises(PermissionError):
+            self.approve(info)
+        for ident in self.ids.values():
+            self.untouched(ident)
+
+    def test_record_lists_the_plan_first_and_outcomes_even_if_interrupted(self):
+        info = self.ready()
+        real, seen = batch._approve_file, []
+
+        def approve_one(*args):
+            seen.append(next(self.data_root.parent.glob('DANH_SACH*.md')).read_text(encoding='utf8'))
+            if len(seen) == 2:
+                raise TypeError('unexpected')
+            return real(*args)
+
+        with patch('batch._approve_file', approve_one), self.assertRaises(TypeError):
+            self.approve(info)
+        for text in ('BS A', info['digest'], 'a.pdf', 'b.pdf', 'c.pdf', 'tr.1 PATIENT_NAME', 'dự kiến'):
+            self.assertIn(text, seen[0])
+        final = next(self.data_root.parent.glob('DANH_SACH*.md')).read_text(encoding='utf8')
+        accepted, refused = final.split('## Không duyệt')
+        self.assertIn('b.pdf', accepted)
+        self.assertNotIn('a.pdf', accepted)
+        self.assertIn('a.pdf', refused)
+        self.assertIn('c.pdf', refused)
+        self.assertNotIn('dự kiến', final)
+        self.assertNotIn('SECRET', seen[0] + final)
 
     def changed_after_snapshot(self, change):
         info = self.ready()
