@@ -20,7 +20,7 @@ PII_TYPES={'PATIENT_NAME','PATIENT_NAME_REVIEW','RELATIVE_NAME','HEALTHCARE_STAF
 
 def verifier_fingerprint():
     digest=hashlib.sha256()
-    for name in ('output_qc.py','engine.py','hmu_recognizers.py','ocr_helper.py'):
+    for name in ('output_qc.py','engine.py','deid_rules.py','hmu_recognizers.py','ocr_helper.py'):
         digest.update(Path(__file__).with_name(name).read_bytes())
     digest.update(json.dumps(ocr_settings_fingerprint(),sort_keys=True).encode())
     return digest.hexdigest()

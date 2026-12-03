@@ -20,7 +20,8 @@ class Finding:
 # HMU Presidio Vietnamese PII Recognizer v2.0
 # Strategy:
 # (1) strict & OCR-tolerant labelled anchors;
-# (2) preserve PATIENT_ID, MEDICAL_RECORD_ID, Hospital Name, Gender for post-inspection & research;
+# (2) these recognizers leave PATIENT_ID, MEDICAL_RECORD_ID, Hospital Name and Gender alone: deid_rules now masks
+#     the IDs/record codes and the hospital name; Gender stays for research;
 # (3) redact Patient/Relative Name, DOB/YOB, Phone, Address, National/Insurance IDs, Doctor/Staff Names & Watermarks.
 
 DATE = r"(?:0?[1-9]|[12]\d|3[01])[\/\-.](?:0?[1-9]|1[0-2])[\/\-.](?:19|20)\d{2}"
@@ -38,7 +39,7 @@ NAME_TOKEN = r"[^\W\d_]+(?:[-'.\"][^\W\d_]+)?"
 PERSON_NAME = rf"{NAME_TOKEN}(?:[ \t]+{NAME_TOKEN}){{1,6}}"
 NAME_STOP = r"(?=\s+(?:tuổi|tudi|tubi|năm\s*sinh|nam/nữ|giới\s*tính|gibi\s*tinh|địa\s*chỉ|diachi|khoa(?:/phòng)?|mã\s*(?:bn|bệnh\s*nhân|người\s*bệnh|hồ\s*sơ)|ngày\s*sinh|sinh\s*ngày|điện\s*thoại|số\s*thẻ\s*bhyt|chẩn\s*đoán)\s*:|\s+ngày\s+in\s*:|\n|$)"
 
-# Note: PATIENT_ID and MEDICAL_RECORD_ID are intentionally preserved in v2.0 for post-inspection (hậu kiểm).
+# Note: PATIENT_ID and MEDICAL_RECORD_ID have no rule here; deid_rules masks them.
 RULES: List[Tuple[str, str, str, float, int]] = [
     ('HEALTH_INSURANCE_ID','insurance_missing_prefix_ocr',rf'(?i)\b{INSURANCE_CARD_LABEL}[ \t]*[:：][ \t]*((?:[A-Z][ \t]*)?(?:\d[ \t]*){{11,14}})(?![ \t]*\d)',.99,1),
     ("DATE_OF_BIRTH", "dob_inline_label", rf"(?i)\b{DOB_LABEL}\s*[:：;]\s*({DATE})", 0.99, 1),

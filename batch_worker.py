@@ -14,7 +14,11 @@ def processing_fingerprint(row):
     import engine
     return dict(source_sha256=row['source_sha256'],policy=engine.POLICY,
         code_hashes={name:engine.sha(Path(__file__).with_name(name)) for name in
-            ('engine.py','hmu_recognizers.py','ocr_helper.py','output_qc.py','batch_worker.py')})
+            ('engine.py','deid_rules.py','hmu_recognizers.py','ocr_helper.py','output_qc.py','batch_worker.py')})
+
+
+# The workspace's patient folder prefix; only such folders are read as one patient's.
+PATIENT_FOLDER = re.compile(r'(?:BA)?\d{6,}[\s_\-]')
 
 
 def folder_seeds(row):
@@ -25,12 +29,43 @@ def folder_seeds(row):
     """
     from hmu_recognizers import extract_case_seeds
     folder = Path(row['source_path']).parent
-    if not re.match(r'(?:BA)?\d{6,}[\s_\-]', folder.name):
+    if not PATIENT_FOLDER.match(folder.name):
         return None
     try:
         return extract_case_seeds(folder, xml_index=[]) or None
     except (OSError, ValueError):
         return None
+
+
+def folder_deid_values(row):
+    """Patient IDs and record codes labelled in any PDF of this file's own patient folder, for deid_rules.
+
+    A big folder takes seconds to read and every file in it asks, so the result is cached in the queue directory.
+    """
+    import deid_rules
+    import engine
+    folder = Path(row['source_path']).parent
+    if not PATIENT_FOLDER.match(folder.name):
+        return None
+    cache = None
+    if row.get('job_dir'):
+        try:
+            listing = sorted((p.name, p.stat().st_size, p.stat().st_mtime_ns) for p in folder.glob('*.pdf'))
+            key = hashlib.sha256(json.dumps([str(folder.resolve()), listing]).encode()).hexdigest()
+            cache = Path(row['job_dir']).parent.parent / 'folder_values_private' / f'{key}.json'
+            return json.loads(cache.read_text(encoding='utf8'))
+        except (OSError, ValueError):
+            pass  # not cached yet, or unreadable: compute
+    # shortcut: the key ignores code changes and a sibling that was locked while read; delete folder_values_private
+    # after either, or add them to the key if that happens in practice.
+    values = deid_rules.folder_values(folder)
+    if cache:
+        try:
+            cache.parent.mkdir(parents=True, exist_ok=True)
+            engine.save_json(cache, values)
+        except (OSError, ValueError):
+            pass  # two workers can write the same cache at once; it only saves time
+    return values
 
 
 # Labelled-anchor rules: the value follows an explicit label ("Địa chỉ:", "Điện thoại:"...) so masking it is safe.
@@ -73,7 +108,7 @@ def _process_job(row, *, ocr_workers, render_workers):
         # Preserve a partial attempt for diagnosis; prepare always owns a new directory.
         if job.exists():job.rename(root/f'incomplete_{time.time_ns()}')
         review=engine.prepare(source,job,study_id='CASE_'+row['id'][:16],case_xml_index=[],external_seeds=folder_seeds(row),
-            source_name=row['source_name'],ocr_workers=ocr_workers,render_workers=render_workers,
+            deid_values=folder_deid_values(row),source_name=row['source_name'],ocr_workers=ocr_workers,render_workers=render_workers,
             progress_cb=lambda msg:progress('PREPARING',msg))
         engine.save_json(checkpoint,fingerprint)
     timings['prepare']=time.perf_counter()-start

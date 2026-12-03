@@ -15,9 +15,10 @@ from hmu_recognizers import (
     Finding, SURNAMES, PERSON_NAME, WATERMARK_RE, _valid, _exact_flexible_pattern, _strip_accents, _NAME_START, _FIELD_BOUNDARY, _build_folded_index, _person_name_context, _check_name_geometry, _SIG_HEADING
 )
 from ocr_helper import ocr_pdf_pages, ocr_pdf_regions, ocr_settings_fingerprint
+import deid_rules
 
 VERSION = 'HMU-PDF-Workflow-2.0'
-POLICY = 'remove_names_dob_phone_address_staff_signatures_keep_age_clinical_and_record_ids_geometry_v20'
+POLICY = 'remove_names_dob_phone_address_staff_signatures_keep_age_clinical_and_record_ids_geometry_v21'
 fitz.TOOLS.set_small_glyph_heights(True)
 
 def sha(path):
@@ -770,6 +771,10 @@ def merge_and_subsume_proposals(proposals):
             if p_curr.get('kind') != p_parent.get('kind'):
                 continue
             parent_rects = [fitz.Rect(r) for r in p_parent.get('rects', [])]
+            # Export removes one image paint per logo/code box, so only the same box counts, not a nested one.
+            if p_curr.get('kind') in {'CODE_IMAGE', 'HOSPITAL_LOGO'} and not all(
+                    any(max(abs(a - b) for a, b in zip(cr, pr)) < .5 for pr in parent_rects) for cr in curr_rects):
+                continue
             # Check if each rect of p_curr is within 2pt of some parent rect
             all_inside = True
             for cr in curr_rects:
@@ -1130,7 +1135,7 @@ def nurse_signature_regions(page, chars, text, pn):
 
 
 def build_image_and_signature_proposals(page, chars, text, existing_proposals, pn):
-    """Classify page images into Logo (keep), Clinical Image (keep), or Doctor Signature (auto-select=True)."""
+    """Classify page images into Logo (auto-select=True), Clinical Image (keep), or Doctor Signature (auto-select=True)."""
     out = nurse_signature_regions(page, chars, text, pn)
     images = page.get_image_info()
     if not images:return out
@@ -1174,16 +1179,17 @@ def build_image_and_signature_proposals(page, chars, text, existing_proposals, p
                 out.append(dict(id=f'p{pn}-i{len(out)}',kind='IMAGE_REVIEW',text='Ảnh chuyên môn trong vùng Hình ảnh/Kết quả - giữ nguyên',
                                 rects=[[round(v,3) for v in ib]],selected=False,clinical_overlap=False,provenance='clinical_heading_band'))
                 continue
-            # 2. Top-left Hospital Logo -> keep (selected=False)
+            # 2. Top-left Hospital Logo -> erase; a large wide image there is a picture and is kept
             confirmed_name_below=any(q['kind']=='HEALTHCARE_STAFF_NAME' and q.get('selected') and q.get('review_status')!='CONTEXT_REQUIRED'
                 and any(-2<=r[1]-ib.y1<=20 and abs((r[0]+r[2]-ib.x0-ib.x1)/2)<80 for r in q['rects']) for q in existing_proposals)
             if ib.x0 < 230 and ib.y0 < 130 and ib.width < 230 and ib.height < 120 and not confirmed_name_below:
+                picture = min(ib.width, ib.height) >= 80 and ib.width > 160  # same cap as deid_rules.header_proposals
                 out.append({
                     'id': f'p{pn}-i{len(out)}',
-                    'kind': 'IMAGE_REVIEW',
-                    'text': 'Logo/biểu trưng đầu trang - giữ nguyên',
+                    'kind': 'IMAGE_REVIEW' if picture else 'HOSPITAL_LOGO',
+                    'text': 'Logo/biểu trưng đầu trang - giữ nguyên' if picture else 'Logo đầu trang - tự động xóa (tiêu chí /deid)',
                     'rects': [[round(v, 3) for v in ib]],
-                    'selected': False,
+                    'selected': not picture,
                     'clinical_overlap': False,
                 })
                 continue
@@ -1255,7 +1261,7 @@ def generate_audit_markdown(job_dir: Path, data: dict, *, applied_pages=None) ->
         f"- **Tổng số trang:** `{len(data.get('pages', []))}`",
         f"- **Số trang dùng Offline OCR (trang scan/vector):** `{data.get('ocr_pages_count', 0)}`",
         f"- **Số stream watermark đã bóc tách:** `{len(data.get('watermarks_removed', []))}`",
-        f"- **Chính sách:** Xóa Tên BN/Người nhà, SĐT, Địa chỉ, Ngày/Năm sinh, Tên & Chữ ký nhân viên; Giữ Tuổi, Giới tính, Mã HS/BN và Tên Bệnh viện.",
+        f"- **Chính sách:** Xóa Tên BN/Người nhà, SĐT, Địa chỉ, Ngày/Năm sinh, Tên & Chữ ký nhân viên, Mã NB, mã hồ sơ/bệnh phẩm, BHYT, logo/tên bệnh viện, mã vạch/QR; Giữ Tuổi, Giới tính, kết quả và ảnh chuyên môn.",
         "",
         "## 1. Thống kê các vùng đã tự động đánh dấu xóa (`selected = True`)",
         "",
@@ -1446,7 +1452,7 @@ def recover_job(job, source, new_job):
 read_review = ensure_job
 
 
-def prepare(source, job, study_id='HMU_CASE_0001', external_seeds=None, progress_cb=None, *, case_xml_index=None, source_name=None, ocr_workers=None, render_workers=None):
+def prepare(source, job, study_id='HMU_CASE_0001', external_seeds=None, progress_cb=None, *, case_xml_index=None, source_name=None, ocr_workers=None, render_workers=None, deid_values: dict[str, list[str]] | None = None):
     source = Path(source); job = Path(job)
     if job.exists() and any(job.iterdir()):
         raise ValueError('Use a new empty job directory')
@@ -1589,7 +1595,8 @@ def prepare(source, job, study_id='HMU_CASE_0001', external_seeds=None, progress
             'pages': [],
             'policy': POLICY,
             'dpi': 200,
-            'status': 'NEEDS_VISUAL_REVIEW'
+            'status': 'NEEDS_VISUAL_REVIEW',
+            'case_seeds': {'PATIENT_NAME': sorted((external_seeds or {}).get('PATIENT_NAME', []))},
         }
         for pn, (p, (text, chars), fs) in enumerate(zip(doc, page_maps, findings), 1):
             proposals = []
@@ -1699,15 +1706,15 @@ def prepare(source, job, study_id='HMU_CASE_0001', external_seeds=None, progress
                     'selected': True,
                     'clinical_overlap': False
                 })
-            # Barcodes kept unselected by default so record/specimen IDs remain for post-inspection
+            # Vector barcodes carry record/specimen IDs, so they are erased by default
             drawings = p.get_cdrawings()
             for r in barcode_rects(p, drawings):
                 proposals.append({
                     'id': f'p{pn}-b{len(proposals)}',
                     'kind': 'BARCODE_CANDIDATE',
-                    'text': 'Mã vạch hồ sơ/bệnh phẩm - giữ để hậu kiểm (chọn nếu muốn xóa)',
+                    'text': 'Mã vạch - tự động xóa (tiêu chí /deid)',
                     'rects': [r],
-                    'selected': False,
+                    'selected': True,
                     'clinical_overlap': False
                 })
             for r in vector_qr_rects(p, drawings):
@@ -1765,6 +1772,16 @@ def prepare(source, job, study_id='HMU_CASE_0001', external_seeds=None, progress
                 if q['kind'] in {'PATIENT_NAME','HEALTHCARE_STAFF_NAME','PERSON_NAME','PERSON_NAME_UNCLASSIFIED'}:
                     q['rects']=clip_text_masks_to_grid(p,q['rects'],_pix=grid_pix)
 
+            for q in deid_rules.page_proposals(p, deid_values):
+                q['id']=f'p{pn}-deid{len(proposals)}';proposals.append(q)
+            # A region selected over a clinical code aborts export. The engine's own logo and barcode boxes are
+            # checked too: its logo box is often the very image a deid rule also boxed.
+            protected_rects=[r for kind,a,b,_ in clinical if kind == 'ICD10' for r in span_rects(chars,a,b)]
+            for q in proposals:
+                if ((q['kind'] in {'HOSPITAL_LOGO','BARCODE_CANDIDATE'} or q.get('rule','').startswith('deid_'))
+                        and any(fitz.Rect(r).intersects(pr) for r in q['rects'] for pr in protected_rects)):
+                    q['selected']=False;q['clinical_overlap']=True
+
             blocked_cells=[fitz.Rect(r) for q in proposals if q.get('rule') in {'identity_cell_clinical_review','identity_cell_label_review'} for r in q['rects']]
             for q in proposals:
                 if q['selected'] and any(fitz.Rect(r).intersects(cell) for r in q['rects'] for cell in blocked_cells):
@@ -1796,7 +1813,7 @@ def prepare(source, job, study_id='HMU_CASE_0001', external_seeds=None, progress
             analysis = {'text': text, 'chars': chars, 'source_fingerprint': data['working_sha256'],
                         'ocr_settings_fingerprint': ocr_settings_fingerprint() if pn in ocr_maps or pn in retry_pages else None,
                         'native_length': native_lengths[pn-1],
-                        'protected_rects': [r for kind,a,b,_ in clinical if kind == 'ICD10' for r in span_rects(chars,a,b)]}
+                        'protected_rects': protected_rects}
             (job / 'analysis_private').mkdir(exist_ok=True)
             save_json(job / 'analysis_private' / f'{pn}.json', analysis)
             data['pages'].append({
@@ -1971,8 +1988,10 @@ def apply_review_to_page(p, review, pn):
         source = b'\n'.join(doc.xref_stream(x) for x in p.get_contents() if x not in targets)
         replacement = doc.get_new_xref(); doc.update_object(replacement, '<< >>')
         doc.update_stream(replacement, source); p.set_contents(replacement)
-    image_rects = [r for q in review['proposals'] if q['selected'] and q['kind'] in {'IMAGE_REVIEW', 'SIGNATURE_IMAGE'} for r in q['rects']]
-    image_kinds = [q['kind'] for q in review['proposals'] if q['selected'] and q['kind'] in {'IMAGE_REVIEW', 'SIGNATURE_IMAGE'} for _ in q['rects']]
+    # Logo and code frames often sit over text, so their image paint is removed rather than the frame white-filled.
+    paint_kinds = {'IMAGE_REVIEW', 'SIGNATURE_IMAGE', 'CODE_IMAGE', 'HOSPITAL_LOGO'}
+    image_rects = [r for q in review['proposals'] if q['selected'] and q['kind'] in paint_kinds for r in q['rects']]
+    image_kinds = [q['kind'] for q in review['proposals'] if q['selected'] and q['kind'] in paint_kinds for _ in q['rects']]
     validate_redaction_regions(image_rects, review.get('protected_rects',[]), pn, image_kinds, p)
     removed_images = []
     selected_annots = [r for q in review['proposals'] if q['selected'] and q['kind'] == 'ANNOTATION_REVIEW' for r in q['rects']]
@@ -1991,7 +2010,7 @@ def apply_review_to_page(p, review, pn):
     fallback = [r for i, r in enumerate(image_rects) if i not in removed_images]
     text_regions = [
         (r, q['kind']) for q in review['proposals']
-        if q['selected'] and q['kind'] not in {'IMAGE_REVIEW', 'SIGNATURE_IMAGE', 'ANNOTATION_REVIEW', 'WIDGET_REVIEW', 'WATERMARK_TEXT'}
+        if q['selected'] and q['kind'] not in paint_kinds | {'ANNOTATION_REVIEW', 'WIDGET_REVIEW', 'WATERMARK_TEXT'}
         for r in q['rects']
     ]
     rects = [r for r, _ in text_regions] + fallback + review['manual_rects']

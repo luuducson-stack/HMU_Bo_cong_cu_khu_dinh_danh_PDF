@@ -494,3 +494,200 @@ class TextRuleTests(unittest.TestCase):
         self.assertEqual(boxed_text(p, qs).count('9900000001'), 2)  # the page's own ID reaches its repeat
         self.assertIn('HS-2026-77', boxed_text(p, qs))
         self.assertEqual(values, {'MEDICAL_RECORD_ID': ['HS-2026-77'], 'PATIENT_ID': []})  # caller's dict untouched
+
+import batch, batch_worker, engine, output_qc
+
+def save_source(path, lines, images=()):
+    doc, _ = page_with(lines, images); path.parent.mkdir(parents=True, exist_ok=True); doc.save(path); return path
+
+def selected_rects(data, pn=1):
+    return [fitz.Rect(r) for q in data['pages'][pn - 1]['proposals'] if q['selected'] for r in q['rects']]
+
+class EngineIntegrationTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory(); self.addCleanup(self.temp.cleanup); self.root = Path(self.temp.name)
+
+    def prepare(self, src, name='job', **kw):
+        with patch.object(engine, 'ocr_pdf_pages', return_value={1: ('', [])}):
+            return engine.prepare(src, self.root / name, case_xml_index=[], **kw)
+
+    def export(self, name='job'):
+        with patch.object(engine, 'ocr_pdf_pages', return_value={1: ('', [])}):
+            engine.export(self.root / name, draft=True)
+
+    def patient_folder(self):
+        folder = self.root / 'Data_Root' / '9900000001_NGUYEN_VAN_A'
+        return folder, save_source(folder / 'a.pdf', [(40, 200, 'Ma so benh pham: XN2603-0815')])
+
+    def test_prepare_masks_deid_criteria_and_keeps_clinical_and_gender(self):
+        src = save_source(self.root / 'a.pdf', [(80, 40, 'BENH VIEN DAI HOC Y HA NOI'), (40, 150, 'Ho ten: NGUYEN VAN AN'),
+            (300, 150, 'Gioi tinh: Nam'), (40, 170, 'Ma NB: 9900000001'), (40, 190, 'The BHYT: DN4010123456789'),
+            (40, 400, 'Glucose 5.2 mmol/L')], images=[(30, 25, 75, 70), (500, 700, 560, 760), (60, 450, 400, 690)])
+        data = self.prepare(src); sel = selected_rects(data)
+        with fitz.open(src) as doc:
+            p = doc[0]
+            for v in ('9900000001', 'DN4010123456789', 'BENH'):
+                self.assertTrue(any(r.intersects(p.search_for(v)[0]) for r in sel), v)
+            gender = next(fitz.Rect(w[:4]) for w in p.get_text('words') if w[4] == 'Nam')
+            for keep in (gender, p.search_for('Glucose 5.2')[0], fitz.Rect(60, 450, 400, 690)):
+                self.assertFalse(any(r.intersects(keep) for r in sel), keep)
+        self.assertTrue(any(r.intersects(fitz.Rect(30, 25, 75, 70)) for r in sel))
+        self.assertTrue(any(r.intersects(fitz.Rect(500, 700, 560, 760)) for r in sel))
+        ids = [q['id'] for q in data['pages'][0]['proposals']]
+        self.assertEqual(len(ids), len(set(ids)))
+        self.assertTrue(any(i.startswith('p1-deid') for i in ids))
+        self.export()
+
+    def exported_ink(self, areas, name='job'):
+        """Darkest gray value of each area on the exported first page."""
+        with patch.object(engine, 'ocr_pdf_pages', return_value={1: ('', [])}):
+            out, _ = engine.export(self.root / name, draft=True)
+        with fitz.open(out) as final:
+            return [min(final[0].get_pixmap(dpi=200, clip=fitz.Rect(a), colorspace=fitz.csGRAY, alpha=False).samples)
+                    for a in areas]
+
+    def test_code_image_and_logo_paint_is_removed_and_text_inside_the_frame_survives(self):
+        for kind, frame in (('CODE_IMAGE', (400, 500, 460, 560)), ('HOSPITAL_LOGO', (30, 25, 100, 95))):
+            x, y = frame[0], frame[1]
+            doc, p = page_with(images=[frame])
+            p.insert_text((x + 5, y + 30), 'Lich hen', fontsize=9)  # drawn over the image
+            doc.save(self.root / f'{kind}.pdf')
+            data = self.prepare(self.root / f'{kind}.pdf', kind)
+            self.assertEqual([q['kind'] for q in data['pages'][0]['proposals'] if q['selected']], [kind])
+            text, image_only = self.exported_ink([p.search_for('Lich hen')[0], (x + 2, y + 45, x + 55, y + 55)], kind)
+            self.assertLess(text, 100, kind)
+            self.assertEqual(image_only, 255, kind)
+
+    def test_image_nested_in_a_logo_or_code_frame_is_removed_too(self):
+        for kind, frame, inner in (('CODE_IMAGE', (400, 500, 470, 570), (415, 515, 450, 550)),
+                                   ('HOSPITAL_LOGO', (30, 25, 100, 95), (45, 40, 80, 75))):
+            doc, _ = page_with(images=[frame, inner])
+            doc.save(self.root / f'{kind}.pdf')
+            self.prepare(self.root / f'{kind}.pdf', kind)
+            self.assertEqual(self.exported_ink([frame], kind), [255], kind)
+
+    def test_selected_rects_without_a_removable_image_are_still_white_filled(self):
+        doc, p = page_with([(80, 40, 'BENH VIEN DAI HOC Y HA NOI')])
+        for i in range(20): p.draw_rect(fitz.Rect(400 + 4 * i, 200, 402 + 4 * i, 230), color=None, fill=(0, 0, 0))
+        doc.save(self.root / 'a.pdf')
+        self.prepare(self.root / 'a.pdf')
+        self.assertEqual(self.exported_ink([p.search_for('BENH VIEN')[0] + (0, 2, 0, -1), (401, 202, 475, 228)]), [255, 255])
+        for kind in ('CODE_IMAGE', 'HOSPITAL_LOGO'):  # a box of these kinds that matches no image paint
+            rect = [30, 25, 100, 95]
+            state = {'proposals': [{'kind': kind, 'selected': True, 'rects': [rect], 'clinical_overlap': False}], 'manual_rects': []}
+            blank = fitz.open().new_page()
+            self.assertEqual(engine.apply_review_to_page(blank, state, 1), ([rect], [], [rect]), kind)
+            with self.assertRaises(engine.ReviewError):
+                engine.apply_review_to_page(blank, {**state, 'protected_rects': [[40, 40, 60, 60]]}, 1)
+
+    def test_policy_is_v21(self):
+        self.assertTrue(engine.POLICY.endswith('_v21'))
+
+    def test_engine_logo_branch_selects_logos_and_keeps_wide_pictures(self):
+        # The engine skips images of 20x15 pixels or less, so GRAY is too small here.
+        pix = fitz.Pixmap(fitz.csRGB, fitz.IRect(0, 0, 80, 50), False); pix.clear_with(200)
+        logo = ('HOSPITAL_LOGO', True, 'Logo đầu trang - tự động xóa (tiêu chí /deid)')
+        picture = ('IMAGE_REVIEW', False, 'Logo/biểu trưng đầu trang - giữ nguyên')
+        # Every rect reaches below the deid rules' top zone, so the engine branch alone is what is tested.
+        for i, (rect, expected) in enumerate((((30, 100, 200, 190), picture),  # 170 x 90
+                                              ((30, 100, 190, 190), logo),  # exactly 160 wide
+                                              ((30, 100, 200, 179), logo),  # one side under 80
+                                              ((30, 100, 120, 150), logo))):
+            doc, p = page_with([(40, 400, 'Glucose 5.2 mmol/L')])
+            p.insert_image(fitz.Rect(rect), pixmap=pix, keep_proportion=False)
+            doc.save(self.root / f'{i}.pdf')
+            data = self.prepare(self.root / f'{i}.pdf', f'job{i}')
+            found = [(q['kind'], q['selected'], q['text']) for q in data['pages'][0]['proposals'] if q['rects'] == [list(rect)]]
+            self.assertEqual(found, [expected], rect)
+
+    def test_deid_proposal_over_clinical_code_is_left_unselected(self):
+        src = save_source(self.root / 'a.pdf', [(80, 40, 'BENH VIEN DA KHOA - J18.9'), (40, 170, 'Ma NB: 9900000001')])
+        data = self.prepare(src)
+        qs = {q['kind']: q for q in data['pages'][0]['proposals']}
+        self.assertEqual((qs['HOSPITAL_HEADER']['selected'], qs['HOSPITAL_HEADER']['clinical_overlap']), (False, True))
+        self.assertEqual((qs['PATIENT_ID']['selected'], qs['PATIENT_ID']['clinical_overlap']), (True, False))
+        self.export()  # a selected region over a clinical code would abort here
+
+    def test_engine_logo_and_barcode_over_clinical_code_are_left_unselected(self):
+        pix = fitz.Pixmap(fitz.csRGB, fitz.IRect(0, 0, 80, 50), False); pix.clear_with(200)
+        doc, p = page_with()
+        p.insert_image(fitz.Rect(30, 25, 110, 75), pixmap=pix, keep_proportion=False)
+        for i in range(20): p.draw_rect(fitz.Rect(400 + 4 * i, 200, 402 + 4 * i, 230), color=None, fill=(0, 0, 0))
+        for point in ((40, 55), (420, 220)): p.insert_text(point, 'J18.9', fontsize=9)
+        doc.save(self.root / 'a.pdf')
+        qs = [q for q in self.prepare(self.root / 'a.pdf')['pages'][0]['proposals']
+              if q['kind'] in {'HOSPITAL_LOGO', 'BARCODE_CANDIDATE'}]
+        self.assertEqual({q['kind'] for q in qs}, {'HOSPITAL_LOGO', 'BARCODE_CANDIDATE'})
+        self.assertTrue(all(not q['selected'] and q['clinical_overlap'] for q in qs), qs)
+        self.export()
+
+    def test_vector_barcode_is_selected(self):
+        doc, p = page_with([(40, 400, 'Glucose 5.2 mmol/L')])
+        for i in range(20): p.draw_rect(fitz.Rect(400 + 4 * i, 200, 402 + 4 * i, 230), color=None, fill=(0, 0, 0))
+        doc.save(self.root / 'a.pdf')
+        qs = [q for q in self.prepare(self.root / 'a.pdf')['pages'][0]['proposals'] if q['kind'] == 'BARCODE_CANDIDATE']
+        self.assertEqual([(q['selected'], q['text']) for q in qs], [(True, 'Mã vạch - tự động xóa (tiêu chí /deid)')])
+
+    def test_prepare_uses_folder_values_and_records_case_seeds(self):
+        src = save_source(self.root / 'a.pdf', [(300, 760, 'HS-2026-77')])
+        self.assertEqual(selected_rects(self.prepare(src, 'plain')), [])
+        data = self.prepare(src, 'seeded', external_seeds={'PATIENT_NAME': ['TRAN THI B', 'LE VAN A']},
+                            deid_values={'MEDICAL_RECORD_ID': ['HS-2026-77'], 'PATIENT_ID': []})
+        self.assertEqual([q['kind'] for q in data['pages'][0]['proposals'] if q['selected']], ['MEDICAL_RECORD_ID'])
+        self.assertEqual(data['case_seeds'], {'PATIENT_NAME': ['LE VAN A', 'TRAN THI B']})
+        stored = json.loads((self.root / 'plain' / 'review.json').read_text(encoding='utf8'))
+        self.assertEqual(stored['case_seeds'], {'PATIENT_NAME': []})
+
+    def test_deid_rules_change_invalidates_both_fingerprints(self):
+        self.assertIn('deid_rules.py', batch_worker.processing_fingerprint({'source_sha256': 'x'})['code_hashes'])
+        read, real = [], Path.read_bytes
+        def spy(path): read.append(path.name); return real(path)
+        with patch.object(Path, 'read_bytes', spy), patch.object(output_qc, 'ocr_settings_fingerprint', return_value={}):
+            output_qc.verifier_fingerprint()
+        self.assertIn('deid_rules.py', read)
+
+    def test_folder_deid_values_read_sibling_files(self):
+        folder = self.root / 'Data_Root' / '9900000001_NGUYEN_VAN_A'
+        save_source(folder / 'b.pdf', [(40, 200, 'Ma so benh pham: XN2603-0815')])
+        row = {'source_path': str(save_source(folder / 'a.pdf', [(40, 200, 'Phieu')]))}
+        self.assertIn('XN2603-0815', batch_worker.folder_deid_values(row)['MEDICAL_RECORD_ID'])
+
+    def test_non_patient_folder_gets_no_folder_values(self):
+        row = {'source_path': str(save_source(self.root / 'input' / 'a.pdf', [(40, 200, 'Ma NB: 9900000001')]))}
+        self.assertIsNone(batch_worker.folder_deid_values(row))
+
+    def test_folder_values_are_cached_until_a_pdf_changes(self):
+        folder, src = self.patient_folder()
+        jobs = self.root / 'queue' / 'jobs'
+        with patch.object(d, 'folder_values', wraps=d.folder_values) as read:
+            first = batch_worker.folder_deid_values({'source_path': str(src), 'job_dir': str(jobs / 'one')})
+            second = batch_worker.folder_deid_values({'source_path': str(src), 'job_dir': str(jobs / 'two')})
+            self.assertEqual((read.call_count, second), (1, first))
+            self.assertEqual(len(list((self.root / 'queue' / 'folder_values_private').glob('*.json'))), 1)
+            save_source(folder / 'b.pdf', [(40, 200, 'Ma so ho so: HS-2026-77')])
+            third = batch_worker.folder_deid_values({'source_path': str(src), 'job_dir': str(jobs / 'one')})
+            self.assertEqual(read.call_count, 2)
+            self.assertEqual(third['MEDICAL_RECORD_ID'], ['HS-2026-77', 'XN2603-0815'])
+
+    def test_folder_values_cache_errors_never_fail_the_job(self):
+        _, src = self.patient_folder()
+        row = {'source_path': str(src), 'job_dir': str(self.root / 'queue' / 'jobs' / 'one')}
+        expected = {'MEDICAL_RECORD_ID': ['XN2603-0815'], 'PATIENT_ID': []}
+        for error in (PermissionError('busy'), FileNotFoundError('temp taken by the other worker')):
+            with patch.object(engine, 'save_json', side_effect=error):
+                self.assertEqual(batch_worker.folder_deid_values(row), expected)
+        self.assertEqual(batch_worker.folder_deid_values(row), expected)
+        cache, = (self.root / 'queue' / 'folder_values_private').glob('*.json')
+        cache.write_text('{"MEDICAL', encoding='utf8')  # half-written
+        self.assertEqual(batch_worker.folder_deid_values(row), expected)
+        self.assertEqual(json.loads(cache.read_text(encoding='utf8')), expected)
+
+    def test_worker_passes_folder_values_to_prepare(self):
+        _, src = self.patient_folder()
+        row = {'id': 'a' * 32, 'source_path': str(src), 'source_name': 'a.pdf', 'source_sha256': engine.sha(src),
+               'job_dir': str(self.root / 'queue' / 'jobs' / 'one'), 'attempt_id': 'x'}
+        class Stop(Exception): pass
+        with patch.object(batch, 'snapshot_source', return_value=src), patch.object(engine, 'prepare', side_effect=Stop) as prepare:
+            with self.assertRaises(Stop):
+                batch_worker.process_job(row, ocr_workers=1, render_workers=1)
+        self.assertEqual(prepare.call_args.kwargs['deid_values']['MEDICAL_RECORD_ID'], ['XN2603-0815'])
