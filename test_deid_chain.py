@@ -94,6 +94,17 @@ class CodeImageTests(unittest.TestCase):
         doc, p = page_with(images=[(36, 300, 559, 350), (0, 20, 595, 70), (400, 500, 560, 540)])
         self.assertEqual([q['rects'][0] for q in d.code_image_proposals(p)], [[0, 20, 595, 70], [400, 500, 560, 540]])
 
+    def test_small_signature_images_masked_larger_pictures_kept(self):
+        signatures = [(100, 300, 208, 345), (300, 300, 387, 350)]  # 108x45, 87x50
+        doc, p = page_with(images=signatures + [(100, 400, 200, 500), (100, 600, 400, 678)])  # 100x100, 300x78
+        qs = d.code_image_proposals(p)
+        self.assertEqual([q['rects'][0] for q in qs], [list(r) for r in signatures])
+        self.assertTrue(all(q['kind'] == 'CODE_IMAGE' and 'chữ ký/con dấu' in q['provenance'] for q in qs))
+
+    def test_signature_sized_top_image_stays_hospital_logo(self):
+        doc, p = page_with(images=[(30, 20, 138, 65)])
+        self.assertEqual([q['kind'] for q in d.page_proposals(p)], ['HOSPITAL_LOGO'])
+
 def inner_text(p, qs):
     # Rects are rounded to .001pt and get_textbox counts any overlap, so read sub-word boxes slightly inset.
     return [p.get_textbox(fitz.Rect(r) + (.01, 0, -.01, 0)).strip() for q in qs for r in q['rects']]
@@ -605,7 +616,7 @@ class EngineIntegrationTests(unittest.TestCase):
         pix = fitz.Pixmap(fitz.csRGB, fitz.IRect(0, 0, 80, 50), False); pix.clear_with(200)
         logo = ('HOSPITAL_LOGO', True, 'Logo đầu trang - tự động xóa (tiêu chí /deid)')
         picture = ('IMAGE_REVIEW', False, 'Logo/biểu trưng đầu trang - giữ nguyên')
-        # Every rect reaches below the deid rules' top zone, so the engine branch alone is what is tested.
+        # Every rect reaches below the deid rules' top zone; their code-image boxes are filtered out to test the engine alone.
         for i, (rect, expected) in enumerate((((30, 100, 200, 190), picture),  # 170 x 90
                                               ((30, 100, 190, 190), logo),  # exactly 160 wide
                                               ((30, 100, 200, 179), logo),  # one side under 80
@@ -614,7 +625,8 @@ class EngineIntegrationTests(unittest.TestCase):
             p.insert_image(fitz.Rect(rect), pixmap=pix, keep_proportion=False)
             doc.save(self.root / f'{i}.pdf')
             data = self.prepare(self.root / f'{i}.pdf', f'job{i}')
-            found = [(q['kind'], q['selected'], q['text']) for q in data['pages'][0]['proposals'] if q['rects'] == [list(rect)]]
+            found = [(q['kind'], q['selected'], q['text']) for q in data['pages'][0]['proposals']
+                     if q['rects'] == [list(rect)] and q.get('rule') != 'deid_code_image']
             self.assertEqual(found, [expected], rect)
 
     def test_deid_proposal_over_clinical_code_is_left_unselected(self):

@@ -97,8 +97,10 @@ def code_image_proposals(page) -> list:
         w, h = x1 - x0, y1 - y0
         # Below the letterhead, a wide flat image may be a strip of the scan itself; masking it blanks content.
         barcode = w >= 2.5 * h and h <= 70 and w >= 25 and (w <= .6 * width or y1 < .15 * height)
-        if not (w >= .9 * width and h >= .9 * height) and (barcode or (12 < w < 80 and 12 < h < 80)):
-            out.append(proposal('CODE_IMAGE', [image['bbox']], 'Ảnh mã vạch/QR', 'deid_code_image', 'Tiêu chí /deid: ảnh cỡ mã vạch/QR'))
+        small = min(w, h) < 80 and max(w, h) < 240 and w > 12 and h > 12  # QR codes, stamps, handwritten signatures
+        if not (w >= .9 * width and h >= .9 * height) and (barcode or small):
+            out.append(proposal('CODE_IMAGE', [image['bbox']], 'Ảnh mã vạch/QR', 'deid_code_image',
+                                'Tiêu chí /deid: ảnh cỡ mã vạch/QR, chữ ký/con dấu'))
     return out
 
 
