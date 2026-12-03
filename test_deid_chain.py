@@ -566,6 +566,23 @@ class EngineIntegrationTests(unittest.TestCase):
             self.prepare(self.root / f'{kind}.pdf', kind)
             self.assertEqual(self.exported_ink([frame], kind), [255], kind)
 
+    def test_logo_or_code_stamp_over_a_scan_is_white_filled(self):
+        for kind, frame in (('CODE_IMAGE', (400, 500, 460, 560)), ('HOSPITAL_LOGO', (30, 25, 100, 95))):
+            doc, _ = page_with(images=[(0, 0, 595, 842), frame])  # removing the stamp would show the dark scan
+            doc.save(self.root / f'{kind}.pdf')
+            data = self.prepare(self.root / f'{kind}.pdf', kind)
+            self.assertEqual([q['kind'] for q in data['pages'][0]['proposals'] if q['selected']], [kind])
+            inside, beside = self.exported_ink([frame, (200, 300, 250, 350)], kind)
+            self.assertEqual(inside, 255, kind)
+            self.assertLess(beside, 100, kind)  # the scan itself stays
+
+    def test_overlapping_code_stamps_are_blank(self):
+        frames = [(400, 500, 460, 560), (430, 530, 490, 590)]
+        doc, _ = page_with(images=frames)
+        doc.save(self.root / 'a.pdf')
+        self.prepare(self.root / 'a.pdf')
+        self.assertEqual(self.exported_ink(frames), [255, 255])
+
     def test_selected_rects_without_a_removable_image_are_still_white_filled(self):
         doc, p = page_with([(80, 40, 'BENH VIEN DAI HOC Y HA NOI')])
         for i in range(20): p.draw_rect(fitz.Rect(400 + 4 * i, 200, 402 + 4 * i, 230), color=None, fill=(0, 0, 0))

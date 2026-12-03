@@ -771,7 +771,7 @@ def merge_and_subsume_proposals(proposals):
             if p_curr.get('kind') != p_parent.get('kind'):
                 continue
             parent_rects = [fitz.Rect(r) for r in p_parent.get('rects', [])]
-            # Export removes one image paint per logo/code box, so only the same box counts, not a nested one.
+            # A logo/code box is erased as its own image, so only the same box is a duplicate, not a bigger one around it.
             if p_curr.get('kind') in {'CODE_IMAGE', 'HOSPITAL_LOGO'} and not all(
                     any(max(abs(a - b) for a, b in zip(cr, pr)) < .5 for pr in parent_rects) for cr in curr_rects):
                 continue
@@ -2005,7 +2005,13 @@ def apply_review_to_page(p, review, pn):
             p.delete_widget(w)
     # Annotation/widget deletion is not proof that selected page-image pixels disappeared.
     p._image_info=None
-    pending = [i for i in range(len(image_rects)) if i not in removed_images]
+    # Removing a logo/code stamp would show what another image holds under it (a scan): white-fill those instead.
+    infos = p.get_image_info()
+    def overlapped(rect):
+        return any(fitz.Rect(info['bbox']).intersects(rect) and max(abs(a-b) for a,b in zip(info['bbox'],rect)) >= .5
+                   for info in infos)
+    pending = [i for i in range(len(image_rects)) if i not in removed_images
+               and not (image_kinds[i] in {'CODE_IMAGE', 'HOSPITAL_LOGO'} and overlapped(image_rects[i]))]
     removed_images.extend(pending[i] for i in remove_selected_image_paints(p, [image_rects[i] for i in pending]))
     fallback = [r for i, r in enumerate(image_rects) if i not in removed_images]
     text_regions = [
