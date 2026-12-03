@@ -185,6 +185,7 @@ class ApproveWorkspaceTests(WorkspaceFixture):
         qc = json.loads((folder / 'qc.json').read_text(encoding='utf8'))['files']
         self.assertEqual({(q['status'], q['approved_by']) for q in qc},
                          {('WORKSPACE_APPROVED', 'BS A'), ('ACCEPTED_WARNINGS', 'BS A')})
+        self.assertEqual({(q['human_reviewed_pages'], q['approved_pages']) for q in qc}, {(0, 1)})
         self.assertNotIn('SECRET', json.dumps(out, ensure_ascii=False))
 
     def test_second_approval_with_old_digest_is_refused(self):
@@ -210,6 +211,10 @@ class ApproveWorkspaceTests(WorkspaceFixture):
         path = self.review_dir(self.ids['a']).parent / 'workspace_approval_private.json'
         engine.save_json(path, {**json.loads(path.read_text(encoding='utf8')), 'content_sha256': 'other'})
         self.assertEqual(self.labels()['a.pdf'], 'HUMAN_REVIEWED')
+        qc = json.loads(next((self.root / 'out').rglob('qc.json')).read_text(encoding='utf8'))['files']
+        human = next(q for q in qc if q['status'] == 'HUMAN_REVIEWED')
+        self.assertEqual(human['human_reviewed_pages'], 1)
+        self.assertNotIn('approved_pages', human)
 
     def changed_after_snapshot(self, change):
         info = self.ready()

@@ -939,7 +939,7 @@ def _approved_output(row, expected_revision):
         human_reviewed_pages=len(review['pages']), adjudicated_findings=len(issues), status=status,
     )
     if bulk:
-        report['approved_by'] = approval['reviewer']
+        report.update(approved_by=approval['reviewer'], human_reviewed_pages=0, approved_pages=len(review['pages']))
     return pdf, manifest, report
 
 
