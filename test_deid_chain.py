@@ -885,6 +885,18 @@ class AutoSelectTests(Fixture):
         self.assertEqual(engine.select_proposals(job, ['p1-test']), [])
         self.assertEqual(engine.ensure_job(job)['revision'], data['revision'])
 
+    def test_select_proposals_leaves_a_reviewed_page_alone(self):
+        job, data = self.prepared(make_pdf(self.root / 'src.pdf'))
+        data['pages'][0]['reviewed'] = True  # a human's deselection must survive reprocessing
+        engine.save_json(job / 'review.json', data)
+        self.assertEqual(engine.select_proposals(job, ['p1-test']), [])
+        self.assertEqual(engine.ensure_job(job)['revision'], data['revision'])
+
+    def test_select_proposals_skips_a_box_that_needs_geometry_review(self):
+        job, _ = self.prepared(make_pdf(self.root / 'src.pdf'), kind='HEALTH_INSURANCE_ID',
+                               rule='bhyt_anchor:FIELD_GEOMETRY_REQUIRED_REVIEW')
+        self.assertEqual(engine.select_proposals(job, ['p1-test']), [])
+
     def test_select_proposals_skips_rotated_pages(self):
         source = self.root / 'rotated.pdf'
         with fitz.open() as doc:

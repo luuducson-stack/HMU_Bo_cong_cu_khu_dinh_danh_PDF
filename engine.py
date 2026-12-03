@@ -2097,17 +2097,19 @@ def apply_qc_feedback(job, findings):
 def select_proposals(job, ids):
     """Select source proposals that output QC reports as unselected; the caller passes only safe-kind ids.
 
-    No human has seen the file yet, so as in apply_qc_feedback rotated pages and protected clinical text are skipped,
-    and so is any proposal already marked as a clinical overlap.
+    Nobody checks these before they are masked, so as in apply_qc_feedback rotated pages and protected clinical text
+    are skipped, and so are clinical overlaps, boxes that need a geometry review, and pages a human has reviewed
+    (their deselections stand).
     """
     job = Path(job); data = ensure_job(job); wanted = set(ids); selected = []
     with fitz.open(job / 'working_private.pdf') as doc:
         for pn, (page, review) in enumerate(zip(doc, data['pages']), 1):
-            if page.rotation:
+            if page.rotation or review['reviewed']:
                 continue
             protected = [fitz.Rect(r) for r in review.get('protected_rects', [])]
             for q in review['proposals']:
                 if (q['id'] not in wanted or q['selected'] or q['clinical_overlap'] or not q['rects']
+                        or 'GEOMETRY_REQUIRED_REVIEW' in q.get('rule', '')
                         or any(fitz.Rect(r).intersects(pr) for r in q['rects'] for pr in protected)):
                     continue
                 q['selected'] = True
