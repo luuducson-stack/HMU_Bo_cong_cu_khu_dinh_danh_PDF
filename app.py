@@ -322,6 +322,12 @@ def create_server(root: Path, active: Path | None = None, port: int = 0, repo_di
                 batch.resume_queue(batch_db)
                 if not batch_status()['coordinator']['running']:batch.start_background(batch_db)
             return {'queued':bool(retried),'retried':retried,'skipped':skipped}
+        if path=='/batch/approve_workspace':
+            ws_cfg=get_workspace_config(root) or {}
+            data_root=ws_cfg.get('data_root')
+            if not data_root or not Path(data_root).is_dir():raise ValueError('Chưa khởi tạo workspace hoặc không thấy Data_Root')
+            return batch.approve_workspace(batch_db,Path(data_root),reviewer=req.get('reviewer'),consent=req.get('consent'),
+                digest=req.get('digest'),report_dir=Path(ws_cfg['workspace_dir']))
         ident=req.get('queue_id');row=batch.get_job(batch_db,ident)
         if path=='/batch/open_job':
             with batch.review_lock(batch_db,ident) as row:

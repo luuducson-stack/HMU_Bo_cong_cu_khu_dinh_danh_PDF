@@ -137,6 +137,119 @@ class WorkspaceIssuesTests(WorkspaceFixture):
             batch.issue_crop_png(self.db, self.ids['b'], 'f1')
 
 
+class ApproveWorkspaceTests(WorkspaceFixture):
+    def ready(self):
+        batch.finish_worker(self.db, self.ids['c'], self.process(batch.claim_next(self.db)))
+        return batch.workspace_issues(self.db, self.data_root)
+
+    def approve(self, info, **kw):
+        args = dict(reviewer='BS A', consent=True, digest=info['digest'], report_dir=self.data_root.parent); args.update(kw)
+        return batch.approve_workspace(self.db, self.data_root, **args)
+
+    def labels(self):
+        res = batch.release_folder(self.db, [str(self.data_root)], self.root / 'out')
+        self.assertEqual(res['pending'], [])
+        manifest = json.loads((Path(res['exported'][0]['output']).parent / 'manifest.json').read_text(encoding='utf8'))
+        return {Path(m['file']).name: m['qc_status'] for m in manifest['files']}
+
+    def test_consent_and_reviewer_are_required(self):
+        info = self.ready()
+        for kw in (dict(consent=False), dict(consent='yes'), dict(reviewer=' '), dict(reviewer=None)):
+            with self.assertRaisesRegex(ValueError, 'Phải tích đồng ý'): self.approve(info, **kw)
+
+    def test_running_files_block_approval(self):
+        info = batch.workspace_issues(self.db, self.data_root)
+        with self.assertRaisesRegex(ValueError, 'Còn 1 file đang xử lý'): self.approve(info)
+
+    def test_nothing_to_approve_is_refused(self):
+        self.ready()
+        with batch._db(self.db) as con: con.execute("UPDATE jobs SET state='FAILED'")
+        with self.assertRaisesRegex(ValueError, 'Không có file nào để duyệt'):
+            self.approve(batch.workspace_issues(self.db, self.data_root))
+
+    def test_approval_accepts_warnings_releases_and_labels_honestly(self):
+        info = self.ready(); out = self.approve(info)
+        self.assertEqual(out['approved'], 3)
+        self.assertEqual([(f['id'], f['accepted']) for f in out['accepted_files']], [(self.ids['b'], 1)])
+        report = Path(out['report']).read_text(encoding='utf8')
+        self.assertTrue(report.startswith('# Danh sách cảnh báo đã đồng ý\n'))
+        self.assertIn('BS A', report); self.assertIn('tr.1 PATIENT_NAME', report); self.assertNotIn('SECRET', report)
+        self.assertIn(info['digest'], report)
+        self.assertEqual(batch.get_job(self.db, self.ids['b'])['result']['approval']['accepted'], 1)
+        res = batch.release_folder(self.db, [str(self.data_root)], self.root / 'out')
+        self.assertEqual(len(res['exported']), 3)
+        folder = Path(res['exported'][0]['output']).parent
+        manifest = json.loads((folder / 'manifest.json').read_text(encoding='utf8'))
+        status = {Path(m['file']).name: m['qc_status'] for m in manifest['files']}
+        self.assertEqual(status, {'a.pdf': 'WORKSPACE_APPROVED', 'b.pdf': 'ACCEPTED_WARNINGS', 'c.pdf': 'WORKSPACE_APPROVED'})
+        qc = json.loads((folder / 'qc.json').read_text(encoding='utf8'))['files']
+        self.assertEqual({(q['status'], q['approved_by']) for q in qc},
+                         {('WORKSPACE_APPROVED', 'BS A'), ('ACCEPTED_WARNINGS', 'BS A')})
+        self.assertNotIn('SECRET', json.dumps(out, ensure_ascii=False))
+
+    def test_second_approval_with_old_digest_is_refused(self):
+        info = self.ready(); self.approve(info)
+        with self.assertRaisesRegex(ValueError, 'đã thay đổi'): self.approve(info)
+
+    def test_second_approval_does_not_forget_accepted_warnings(self):
+        self.approve(self.ready())
+        self.approve(batch.workspace_issues(self.db, self.data_root))
+        self.assertEqual(self.labels()['b.pdf'], 'ACCEPTED_WARNINGS')
+
+    def test_note_only_revision_bump_keeps_the_bulk_label(self):
+        self.approve(self.ready())
+        path = self.review_dir(self.ids['b']) / 'review.json'
+        review = json.loads(path.read_text(encoding='utf8'))
+        review['revision'] += 1
+        review['pages'][0]['note'] = 'ghi chu'
+        engine.save_json(path, review)
+        self.assertEqual(self.labels()['b.pdf'], 'ACCEPTED_WARNINGS')
+
+    def test_marker_for_other_content_gives_the_human_label(self):
+        self.approve(self.ready())
+        path = self.review_dir(self.ids['a']).parent / 'workspace_approval_private.json'
+        engine.save_json(path, {**json.loads(path.read_text(encoding='utf8')), 'content_sha256': 'other'})
+        self.assertEqual(self.labels()['a.pdf'], 'HUMAN_REVIEWED')
+
+    def changed_after_snapshot(self, change):
+        info = self.ready()
+        real = batch._workspace_snapshot
+
+        def snapshot(*args):
+            result = real(*args)
+            change()
+            return result
+
+        with patch('batch._workspace_snapshot', snapshot):
+            out = self.approve(info)
+        self.assertEqual(out['approved'], 2)
+        self.assertEqual(out['accepted_files'], [])
+        self.assertEqual(out['skipped'], [dict(id=self.ids['b'], source_name='b.pdf',
+                                               reason='Cảnh báo đã thay đổi trong lúc duyệt; xem lại danh sách')])
+        job_dir = self.review_dir(self.ids['b']).parent
+        self.assertFalse((job_dir / 'decisions_private.json').exists())
+        self.assertFalse((job_dir / 'workspace_approval_private.json').exists())
+
+    def test_new_warning_after_snapshot_skips_the_file(self):
+        self.changed_after_snapshot(lambda: self.block(self.ids['b'], findings=SECRET_FINDINGS + [{**SECRET_FINDINGS[0], 'id': 'f2'}]))
+        self.assertEqual([i['id'] for i in self.entry(self.ids['b'])['issues']], ['f1', 'f2'])
+
+    def test_replaced_pdf_after_snapshot_skips_the_file(self):
+        def replace():
+            pdf = Path(batch.get_job(self.db, self.ids['b'])['result']['output'])
+            pdf.write_bytes(pdf.read_bytes() + b'\n% re-exported')
+            self.block(self.ids['b'], pdf_sha256=batch._sha(pdf))
+
+        self.changed_after_snapshot(replace)
+
+    def test_failed_file_is_skipped_and_named(self):
+        info = self.ready()
+        with batch._db(self.db) as con: con.execute("UPDATE jobs SET state='FAILED' WHERE id=?", (self.ids['a'],))
+        out = self.approve(batch.workspace_issues(self.db, self.data_root))
+        self.assertEqual([s['id'] for s in out['skipped']], [self.ids['a']])
+        self.assertIn('## Không duyệt', Path(out['report']).read_text(encoding='utf8'))
+
+
 class WorkspaceHttpTests(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
@@ -157,6 +270,25 @@ class WorkspaceHttpTests(unittest.TestCase):
         status, _, body = self.get('/batch/workspace_issues')
         self.assertEqual(status, 400)
         self.assertIn('Chưa khởi tạo workspace', json.loads(body)['error'])
+
+    def post(self, path, body):
+        token = json.loads(self.get('/state')[2])['token']
+        connection = http.client.HTTPConnection('127.0.0.1', self.port, timeout=30)
+        self.addCleanup(connection.close)
+        connection.request('POST', path, json.dumps(body), {'X-HMU-Token': token})
+        response = connection.getresponse()
+        return response.status, json.loads(response.read())
+
+    def test_approve_route_uses_the_workspace_folders(self):
+        body = dict(reviewer='BS A', consent=True, digest='d')
+        status, answer = self.post('/batch/approve_workspace', body)
+        self.assertEqual(status, 400)
+        self.assertIn('Chưa khởi tạo workspace', answer['error'])
+        ws = init_desktop_workspace('WS', internal_root=self.root / 'jobs', desktop_base=self.root)
+        with patch('batch.approve_workspace', return_value={'approved': 1}) as approve:
+            self.assertEqual(self.post('/batch/approve_workspace', body), (200, {'approved': 1}))
+        self.assertEqual(approve.call_args.args[1], Path(ws['data_root']))
+        self.assertEqual(approve.call_args.kwargs, dict(body, report_dir=Path(ws['workspace_dir'])))
 
     def test_issues_and_crop_routes(self):
         init_desktop_workspace('WS', internal_root=self.root / 'jobs', desktop_base=self.root)

@@ -1,5 +1,6 @@
 """Local durable queue; each PDF is an independent case, never a shared seed pool."""
 from contextlib import contextmanager, ExitStack, nullcontext
+from datetime import datetime
 import hashlib
 import json
 import os
@@ -719,8 +720,19 @@ def resolve_finding(db_path, job_id, *, expected_revision, finding_id, reason, r
             raise ValueError('Unknown finding')
         if not review['pages'][matches[0]['page'] - 1]['reviewed']:
             raise ValueError('Cần duyệt trang trước khi xác nhận cảnh báo')
-        decisions[finding_id] = dict(reason=reason.strip(), reviewer=reviewer.strip(), revision=expected_revision, at=time.time())
-        engine.save_json(Path(row['job_dir']) / 'decisions_private.json', dict(binding=binding, findings=decisions))
+        _save_decisions(row, binding, decisions, [finding_id], expected_revision, reason.strip(), reviewer.strip())
+
+
+def _save_decisions(row, binding, decisions, finding_ids, revision, reason, reviewer):
+    import engine
+    for finding_id in finding_ids:
+        decisions[finding_id] = dict(reason=reason, reviewer=reviewer, revision=revision, at=time.time())
+    engine.save_json(Path(row['job_dir']) / 'decisions_private.json', dict(binding=binding, findings=decisions))
+
+
+def _workspace_approval(row):
+    path = Path(row['job_dir']) / 'workspace_approval_private.json'
+    return json.loads(path.read_text(encoding='utf8')) if path.exists() else {}
 
 
 def reprocess_job(db_path, job_id, *, expected_revision):
@@ -913,15 +925,21 @@ def _approved_output(row, expected_revision):
     issues, _, _ = review_issues(row, qc)
     if not qc['structural_ok'] or qc['pages_checked'] != qc['pages_expected'] or any(not f['resolved'] for f in issues):
         raise ValueError('QC còn cảnh báo chưa xử lý hoặc kiểm tra thiếu trang')
+    # Bound to content, not revision: a note-only save after bulk approval must not claim a page-by-page review.
+    approval = _workspace_approval(row)
+    bulk = approval.get('mode') == 'WORKSPACE' and approval.get('content_sha256') == qc['content_sha256']
+    status = ('ACCEPTED_WARNINGS' if approval['accepted'] else 'WORKSPACE_APPROVED') if bulk else 'HUMAN_REVIEWED'
     manifest = dict(
         case_id='CASE_' + row['id'][:16], pages=len(review['pages']), source_hash=row['source_sha256'],
-        output_hash=qc['pdf_sha256'], policy=review['policy'], revision=expected_revision, qc_status='HUMAN_REVIEWED',
+        output_hash=qc['pdf_sha256'], policy=review['policy'], revision=expected_revision, qc_status=status,
     )
     report = dict(
         pages_checked=qc['pages_checked'], structural_ok=qc['structural_ok'],
         verifier_fingerprint=qc['verifier_fingerprint'], output_hash=qc['pdf_sha256'], revision=expected_revision,
-        human_reviewed_pages=len(review['pages']), adjudicated_findings=len(issues), status='HUMAN_REVIEWED',
+        human_reviewed_pages=len(review['pages']), adjudicated_findings=len(issues), status=status,
     )
+    if bulk:
+        report['approved_by'] = approval['reviewer']
     return pdf, manifest, report
 
 
@@ -1177,6 +1195,11 @@ def _warning_entry(row):
 
 def workspace_issues(db_path: Path, data_root: Path) -> dict:
     """Warning list of every queued file under data_root. No review_lock: read-only and must not block workers."""
+    return _workspace_snapshot(db_path, data_root)[0]
+
+
+def _workspace_snapshot(db_path, data_root):
+    """(warning list, {job id: QC binding of the output it describes})."""
     data_root = Path(data_root).resolve()
     entries = [_warning_entry(r) for r in list_jobs(db_path, details=False) if Path(r['source_path']).is_relative_to(data_root)]
     files = [f for f, _ in entries]
@@ -1188,7 +1211,7 @@ def workspace_issues(db_path: Path, data_root: Path) -> dict:
     # The binding ties consent to the exported bytes: a re-export at the same revision must change the digest.
     signature = sorted([f['id'], f['revision'], f['state'], f['category'], sorted(i['id'] for i in f['issues']), f['scan_pages'], binding]
                        for f, binding in entries)
-    return dict(
+    info = dict(
         data_root=str(data_root),
         digest=hashlib.sha256(json.dumps(signature).encode()).hexdigest(),
         counts={c: sum(f['category'] == c for f in files) for c in CATEGORY_ORDER},
@@ -1196,6 +1219,83 @@ def workspace_issues(db_path: Path, data_root: Path) -> dict:
         patterns=[dict(kind=kind, reason=reason, files=n)
                   for (kind, reason), n in sorted(shared.items(), key=lambda item: (-item[1], item[0])) if n >= 2],
     )
+    return info, {f['id']: binding for f, binding in entries}
+
+
+def _approve_file(db_path, entry, binding, reviewer, stamp):
+    """Approve every page of one file and accept only the warnings listed in `entry`; returns how many."""
+    import engine
+    # One lock for check and acceptance, so nothing can change between what was shown and what is recorded.
+    with review_lock(db_path, entry['id']) as row, _FITZ_LOCK:
+        job = Path(row['job_dir']) / 'review'
+        _, qc, _ = current_verification(row, engine.ensure_job(job)['revision'])
+        issues, current, decisions = review_issues(row, qc)
+        pending = [i['id'] for i in issues if not i['resolved']]
+        if row['state'] != 'NEEDS_REVIEW' or current != binding or not set(pending) <= {i['id'] for i in entry['issues']}:
+            raise ValueError('Cảnh báo đã thay đổi trong lúc duyệt; xem lại danh sách')
+        previous = _workspace_approval(row)
+        earlier = previous['accepted'] if previous.get('content_sha256') == qc['content_sha256'] else 0
+        at = stamp.isoformat(timespec='seconds')
+        # Marker first: if a later step fails, a release can only be labelled weaker, never HUMAN_REVIEWED.
+        engine.save_json(Path(row['job_dir']) / 'workspace_approval_private.json', dict(
+            mode='WORKSPACE', reviewer=reviewer, at=at, content_sha256=qc['content_sha256'], accepted=earlier + len(pending)))
+        review = engine.approve_all_pages(job)
+        revision = review['revision']
+        approval = dict(mode='WORKSPACE', reviewer=reviewer, at=at, revision=revision, accepted=len(pending))
+        set_stage_result(db_path, row['id'], expected_state='NEEDS_REVIEW', result={
+            **row['result'], 'state': 'NEEDS_REVIEW', 'revision': revision, 'reviewed_pages': len(review['pages']),
+            'approval': approval})
+        if pending:
+            _save_decisions(row, current, decisions, pending, revision,
+                            f'Duyệt workspace {at}: đồng ý chấp nhận cảnh báo', reviewer)
+    return len(pending)
+
+
+def approve_workspace(db_path: Path, data_root: Path, *, reviewer, consent, digest, report_dir: Path) -> dict:
+    """Approve every exportable file under data_root, accepting exactly the warnings the digest covers."""
+    reviewer = ' '.join(reviewer.split()) if isinstance(reviewer, str) else ''
+    if consent is not True or len(reviewer) < 2:
+        raise ValueError('Phải tích đồng ý và ghi tên người duyệt')
+    info, bindings = _workspace_snapshot(db_path, data_root)
+    running = info['counts']['RUNNING']
+    if running:
+        raise ValueError(f'Còn {running} file đang xử lý; chờ xử lý xong rồi duyệt')
+    if digest != info['digest']:
+        raise ValueError('Danh sách cảnh báo đã thay đổi; xem lại danh sách rồi xác nhận lại')
+    todo = [f for f in info['files'] if f['category'] in {'BLOCKED', 'NEEDS_EYE', 'READY_TO_APPROVE'}]
+    if not todo:
+        raise ValueError('Không có file nào để duyệt trong workspace')
+    report_dir = Path(report_dir)
+    report_dir.mkdir(parents=True, exist_ok=True)  # Fail before approving if the consent record has nowhere to go.
+    stamp = datetime.now()
+    approved, accepted_files, lines = 0, [], []
+    skipped = [dict(id=f['id'], source_name=f['source_name'], reason=f['reason'])
+               for f in info['files'] if f['category'] == 'NOT_EXPORTABLE']
+    # shortcut: files are approved one by one inside the request; run in background if large workspaces stall the UI.
+    for f in todo:
+        try:
+            count = _approve_file(db_path, f, bindings[f['id']], reviewer, stamp)
+        except (OSError, ValueError, RuntimeError, KeyError) as exc:
+            skipped.append(dict(id=f['id'], source_name=f['source_name'], reason=vi_message(str(exc))))
+            continue
+        approved += 1
+        if count:
+            accepted_files.append(dict(id=f['id'], source_name=f['source_name'], accepted=count))
+        warnings = ', '.join(f"tr.{i['page']} {i['kind']}" for i in f['issues']) if count else ''
+        # The CASE_ id tells same-named files apart and matches manifest.json without writing patient folder names.
+        lines.append(f"| {f['source_name']} (CASE_{f['id'][:16]}) | {f['category']} | {warnings or '-'} | "
+                     f"{', '.join(map(str, f['scan_pages'])) or '-'} |")
+    report = report_dir / f'DANH_SACH_CANH_BAO_DA_DONG_Y_{stamp:%Y%m%d_%H%M%S}.md'
+    while report.exists():  # Never overwrite an earlier consent record.
+        report = report.with_stem(report.stem + '_2')
+    report.write_text('\n'.join([
+        '# Danh sách cảnh báo đã đồng ý', '',
+        f'- Người duyệt: {reviewer}', f'- Thời gian: {stamp:%Y-%m-%d %H:%M:%S}', f"- Digest: {info['digest']}", '',
+        '| File | Nhóm | Cảnh báo đã chấp nhận | Trang scan cần xem |', '|---|---|---|---|', *lines, '',
+        '## Không duyệt', '',
+        *([f"- {s['source_name']} (CASE_{s['id'][:16]}): {s['reason']}" for s in skipped] or ['- Không có']), '',
+    ]), encoding='utf8')
+    return dict(approved=approved, accepted_files=accepted_files, skipped=skipped, report=str(report))
 
 
 def issue_crop_png(db_path: Path, job_id: str, finding_id: str) -> bytes:
