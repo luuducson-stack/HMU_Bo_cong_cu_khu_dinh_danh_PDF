@@ -41,8 +41,10 @@ _EDGE_PUNCT = ',.;:()'
 BHYT_CARD = re.compile(r'^[A-Za-z]{2}\d{10,15}$')
 BHYT_LABEL = re.compile(r'(?i)b\.?h\.?y\.?t\)?:?$')
 BHYT_PART = re.compile(r'^(?:[A-Za-z]{2}\d*|\d+)$')
-# 2-3 capitals: one letter is an organism name (E.Coli, H.Pylori). The excluded prefixes start places or exams.
-SHORT = re.compile(r'^\(?((?!(?:TP|TX|CT|MRI|XQ|SA|XN|ECG|EKG)\.)[A-ZĐ]{2,3}\.[A-ZÀ-ỸĐ][a-zà-ỹđ]+)\)?[.,;]?$')
+# 2-3 capitals: one letter is an organism name (E.Coli, H.Pylori). The excluded prefixes start places, exams,
+# vessels, viruses, genetic and other clinical terms.
+SHORT = re.compile(r'^\(?((?!(?:TP|TX|CT|MRI|XQ|SA|XN|ECG|EKG|TM|ĐM|HCV|HBV|HAV|HEV|HIV|DNA|RNA|HP)\.)'
+                   r'[A-ZĐ]{2,3}\.[A-ZÀ-ỸĐ][a-zà-ỹđ]+)\)?[.,;]?$')
 _CLOCK = re.compile(r'\d:\d\d')
 CAPTIONS = ('ghi ro ho ten', 'chu ky', 'ky ten', 'ky va ghi')
 _INK = bytes(value < 250 for value in range(256))  # translate table: 1 for ink, 0 for paper
@@ -214,7 +216,8 @@ def bhyt_proposals(page) -> list:
             while start < len(words) and not any(map(str.isalnum, words[start][4])):  # a detached colon
                 start += 1
             end = start
-            while end < len(words) and BHYT_PART.match(values[end]):
+            # Only the first part may start with letters, so a following short word ("Ho ten") ends the run.
+            while end < len(words) and BHYT_PART.match(values[end]) and (end == start or values[end][0].isdigit()):
                 end += 1
             # Fewer digits is a billing figure or a benefit level, not a card number.
             if sum(c.isdigit() for c in ''.join(values[start:end])) >= 8:
@@ -255,42 +258,56 @@ def staff_short_proposals(page) -> list:
 
 
 def _caption_boxes(words) -> list:
-    """Boxes of one line's signature captions; phrases that overlap or touch make one caption."""
-    tokens = [(re.sub(r'[\W_]', '', _strip_accents(w[4]).lower()), w) for w in words]
-    tokens = [token for token in tokens if token[0]]  # a detached dash must not split a caption
+    """Boxes of one line's signature captions; phrases that overlap, or follow within 10pt, make one caption."""
+    # (folded, accented, word) per run of letters and digits: "(Ky,ghi" gives two tokens, a lone dash none.
+    tokens = [(_strip_accents(part), part, w) for w in words
+              for part in re.split(r'[\W_]+', unicodedata.normalize('NFC', w[4]).lower()) if part]
     spans = []
     for i in range(len(tokens)):
         for phrase in CAPTIONS:
             end = i + len(phrase.split())
-            if ' '.join(text for text, _ in tokens[i:end]) != phrase:
+            if ' '.join(token[0] for token in tokens[i:end]) != phrase:
                 continue
             # "chu kỳ" is a cycle (menstrual, chemotherapy): what is under it is clinical content.
-            if phrase == 'chu ky' and 'ỳ' in unicodedata.normalize('NFC', tokens[i + 1][1][4]).lower():
+            if phrase == 'chu ky' and 'ỳ' in tokens[i + 1][1]:
                 continue
-            if spans and i <= spans[-1][1]:
+            # Neighbouring phrases further apart than 10pt belong to separate signature columns.
+            if spans and (i < spans[-1][1] or i == spans[-1][1] and tokens[i][2][0] - tokens[i - 1][2][2] <= 10):
                 spans[-1][1] = max(spans[-1][1], end)
             else:
                 spans.append([i, end])
     boxes = []
     for start, end in spans:
-        x0, y0, x1, y1 = zip(*(word[:4] for _, word in tokens[start:end]))
+        x0, y0, x1, y1 = zip(*(token[2][:4] for token in tokens[start:end]))
         boxes.append(fitz.Rect(min(x0), min(y0), max(x1), max(y1)))
     return boxes
+
+
+def _is_box(quad) -> bool:
+    """True if axis-aligned. PyMuPDF reports four joined lines as a quad, whether a box or four pen strokes."""
+    r = quad.rect
+    return all(min(abs(c.x - r.x0), abs(c.x - r.x1)) < 1 and min(abs(c.y - r.y0), abs(c.y - r.y1)) < 1 for c in quad)
 
 
 def _rule_zones(page) -> list:
     """Where ruled lines and frame edges are drawn; their pixels are not signature ink."""
     zones = []
     for drawing in page.get_drawings():
-        parts = [drawing['rect']]
-        # One path can batch a whole table, so its rectangles and long straight rules also count one by one.
+        # Only rectangles and long level or upright lines: zones from a path's own box would hide pen strokes.
+        parts = []
         for item in drawing['items']:
             if item[0] == 're':
                 parts.append(item[1])
+            elif item[0] == 'qu' and _is_box(item[1]):
+                parts.append(item[1].rect)
             elif item[0] == 'l':
                 line = fitz.Rect(item[1], item[2]).normalize()
                 if min(line.width, line.height) < 1 and max(line.width, line.height) >= 20:
                     parts.append(line)
+        # The exception: a large path with curves is taken as a rounded frame, whose corners are none of the above.
+        box = drawing['rect']
+        if box.width >= 100 and box.height >= 40 and any(item[0] == 'c' for item in drawing['items']):
+            parts.append(box)
         for x0, y0, x1, y1 in parts:
             if min(x1 - x0, y1 - y0) < 3:
                 zones.append((x0 - 2, y0 - 2, x1 + 2, y1 + 2))

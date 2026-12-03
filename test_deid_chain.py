@@ -300,9 +300,18 @@ class TextRuleTests(unittest.TestCase):
             self.assertEqual((len(qs), boxed_text(p, qs)), (1, expected), text)
             self.assertEqual(qs[0]['kind'], 'HEALTH_INSURANCE_ID')
 
+    def test_bhyt_run_takes_a_letter_prefixed_part_only_first(self):
+        for text, expected in (('BHYT: DN4010123456789 Ho ten: X', ['DN4010123456789']),
+                               ('BHYT GD 4 01 0123456789', ['GD', '4', '01', '0123456789']),
+                               ('BHYT: DN 4 01 0123456789 VN', ['DN', '4', '01', '0123456789']),
+                               ('BHYT: 4 01 0123456789 HN12', ['4', '01', '0123456789'])):
+            doc, p = page_with([(40, 200, text)])
+            self.assertEqual(boxed_text(p, d.bhyt_proposals(p)), expected, text)
+
     def test_organism_place_and_exam_abbreviations_are_not_staff_names(self):
         kept = ['E.Coli', 'H.Pylori', 'S.Aureus', 'K.Pneumoniae', '(E.Coli),', 'TP.Ha', 'TX.Son', 'CT.Scanner',
-                'MRI.So', 'XQ.Phoi', '(XQ.Phoi),', 'SA.Bung', 'XN.Mau', 'ECG.Thuong', 'EKG.Thuong']
+                'MRI.So', 'XQ.Phoi', '(XQ.Phoi),', 'SA.Bung', 'XN.Mau', 'ECG.Thuong', 'EKG.Thuong',
+                'TM.Chu', 'HCV.Ab', 'HBV.Dna', 'HAV.Igm', 'HEV.Igg', 'HIV.Ab', 'DNA.Dinh', 'RNA.Dinh', 'HP.Test']
         masked = '(VC.Mau) NV.Thu, TT.Lan CTV.Hoa KTV.Hoa.'  # only a whole prefix is excluded, so CTV stays masked
         doc, p = page_with([(40, 200 + 15 * i, t) for i, t in enumerate(kept)] + [(40, 600, masked)])
         self.assertEqual(boxed_text(p, d.staff_short_proposals(p)), masked.split())
@@ -322,16 +331,85 @@ class TextRuleTests(unittest.TestCase):
         for form in ('NFC', 'NFD'):
             for text, expected in (('Người in: Trần Văn Bình, Ngày 01', ['Trần Văn Bình']),
                                    ('Người in : Trần Văn Bình, Ngày 01', ['Trần Văn Bình']),
-                                   ('(VC.Máu) ĐD.Hằng', ['VC.Máu', 'ĐD.Hằng'])):
+                                   ('(VC.Máu) ĐD.Hằng', ['VC.Máu', 'ĐD.Hằng']),
+                                   ('ĐM.Chủ (ĐM.Phổi), (VC.Máu)', ['VC.Máu'])):
                 with patch.object(d, 'lines_of', return_value=accented_line(text, form)):
                     found = [unicodedata.normalize('NFC', q['text']) for q in d.staff_short_proposals(None)]
                 self.assertEqual(found, expected, (form, text))
 
     def test_overlapping_or_touching_captions_make_one_proposal(self):
         for caption in ('(Ky va ghi ro ho ten)', '(Ky va ghi ro ho, ten)', 'Chu ky, ghi ro ho ten',
-                        'Ky ten - ghi ro ho ten', 'Chu ky:', '(Ky ten)'):
+                        'Ky ten - ghi ro ho ten', 'Chu ky:', '(Ky ten)', '(Ky ten)   (Ky ten)'):  # 7.5pt apart
             doc, p = page_with([(390, 615, caption)]); sign(p)
             self.assertEqual(len(d.caption_ink_proposals(p)), 1, caption)
+
+    def test_caption_words_glued_by_punctuation_are_found(self):
+        for caption in ('(Ky,ghi ro ho ten)', '(Ky va ghi ro ho,ten)', 'Chu_ky:', 'Ky.ten'):
+            doc, p = page_with([(390, 615, caption)]); sign(p)
+            self.assertEqual(len(d.caption_ink_proposals(p)), 1, caption)
+
+    def test_neighbouring_captions_further_than_10pt_apart_stay_separate(self):
+        for spaces in (5, 40):  # 12.5pt and 100pt of blank between them
+            doc, p = page_with([(250, 615, '(Ky ten)' + ' ' * spaces + '(Ky ten)')])
+            self.assertEqual(len(list(d.lines_of(p))), 1)
+            self.assertEqual(len(d._caption_boxes(next(d.lines_of(p)))), 2, spaces)
+        left, right = fitz.Rect(255, 640, 290, 660), fitz.Rect(385, 650, 420, 670)  # one signature under each
+        for ink in (left, right):
+            p.insert_image(ink, pixmap=GRAY, keep_proportion=False)
+        rects = [fitz.Rect(q['rects'][0]) for q in d.caption_ink_proposals(p)]
+        self.assertEqual(len(rects), 2)
+        for rect, ink in zip(rects, (left, right)):
+            self.assertTrue(rect.contains(ink) and (ink + (-2.5, -2.5, 2.5, 2.5)).contains(rect), rect)
+
+    def assert_mask_is(self, p, ink):
+        qs = d.caption_ink_proposals(p)
+        self.assertEqual(len(qs), 1, ink)
+        r = fitz.Rect(qs[0]['rects'][0])
+        self.assertTrue(r.contains(ink) and (ink + (-2.5, -2.5, 2.5, 2.5)).contains(r), (r, ink))
+
+    def test_every_stroke_of_a_multi_path_vector_signature_is_masked(self):
+        doc, p = page_with([(390, 615, '(Ky ten)')])
+        # Separate paths. The curves are monotone, so each one reaches the corners of its own box.
+        p.draw_bezier((370, 645), (378, 645), (385, 665), (392, 665))
+        p.draw_bezier((394, 668), (402, 668), (410, 642), (418, 642))
+        p.draw_bezier((420, 650), (427, 650), (431, 658), (438, 658))
+        p.draw_bezier((430, 672), (437, 672), (447, 674), (454, 674))  # only 2pt tall
+        p.draw_line((372, 680), (402, 690))  # slanted
+        p.draw_line((440, 686), (455, 686))  # level, but under 20pt
+        self.assert_mask_is(p, fitz.Rect(370, 642, 455, 690))
+
+    def test_slanted_quad_and_polyline_strokes_are_ink(self):
+        for points, ink, items in (
+                ([(380, 645), (440, 660), (420, 690), (370, 665), (380, 645)], (370, 645, 440, 690), ['qu']),
+                ([(370, 645), (385, 665), (400, 645), (415, 665), (430, 645)], (370, 645, 430, 665), ['l'] * 4)):
+            doc, p = page_with([(390, 615, '(Ky ten)')])
+            p.draw_polyline(points, lineJoin=1)  # a mitred corner would put ink well past its point
+            self.assertEqual([item[0] for drawing in p.get_drawings() for item in drawing['items']], items)
+            self.assert_mask_is(p, fitz.Rect(ink))
+
+    def test_level_or_upright_line_counts_as_ruling_only_from_20pt(self):
+        for end, expected in (((390, 660), 0), ((389, 660), 1), ((370, 680), 0), ((370, 679), 1)):
+            doc, p = page_with([(390, 615, '(Ky ten)')])
+            p.draw_line((370, 660), end)
+            self.assertEqual(len(d.caption_ink_proposals(p)), expected, end)
+
+    def test_curved_path_under_100_by_40pt_gets_no_edge_bands(self):
+        for ink in ((360, 640, 450, 685), (350, 640, 460, 675)):  # too narrow, too low
+            doc, p = page_with([(390, 615, '(Ky ten)')])
+            x0, y0, x1, y1 = ink
+            p.draw_bezier((x0, y0), (x0 + 30, y0), (x1 - 30, y1), (x1, y1))
+            self.assert_mask_is(p, fitz.Rect(ink))
+
+    def test_box_drawn_with_lines_and_rounded_frame_are_not_ink(self):
+        box = [(362, 648), (462, 648), (462, 698), (362, 698), (362, 648)]
+        doc, p = page_with([(390, 615, '(Ky ten)')])
+        p.draw_polyline(box)
+        self.assertEqual([item[0] for drawing in p.get_drawings() for item in drawing['items']], ['qu'])
+        self.assertEqual(d.caption_ink_proposals(p), [])
+        for frame in ((355, 640, 455, 680), (350, 630, 460, 690)):  # exactly 100 x 40, and larger
+            doc, p = page_with([(390, 615, '(Ky ten)')])
+            p.draw_rect(fitz.Rect(frame), radius=.1)
+            self.assertEqual(d.caption_ink_proposals(p), [], frame)
 
     def test_raster_signature_rect_covers_the_ink_tightly(self):
         ink = fitz.Rect(400, 640, 460, 670)  # inside the caption's x range +/- 45pt
@@ -399,7 +477,8 @@ class TextRuleTests(unittest.TestCase):
     def test_chu_ky_meaning_cycle_is_not_a_signature_caption(self):
         doc, p = page_with(images=[(400, 640, 470, 670)])
         for form in ('NFC', 'NFD'):
-            for text, expected in (('Chu kỳ', 0), ('CHU KỲ', 0), ('Chữ ký', 1), ('CHỮ KÝ', 1), ('(Ký tên)', 1)):
+            for text, expected in (('Chu kỳ', 0), ('CHU KỲ', 0), ('Chữ ký', 1), ('CHỮ KÝ', 1), ('(Ký tên)', 1),
+                                   ('(Chu-kỳ)', 0), ('(Chữ-ký)', 1), ('(Ký,ghi rõ họ tên)', 1)):
                 with patch.object(d, 'lines_of', return_value=accented_line(text, form)):
                     self.assertEqual(len(d.caption_ink_proposals(p)), expected, (form, text))
 
