@@ -8,6 +8,7 @@ import re
 import secrets
 import shutil
 import sqlite3
+import threading
 import time
 from error_pipeline import record_error_event, vi_message
 
@@ -44,6 +45,8 @@ class QueueLimits:
 
 
 _INITIALIZED_SCHEMAS = {}
+# PyMuPDF is not thread-safe and the warning-list GETs run outside the server lock.
+_FITZ_LOCK = threading.Lock()
 
 
 def _ensure_schema(path: Path) -> None:
@@ -1134,9 +1137,10 @@ def release_folder(db_path, paths, destination):
 
 
 def _warning_entry(row):
-    """One file of the workspace warning list. Never carries finding text."""
+    """(file of the workspace warning list, QC binding of its exported output or None). Never carries finding text."""
     import engine
     import fitz
+    binding = None
     entry = dict(id=row['id'], source_name=row['source_name'], folder=Path(row['source_path']).parent.name,
                  state=row['state'], category='NOT_EXPORTABLE', revision=row['revision'], issues=[], scan_pages=[], reason='')
     if row['state'] in RUNNING | {'QUEUED', 'CANCELLING'}:
@@ -1148,18 +1152,19 @@ def _warning_entry(row):
     else:
         try:
             job = Path(row['job_dir']) / 'review'
-            review = engine.ensure_job(job)
-            entry['revision'] = review['revision']
-            _, qc, _ = current_verification(row, review['revision'])
-            issues, _, _ = review_issues(row, qc)
+            with _FITZ_LOCK:
+                review = engine.ensure_job(job)
+                entry['revision'] = review['revision']
+                _, qc, _ = current_verification(row, review['revision'])
+                # Pages the text rules cannot vouch for: no native text, or rotated (/deid rules skip those).
+                with fitz.open(job / 'working_private.pdf') as doc:
+                    entry['scan_pages'] = [
+                        pn for pn, page in enumerate(doc, 1)
+                        if page.rotation or json.loads((job / 'analysis_private' / f'{pn}.json').read_text(encoding='utf8'))['native_length'] == 0
+                    ]
+            issues, binding, _ = review_issues(row, qc)
             entry['issues'] = [dict(id=i['id'], page=i['page'], kind=i['kind'], reason=i.get('reason', 'unreadable_page'))
                                for i in issues if not i['resolved']]
-            # Pages the text rules cannot vouch for: no native text, or rotated (/deid rules skip those).
-            with fitz.open(job / 'working_private.pdf') as doc:
-                entry['scan_pages'] = [
-                    pn for pn, page in enumerate(doc, 1)
-                    if page.rotation or json.loads((job / 'analysis_private' / f'{pn}.json').read_text(encoding='utf8'))['native_length'] == 0
-                ]
             # Same refusal as _approved_output: such a file can never be released.
             if not qc['structural_ok'] or qc['pages_checked'] != qc['pages_expected']:
                 entry['reason'] = 'QC còn cảnh báo chưa xử lý hoặc kiểm tra thiếu trang'
@@ -1167,20 +1172,22 @@ def _warning_entry(row):
                 entry['category'] = 'BLOCKED' if entry['issues'] else 'NEEDS_EYE' if entry['scan_pages'] else 'READY_TO_APPROVE'
         except (OSError, ValueError, RuntimeError, KeyError) as exc:
             entry['reason'] = vi_message(str(exc))
-    return entry
+    return entry, binding
 
 
 def workspace_issues(db_path: Path, data_root: Path) -> dict:
     """Warning list of every queued file under data_root. No review_lock: read-only and must not block workers."""
     data_root = Path(data_root).resolve()
-    files = [_warning_entry(r) for r in list_jobs(db_path, details=False) if Path(r['source_path']).is_relative_to(data_root)]
+    entries = [_warning_entry(r) for r in list_jobs(db_path, details=False) if Path(r['source_path']).is_relative_to(data_root)]
+    files = [f for f, _ in entries]
     files.sort(key=lambda f: (CATEGORY_ORDER.index(f['category']), -len(f['issues']), f['source_name']))
     shared = {}
     for f in files:
         for pair in {(i['kind'], i['reason']) for i in f['issues']}:
             shared[pair] = shared.get(pair, 0) + 1
-    signature = sorted([f['id'], f['revision'], f['state'], f['category'], sorted(i['id'] for i in f['issues']), f['scan_pages']]
-                       for f in files)
+    # The binding ties consent to the exported bytes: a re-export at the same revision must change the digest.
+    signature = sorted([f['id'], f['revision'], f['state'], f['category'], sorted(i['id'] for i in f['issues']), f['scan_pages'], binding]
+                       for f, binding in entries)
     return dict(
         data_root=str(data_root),
         digest=hashlib.sha256(json.dumps(signature).encode()).hexdigest(),
@@ -1197,22 +1204,26 @@ def issue_crop_png(db_path: Path, job_id: str, finding_id: str) -> bytes:
     import fitz
     row = get_job(db_path, job_id)
     job = Path(row['job_dir']) / 'review'
-    review = engine.ensure_job(job)
-    _, qc, _ = current_verification(row, review['revision'])
-    issues, _, _ = review_issues(row, qc)
-    finding = next((f for f in issues if f['id'] == finding_id), None)
-    if finding is None:
-        raise ValueError('Unknown finding')
-    if not finding['rects']:
-        raise ValueError('Cảnh báo này không có vùng; mở trang để xem')
-    with fitz.open(stream=(job / 'working_private.pdf').read_bytes(), filetype='pdf') as doc:
-        page = doc[finding['page'] - 1]
-        boxes = [fitz.Rect(r) for r in finding['rects']]
-        for box in boxes:
-            # Finding rects are in display coordinates; drawing wants unrotated ones.
-            page.draw_rect(box * page.derotation_matrix, color=(1, 0, 0), width=.7)
-        clip = fitz.Rect(20, min(b.y0 for b in boxes) - 14, page.rect.width - 20, max(b.y1 for b in boxes) + 14) & page.rect
-        return page.get_pixmap(dpi=100, clip=clip, alpha=False).tobytes('png')
+    if not row['result'].get('output') or not all(
+            (job / name).is_file() for name in ('review.json', 'working_private.pdf', 'output_verification_private.json')):
+        raise ValueError('File này chưa có bản xử lý để xem vùng')
+    with _FITZ_LOCK:
+        review = engine.ensure_job(job)
+        _, qc, _ = current_verification(row, review['revision'])
+        issues, _, _ = review_issues(row, qc)
+        finding = next((f for f in issues if f['id'] == finding_id), None)
+        if finding is None:
+            raise ValueError('Unknown finding')
+        if not finding['rects']:
+            raise ValueError('Cảnh báo này không có vùng; mở trang để xem')
+        with fitz.open(stream=(job / 'working_private.pdf').read_bytes(), filetype='pdf') as doc:
+            page = doc[finding['page'] - 1]
+            boxes = [fitz.Rect(r) for r in finding['rects']]
+            for box in boxes:
+                # Finding rects are in display coordinates; drawing wants unrotated ones.
+                page.draw_rect(box * page.derotation_matrix, color=(1, 0, 0), width=.7)
+            clip = fitz.Rect(20, min(b.y0 for b in boxes) - 14, page.rect.width - 20, max(b.y1 for b in boxes) + 14) & page.rect
+            return page.get_pixmap(dpi=100, clip=clip, alpha=False).tobytes('png')
 
 
 def main():

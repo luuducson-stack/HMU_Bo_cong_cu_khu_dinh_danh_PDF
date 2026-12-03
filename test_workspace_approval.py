@@ -62,6 +62,37 @@ class WorkspaceIssuesTests(WorkspaceFixture):
         self.assertNotEqual(batch.workspace_issues(self.db, self.data_root)['digest'], before)
         self.assertEqual(self.entry(self.ids['b'])['category'], 'READY_TO_APPROVE')
 
+    def test_digest_changes_when_the_exported_pdf_is_replaced(self):
+        before = batch.workspace_issues(self.db, self.data_root)
+        category = self.entry(self.ids['a'])['category']
+        pdf = Path(batch.get_job(self.db, self.ids['a'])['result']['output'])
+        pdf.write_bytes(pdf.read_bytes() + b'\n% re-exported')
+        path = self.review_dir(self.ids['a']) / 'output_verification_private.json'
+        qc = json.loads(path.read_text(encoding='utf8'))
+        qc['pdf_sha256'] = batch._sha(pdf)
+        engine.save_json(path, qc)
+        self.assertEqual(self.entry(self.ids['a'])['category'], category)
+        self.assertNotEqual(batch.workspace_issues(self.db, self.data_root)['digest'], before['digest'])
+
+    def test_pymupdf_is_only_opened_under_the_lock(self):
+        held, real = [], fitz.open
+
+        def spy(*args, **kwargs):
+            held.append(batch._FITZ_LOCK.locked())
+            return real(*args, **kwargs)
+
+        with patch('fitz.open', spy):
+            batch.workspace_issues(self.db, self.data_root)
+            batch.issue_crop_png(self.db, self.ids['b'], 'f1')
+        self.assertTrue(held)
+        self.assertTrue(all(held))
+
+    def test_issue_crop_without_review_output_is_refused(self):
+        (self.review_dir(self.ids['a']) / 'output_verification_private.json').unlink()
+        for ident in (self.ids['c'], self.ids['a']):  # still queued; QC report gone
+            with self.assertRaisesRegex(ValueError, 'File này chưa có bản xử lý để xem vùng'):
+                batch.issue_crop_png(self.db, ident, 'f1')
+
     def test_patterns_group_same_kind_and_reason(self):
         self.block(self.ids['a'])
         self.assertEqual(batch.workspace_issues(self.db, self.data_root)['patterns'], [dict(kind='PATIENT_NAME', reason='visible_output_candidate', files=2)])
