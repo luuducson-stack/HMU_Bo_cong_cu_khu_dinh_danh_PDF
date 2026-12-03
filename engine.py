@@ -2065,7 +2065,8 @@ def deselect_clinical_overlaps(job):
 
 
 def apply_qc_feedback(job, findings):
-    """Close the QC loop: output OCR still reads a clearly labelled identifier, so mask exactly that region too.
+    """Close the QC loop: output OCR still reads an identifier certain enough to mask (a labelled field, a known value
+    or folder-name pair, or a strict-format number), so mask exactly that region too.
 
     Callers pass only high-confidence findings. Regions touching protected clinical text, rotated pages and findings
     already applied are skipped. Adding selected proposals bumps the revision; the caller re-exports and re-verifies.

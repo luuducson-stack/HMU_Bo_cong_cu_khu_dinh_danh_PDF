@@ -114,9 +114,9 @@ def folder_name_findings(pn,text,chars,names):
     fold=lambda value:recognizers._strip_accents(value).lower()
     pairs={pair for name in names for tokens in [fold(name).split()] for pair in zip(tokens,tokens[1:])
            if min(map(len,pair))>=2}
-    # A label glued to a word ('ten:Mai') is not part of it.
-    words=[(m,re.sub(r'^[\W_]+|[\W_]+$','',unicodedata.normalize('NFC',m[0].rsplit(':',1)[-1])))
-           for m in re.finditer(r'\S+',text)]
+    core=lambda value:re.sub(r'^[\W_]+|[\W_]+$','',value)
+    # A label glued to a word ('ten:Mai') is not part of it; outer punctuation goes first so 'Mai:' keeps the word.
+    words=[(m,core(core(unicodedata.normalize('NFC',m[0])).rsplit(':',1)[-1])) for m in re.finditer(r'\S+',text)]
     hits={}
     for i,((m,a),(n,b)) in enumerate(zip(words,words[1:])):
         if a[:1].isupper() and b[:1].isupper() and (fold(a),fold(b)) in pairs:

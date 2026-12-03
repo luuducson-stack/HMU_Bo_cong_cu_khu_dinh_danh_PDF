@@ -777,6 +777,14 @@ class QcTests(unittest.TestCase):
         self.assertEqual([f['text'] for f in fs], ['Van', 'Mau'])
         self.assertTrue(all(f['rects'] for f in fs))
 
+    def test_folder_name_word_with_trailing_colon_still_counts(self):
+        for line in ('Van Mau:', 'Van: Mau', 'Van Mau:.', 'Ten:(Van Mau)'):
+            self.assertEqual([f['text'] for f in self.folder(line)], ['Van', 'Mau'], line)
+        self.assertEqual([f['text'] for f in self.folder('Tran Van Mau: nhap vien')], ['Tran', 'Van', 'Mau'])
+        _, p = page_with([(40, 100, 'ten:Mai Lan')])
+        fs = output_qc.folder_name_findings(1, *engine.char_map(p), ['TRẦN MAI LAN'])
+        self.assertEqual([f['text'] for f in fs], ['Mai', 'Lan'])
+
     def test_folder_name_feedback_word_is_not_searched_as_a_seed(self):
         review = lambda rule: {'pages': [{'proposals': [dict(kind='PATIENT_NAME', text='Phương', rule=rule, selected=True)]}]}
         self.assertEqual(output_qc._seeds(review('v20_strict_field')), {'PATIENT_NAME': ['Phương']})
