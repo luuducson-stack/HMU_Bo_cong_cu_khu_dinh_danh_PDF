@@ -515,6 +515,14 @@ def create_server(root: Path, active: Path | None = None, port: int = 0, repo_di
                     asset = Path(__file__).parent / path.lstrip('/')
                     mime = 'text/javascript' if asset.suffix == '.js' else 'text/css'
                     self.send(200, asset.read_bytes(), mime + '; charset=utf-8'); return
+                # Before the lock: read-only, and hashing every job must not freeze the UI.
+                if path == '/batch/workspace_issues':
+                    data_root = (get_workspace_config(root) or {}).get('data_root')
+                    if not data_root or not Path(data_root).is_dir():
+                        raise ValueError('Chưa khởi tạo workspace hoặc không thấy Data_Root')
+                    self.send(200, batch.workspace_issues(batch_db, Path(data_root))); return
+                if path == '/batch/issue_crop':
+                    self.send(200, batch.issue_crop_png(batch_db, q.get('queue_id', [''])[0], q.get('finding_id', [''])[0]), 'image/png'); return
                 with lock:
                     if path == '/progress':
                         if q.get('task_id', [''])[0] != progress['task_id']: raise Conflict('Unknown or expired task')
