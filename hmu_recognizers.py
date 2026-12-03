@@ -175,6 +175,8 @@ def _valid(entity: str, value: str) -> bool:
         if not re.fullmatch(r"[A-Z]{2}[0-9]{11,14}", cleaned, re.I):
             return False
     if entity == "ADDRESS_VN":
+        if v_ascii in {"nam", "nu"}:  # the gender column, read as the value of an address label
+            return False
         labels=re.sub(r'[\s:;,.()/]+',' ',v_ascii).strip()
         phrase=r'(?:s[od6]\s+nha|thon\s+ph[o6]|xa\s+phuong|tinh\s+thanh\s+ph[o6]|huyen\s+q\s+tx|dia\s+chi(?:\s+hien\s+tai)?|thuong\s+tru|tam\s+tru|noi\s+o|s[o06]\s+the)'
         if re.fullmatch(phrase+r'(?:\s+'+phrase+r')*',labels):

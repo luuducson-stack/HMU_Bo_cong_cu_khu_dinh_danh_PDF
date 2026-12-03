@@ -91,6 +91,19 @@ def feedback_candidates(findings):
                  or (f.get('kind') == 'ADDRESS_VN' and f.get('rule') == 'workflow_known_accent_variant_review'))]
 
 
+# Unselected source proposals of these kinds are masked without a human; names and free-form kinds wait for review.
+AUTO_SELECT_KINDS = frozenset({'HEALTH_INSURANCE_ID', 'NATIONAL_ID', 'PHONE_NUMBER_VN', 'CONTACT_PHONE', 'EMAIL',
+                               'DATE_OF_BIRTH', 'YEAR_OF_BIRTH', 'ADDRESS_VN'})
+
+
+def select_candidates(findings):
+    """Ids of the unselected source proposals safe to select: a safe kind, no conflict, not deselected for clinical text."""
+    return list(dict.fromkeys(
+        f['proposal_id'] for f in findings
+        if f.get('reason') == 'unselected_source_candidate' and f.get('kind') in AUTO_SELECT_KINDS
+        and not any(mark in f.get('rule', '') for mark in ('CONFLICT', 'auto_deselected_clinical_overlap'))))
+
+
 def process_job(row, *, ocr_workers, render_workers):
     with batch.queue_lock(Path(row['job_dir'])/'review_operation'):
         return _process_job(row,ocr_workers=ocr_workers,render_workers=render_workers)
@@ -151,6 +164,8 @@ def _process_job(row, *, ocr_workers, render_workers):
     for _ in range(FEEDBACK_PASSES):
         candidates=feedback_candidates(verification['findings'])
         added=engine.apply_qc_feedback(job,candidates) if candidates else []
+        ids=select_candidates(verification['findings'])
+        if ids:added+=engine.select_proposals(job,ids)
         if not added:break
         qc_feedback+=added
         review=engine.ensure_job(job)
