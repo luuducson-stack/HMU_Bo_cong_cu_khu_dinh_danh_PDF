@@ -49,6 +49,8 @@ def _seeds(review):
     for page in review['pages']:
         for q in page['proposals']:
             kind=q['kind'];value=q.get('text','')
+            # One word of the folder name, masked where it stood in a pair; searched alone it hits clinical words.
+            if q.get('rule')=='qc_feedback:qc_folder_name_pair':continue
             if q['selected'] and kind in PII_TYPES and recognizers._valid(kind,value):
                 if kind in patterns and not re.fullmatch(patterns[kind],value):continue
                 seeds.setdefault(kind,set()).add(value)
@@ -94,6 +96,15 @@ def leaked_value_findings(review,maps):
             for m in re.finditer(rf'(?<![^\W_]){re.escape(value)}(?![^\W_])',text,re.IGNORECASE)]
 
 
+def _neighbours(first,second):
+    """True if `second` follows `first` on the same line, or wraps to the line just below."""
+    if not first or not second:return False
+    a,b=fitz.Rect(first[0]),fitz.Rect(second[0]);height=a.height
+    if min(a.y1,b.y1)-max(a.y0,b.y0)>min(height,b.height)/2:return -height<=b.x0-a.x1<=3*height
+    # A wrapped word never starts right of the first one's end: that is another column.
+    return height/2<b.y0-a.y0<=2*height and b.x0<=a.x1
+
+
 def folder_name_findings(pn,text,chars,names):
     """Neighbouring capitalised words in the patient folder name's own order.
 
@@ -103,12 +114,15 @@ def folder_name_findings(pn,text,chars,names):
     fold=lambda value:recognizers._strip_accents(value).lower()
     pairs={pair for name in names for tokens in [fold(name).split()] for pair in zip(tokens,tokens[1:])
            if min(map(len,pair))>=2}
-    words=[(m,re.sub(r'^[\W_]+|[\W_]+$','',unicodedata.normalize('NFC',m[0]))) for m in re.finditer(r'\S+',text)]
-    hits=set()
-    for i,((_,a),(_,b)) in enumerate(zip(words,words[1:])):
-        if a[:1].isupper() and b[:1].isupper() and (fold(a),fold(b)) in pairs:hits|={i,i+1}
-    return [_visible(pn,'PATIENT_NAME',words[i][1],engine.span_rects(chars,*words[i][0].span()),'qc_folder_name_pair')
-            for i in sorted(hits)]
+    # A label glued to a word ('ten:Mai') is not part of it.
+    words=[(m,re.sub(r'^[\W_]+|[\W_]+$','',unicodedata.normalize('NFC',m[0].rsplit(':',1)[-1])))
+           for m in re.finditer(r'\S+',text)]
+    hits={}
+    for i,((m,a),(n,b)) in enumerate(zip(words,words[1:])):
+        if a[:1].isupper() and b[:1].isupper() and (fold(a),fold(b)) in pairs:
+            first,second=engine.span_rects(chars,*m.span()),engine.span_rects(chars,*n.span())
+            if _neighbours(first,second):hits.update({i:first,i+1:second})
+    return [_visible(pn,'PATIENT_NAME',words[i][1],rects,'qc_folder_name_pair') for i,rects in sorted(hits.items())]
 
 
 def _has_ink(pix,rects,threshold):

@@ -763,6 +763,25 @@ class QcTests(unittest.TestCase):
         self.assertEqual([f['text'] for f in self.folder('(TRAN VAN MAU),')], ['TRAN', 'VAN', 'MAU'])
         self.assertEqual([f['text'] for f in self.folder('Tran Van Tran')], ['Tran', 'Van'])
 
+    def test_folder_name_words_must_be_neighbours_on_the_page(self):
+        def found(*lines):
+            _, p = page_with(lines)
+            return [f['text'] for f in output_qc.folder_name_findings(1, *engine.char_map(p), ['TRẦN VĂN MẪU'])]
+        self.assertEqual(found((40, 100, 'Van'), (75, 100, 'Mau')), ['Van', 'Mau'])
+        self.assertEqual(found((500, 100, 'Van'), (40, 112, 'Mau')), ['Van', 'Mau'])  # wrapped to the next line
+        for second in ((300, 100), (40, 160), (300, 112), (75, 60)):  # other column, lines apart, above
+            self.assertEqual(found((40, 100, 'Van'), (*second, 'Mau')), [], second)
+
+    def test_folder_name_label_glued_to_first_word_is_ignored(self):
+        fs = self.folder('ten:Van Mau')
+        self.assertEqual([f['text'] for f in fs], ['Van', 'Mau'])
+        self.assertTrue(all(f['rects'] for f in fs))
+
+    def test_folder_name_feedback_word_is_not_searched_as_a_seed(self):
+        review = lambda rule: {'pages': [{'proposals': [dict(kind='PATIENT_NAME', text='Phương', rule=rule, selected=True)]}]}
+        self.assertEqual(output_qc._seeds(review('v20_strict_field')), {'PATIENT_NAME': ['Phương']})
+        self.assertEqual(output_qc._seeds(review('qc_feedback:qc_folder_name_pair')), {})
+
     def test_feedback_masks_leaks_folder_pairs_and_strict_formats_only(self):
         f = lambda kind, rule, status='PENDING_REVIEW': dict(page=1, kind=kind, rule=rule, reason='visible_output_candidate', rects=[[1, 1, 5, 5]], review_status=status)
         got = batch_worker.feedback_candidates([f('PATIENT_ID', 'qc_leaked_value'), f('PATIENT_NAME', 'qc_folder_name_pair'),

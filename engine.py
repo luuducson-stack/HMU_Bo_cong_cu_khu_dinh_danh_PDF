@@ -2083,7 +2083,8 @@ def apply_qc_feedback(job, findings):
             review['proposals'].append(dict(
                 id=f"p{f['page']}-qcfb{len(review['proposals'])}", kind=f['kind'], text=f.get('text', ''), rule=rule,
                 review_status='PENDING_REVIEW', score=.99, rects=rects, selected=True, clinical_overlap=False,
-                provenance='OCR lại PDF xuất vẫn thấy trường có nhãn rõ; đã che bổ sung và kiểm lại'))
+                provenance='OCR lại PDF xuất vẫn thấy thông tin định danh (trường có nhãn, mã hoặc tên đã biết của người bệnh, '
+                           'hoặc số đúng định dạng); đã che bổ sung và kiểm lại'))
             added.append(dict(page=f['page'], kind=f['kind'], rule=f['rule']))
         if added:
             data['revision'] += 1

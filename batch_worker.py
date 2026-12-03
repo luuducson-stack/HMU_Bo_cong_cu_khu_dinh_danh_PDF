@@ -82,7 +82,8 @@ FEEDBACK_PASSES = 2  # a known value masked in pass 1 can show up again elsewher
 
 
 def feedback_candidates(findings):
-    """Findings the output OCR still reads that are certain enough to mask without a human (never unlabelled names)."""
+    """Findings the output OCR still reads that are certain enough to mask without a human: labelled fields, values and
+    folder-name pairs already known for this patient, and strict-format identifiers."""
     return [f for f in findings if f.get('reason') == 'visible_output_candidate' and f.get('rects')
             and (f.get('rule') in FEEDBACK_RULES
                  or (f.get('kind') in FEEDBACK_KINDS and f.get('review_status') != 'CONTEXT_REQUIRED')
