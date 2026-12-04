@@ -16,7 +16,20 @@ Nhánh `feature/workspace-deid-chain`, commit cuối trước báo cáo: `e63ee8
 
 Test: 534 Python, 6 lỗi có sẵn từ trước và 1 test chập chờn (`test_batch_runtime`, chạy riêng đạt); giao diện chỉ còn lỗi huy hiệu phiên bản có sẵn.
 
-## Xem bằng mắt toàn bộ trang (sau đợt sửa cuối): **CHƯA ĐẠT**
+## Đợt sửa 2026-12-04 (rule mới `labelled_pii_proposals`) và nghiệm thu lại
+
+Chạy lại trên bản sao mới: 43/43 xử lý (khoảng 260 s), duyệt 43, xuất 43/43, nhãn 32 `WORKSPACE_APPROVED` + 11 `ACCEPTED_WARNINGS`. 537 test, còn đúng 6 lỗi có sẵn.
+
+Đã xem lại 70 trang bằng ảnh ghép (độ phân giải thấp, chi tiết rất nhỏ có thể không thấy):
+
+- Đã hết lộ ở các file 4, 5, 7, 8, 9, 22, 23, 25, 32, 33, 34, 41 (bảng bên dưới là kết quả TRƯỚC đợt sửa).
+- Rule mới chỉ trúng đúng các chỗ này (18 đề xuất), không thấy che lẹm mới.
+- **Vẫn lộ:** file 26 (trang chụp giấy ủy quyền viết tay). Phải che tay.
+- Còn nhìn thấy, cần bạn quyết có che không: "Mã kết nối" trong bảng dịch vụ (file 2, 3), "Mã ghép nối" (file 4), "Mã đơn thuốc" (file 14), số giấy ra viện (file 15), số phiếu (file 24), một mã trên phiếu ăn (file 32).
+
+Kết luận mới: các chỗ lộ đã biết trên lớp chữ đã được sửa; hồ sơ có trang chụp/scan vẫn phải xem và che tay trước khi bàn giao.
+
+## Xem bằng mắt trước đợt sửa 2026-12-04: CHƯA ĐẠT
 
 Số thứ tự file theo `13_contact_sheet.py`. Không ghi giá trị ở đây.
 

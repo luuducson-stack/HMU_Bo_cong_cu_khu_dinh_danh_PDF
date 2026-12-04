@@ -261,6 +261,70 @@ def staff_short_proposals(page) -> list:
     return out
 
 
+def _folded(word: str) -> str:
+    return _strip_accents(unicodedata.normalize('NFC', word)).lower()
+
+
+def _name_run(words, upper_only=False) -> list:
+    """Leading capitalised words of one name: no digits, no wide gap, at most six."""
+    run = []
+    for w in words[:6]:
+        bare = unicodedata.normalize('NFC', w[4]).strip(_EDGE_PUNCT)
+        if (not bare.replace('.', '').isalpha() or not (bare.isupper() if upper_only else bare[0].isupper())
+                or run and w[0] - run[-1][2] > 20):
+            break
+        run.append(w)
+    return run
+
+
+# Organisations that can stand where a beneficiary's name does.
+_ORG = ('benh', 'cong', 'truong', 'trung', 'ngan', 'kho', 'so')
+
+
+def labelled_pii_proposals(page) -> list:
+    """Values next to a fixed label that the engine's recognizers miss."""
+    out = []
+
+    def add(kind, words, rule):
+        if words:
+            out.append(proposal(kind, [w[:4] for w in words], ' '.join(w[4] for w in words).strip(_EDGE_PUNCT),
+                                rule, 'Tiêu chí /deid: giá trị sau nhãn'))
+
+    lines = list(lines_of(page))
+    for words in lines:
+        folded = [_folded(w[4]) for w in words]
+        for i, word in enumerate(words):
+            before = ' '.join(folded[max(0, i - 3):i + 1])
+            rest = words[i + 1:]
+            if re.search(r'\b(sdt( lien he)?|dien thoai lien he) ?:$', before):
+                number = []
+                for w in rest:
+                    if not re.fullmatch(r'[+\d.\-]+', w[4]):
+                        break
+                    number.append(w)
+                if sum(c.isdigit() for w in number for c in w[4]) >= 9:
+                    add('PHONE_NUMBER_VN', number, 'deid_phone_label')
+            if re.search(r'\bnam sinh ?:$', before) and rest and re.fullmatch(r'(19|20)\d\d[.,;]?', rest[0][4]):
+                add('YEAR_OF_BIRTH', rest[:1], 'deid_birth_year')
+            if unicodedata.normalize('NFC', word[4]) == 'KS.':
+                add('HEALTHCARE_STAFF_NAME', _name_run(rest), 'deid_engineer_name')
+            if re.search(r'\b(signed|printed) by ?:$', before):
+                add('HEALTHCARE_STAFF_NAME', _name_run(rest), 'deid_signed_by')
+            if re.search(r'\bthu huong ?:$', before):
+                name = _name_run(rest, upper_only=True)
+                if len(name) >= 2 and _folded(name[0][4]) not in _ORG:
+                    add('PERSON_NAME', name, 'deid_beneficiary')
+    # A typed name under a signature caption: caption_ink_proposals only covers ink, not text.
+    for caption in [box for words in lines for box in _caption_boxes(words)]:
+        for words in lines:
+            name = _name_run(words)
+            if (2 <= len(name) == len(words) and all(w[4][1:].islower() for w in name)
+                    and caption.y1 < words[0][1] < caption.y1 + 95
+                    and caption.x0 - 45 <= (words[0][0] + words[-1][2]) / 2 <= caption.x1 + 45):
+                add('HEALTHCARE_STAFF_NAME', name, 'deid_name_under_caption')
+    return out
+
+
 def _caption_boxes(words) -> list:
     """Boxes of one line's signature captions; phrases that overlap, or follow within 10pt, make one caption."""
     # (folded, accented, word) per run of letters and digits: "(Ky,ghi" gives two tokens, a lone dash none.
@@ -382,7 +446,8 @@ def page_proposals(page, values: dict | None = None) -> list:
     # The header rules come first, so a logo that is also barcode-shaped stays HOSPITAL_LOGO.
     found = (header_proposals(page) + code_image_proposals(page)
              + value_proposals(page, {kind: sorted(more) for kind, more in known.items()})
-             + bhyt_proposals(page) + staff_short_proposals(page) + caption_ink_proposals(page))
+             + bhyt_proposals(page) + staff_short_proposals(page) + labelled_pii_proposals(page)
+             + caption_ink_proposals(page))
     unique = {}
     for q in found:
         unique.setdefault(str(q['rects']), q)

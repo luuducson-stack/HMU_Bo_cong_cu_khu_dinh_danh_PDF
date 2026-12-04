@@ -977,3 +977,29 @@ class ParityTests(unittest.TestCase):
         code, text = self.run_cli()
         self.assertEqual(code, 1)
         self.assertIn('_CopyN: 1', text)
+
+
+class LabelledPiiTests(unittest.TestCase):
+    """Acceptance leaks: values the engine left visible next to a fixed label (synthetic data)."""
+
+    def masked(self, *lines):
+        doc, p = page_with(list(lines))
+        return boxed_text(p, d.labelled_pii_proposals(p))
+
+    def test_masks_value_after_each_label(self):
+        for text, expected in (('SDT lien he: 0900 111 222', ['0900', '111', '222']),
+                               ('Gioi tinh: Nam Nam sinh: 1990', ['1990']),
+                               ('10:20 01/02/2026, KS. Tran Van Thu Binh', ['Tran', 'Van', 'Thu', 'Binh']),
+                               ('Digital signed by: TRAN VAN BINH', ['TRAN', 'VAN', 'BINH']),
+                               ('Printed by: BS Binh', ['BS', 'Binh']),
+                               ('Nguoi thu huong: TRAN VAN BINH', ['TRAN', 'VAN', 'BINH'])):
+            self.assertEqual(self.masked((40, 300, text)), expected, text)
+
+    def test_masks_typed_name_under_signature_caption(self):
+        found = self.masked((397, 480, 'KE TOAN'), (376, 498, '(Ky, ghi ro ho ten)'), (395, 561, 'Tran Van Binh'))
+        self.assertEqual(found, ['Tran', 'Van', 'Binh'])
+
+    def test_leaves_other_text(self):
+        self.assertEqual(self.masked((40, 200, 'Nguoi thu huong: BENH VIEN DAI HOC'), (40, 215, 'Nam sinh hoc'),
+                                     (40, 230, 'Tuoi: 36'), (376, 498, '(Ky, ghi ro ho ten)'),
+                                     (395, 540, 'Ket qua binh thuong'), (395, 640, 'Tran Van Binh')), [])
