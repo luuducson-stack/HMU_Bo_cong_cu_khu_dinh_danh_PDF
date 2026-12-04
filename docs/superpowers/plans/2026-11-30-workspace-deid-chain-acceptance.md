@@ -29,6 +29,17 @@ Chạy lại trên bản sao mới: 43/43 xử lý (khoảng 260 s), duyệt 43,
 
 Kết luận mới: các chỗ lộ đã biết trên lớp chữ đã được sửa; hồ sơ có trang chụp/scan vẫn phải xem và che tay trước khi bàn giao.
 
+## Đợt sửa 2026-12-05: trang scan, trang xoay, họ "Kim"
+
+- Rule /deid đọc thêm chữ OCR (chỉ phần lớp chữ không có), xử lý trang xoay, nhận họ "Kim" (trừ cụm vật tư như "kim luồn", "kim tiêm").
+- Người dùng quyết định: giữ nguyên 6 loại mã còn hiện; không khóa duyệt file có trang scan.
+- Dữ liệu giả 3 file: trang scan chữ in được che hết các mục thử. Trang chữ và trang xoay còn 2 tên do lớp chữ của file giả dính chữ ("thụhưởng"), nghĩa là rule nhãn sẽ trượt nếu lớp chữ thật dính như vậy.
+- dot10: 43/43, nhãn không đổi, ảnh xuất **không khác** đợt 2026-12-04 (70 trang). File 26 (chữ viết tay) vẫn lộ.
+- Lần chạy đầu của đợt này che lẹm tiêu đề và nhãn trên 13 trang (OCR đọc đè lên lớp chữ); đã sửa.
+- 544 test, còn đúng 6 lỗi có sẵn.
+- Chưa thử trên trang scan chữ in thật, chỉ trên dữ liệu giả.
+- Các dòng "Còn sót" bên dưới về họ "Kim" và trang xoay đã cũ.
+
 ## Xem bằng mắt trước đợt sửa 2026-12-04: CHƯA ĐẠT
 
 Số thứ tự file theo `13_contact_sheet.py`. Không ghi giá trị ở đây.

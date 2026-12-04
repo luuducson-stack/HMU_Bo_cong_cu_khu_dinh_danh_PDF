@@ -159,11 +159,11 @@ Tên người duyệt, thời gian và cảnh báo đã chấp nhận được g
 
 ### Giới hạn: phải kiểm bằng mắt
 
-- Trang scan, ảnh chụp và trang xoay: các rule che mới chỉ đọc lớp chữ, trang xoay bị bỏ qua. Ảnh chụp nhỏ hơn mức 75% nói trên, chèn trong trang có chữ, **không** được liệt kê ở “Cần xem trang scan”.
+- Trang scan và ảnh chụp: rule che đọc chữ qua OCR, nên chữ mờ, nghiêng hoặc nhận sai vẫn có thể lọt. Trang xoay được xử lý nhưng vẫn nên xem lại. Ảnh chụp nhỏ hơn mức 75% nói trên, chèn trong trang có chữ, **không** được liệt kê ở “Cần xem trang scan”.
 - Chữ viết tay; chữ ký nằm sẵn trong ảnh quét.
 - Tên nhân viên viết tắt chỉ có một chữ cái đầu (giữ lại để không che nhầm `E.Coli`, `H.Pylori`).
 - Số đứng sau nhãn BHYT có dưới 8 chữ số.
-- Bộ nhận diện không nhận ra họ **Kim**.
+- Giữ nguyên theo quyết định: mã kết nối, mã ghép nối, mã đơn thuốc, số giấy ra viện, số phiếu, mã phiếu ăn (riêng trên trang scan, mã sau nhãn `Mã …:` từ 8 chữ số vẫn bị che, trừ ba loại “Mã” kể trên).
 
 `HMU_JOBS\batch\folder_values_private\` lưu mã người bệnh, mã hồ sơ để chạy nhanh hơn; **Xóa** công việc không dọn thư mục này. Xóa tay sau nghiệm thu, khi hàng đợi đã dừng.
 

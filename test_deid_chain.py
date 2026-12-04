@@ -282,13 +282,12 @@ class TextRuleTests(unittest.TestCase):
         self.assertGreaterEqual(r.y0, caption.y1 - .5)
         self.assertEqual((qs[0]['kind'], qs[0]['rule']), ('SIGNATURE_IMAGE', 'deid_caption_ink'))
 
-    def test_page_proposals_dedupe_and_skip_rotated_pages(self):
+    def test_page_proposals_dedupe(self):
         doc, p = page_with([(80, 40, 'BENH VIEN DAI HOC Y HA NOI'), (40, 200, 'Ma NB: 9900000001')], images=[(400, 40, 560, 80)])
         qs = d.page_proposals(p)
         rect_lists = [json.dumps(q['rects']) for q in qs]
         self.assertEqual(len(rect_lists), len(set(rect_lists)))
         self.assertIn('9900000001', boxed_text(p, qs))
-        p.set_rotation(90); self.assertEqual(d.page_proposals(p), [])
 
     def test_bhyt_billing_values_and_short_runs_are_kept(self):
         doc, p = page_with([(40, 200, 'Quy BHYT 50000'), (40, 215, 'Muc huong BHYT: 4'), (40, 230, 'BHYT: 1234567'),
@@ -972,7 +971,7 @@ class ParityTests(unittest.TestCase):
         src.write_bytes(data)
         code, text = self.run_cli()
         self.assertEqual(code, 0, text)
-        self.assertIn('Trang xoay (rule /deid bỏ qua): 1', text)
+        self.assertIn('Trang xoay (nên xem lại bằng mắt): 1', text)
         (self.ws / 'Data_Deidentified' / f'{self.FOLDER}_Copy1').mkdir()
         code, text = self.run_cli()
         self.assertEqual(code, 1)
@@ -1003,3 +1002,68 @@ class LabelledPiiTests(unittest.TestCase):
         self.assertEqual(self.masked((40, 200, 'Nguoi thu huong: BENH VIEN DAI HOC'), (40, 215, 'Nam sinh hoc'),
                                      (40, 230, 'Tuoi: 36'), (376, 498, '(Ky, ghi ro ho ten)'),
                                      (395, 540, 'Ket qua binh thuong'), (395, 640, 'Tran Van Binh')), [])
+
+
+def ocr_chars(*lines):
+    """(offset, line, bbox, char) tuples as OCR returns them, spaces included; synthetic geometry."""
+    chars, offset = [], 0
+    for number, (x, y, text) in enumerate(lines):
+        for i, c in enumerate(text):
+            chars.append((offset, number, (x + 5 * i, y, x + 5 * i + 5, y + 10), c))
+            offset += 1
+        offset += 1
+    return chars
+
+
+class SurnameKimTests(unittest.TestCase):
+    def found(self, text):
+        return [f.text for f in hmu_recognizers.analyze_hmu_document([text])[0][0] if 'NAME' in f.entity_type]
+
+    def test_kim_is_a_surname(self):
+        for text in ('Họ và tên: Kim Thị Mẫu    Giới tính: Nam', 'BS. Kim Thị Mẫu', 'Họ tên: KIM THỊ MẪU\nNăm sinh: 1990'):
+            self.assertEqual([t.lower() for t in self.found(text)], ['kim thị mẫu'], text)
+
+    def test_needles_are_not_names(self):
+        for text in ('Kim luồn tĩnh mạch các số các cỡ', 'KIM LUỒN TĨNH MẠCH', 'Vật tư: Kim Tiêm Nhựa'):
+            self.assertEqual(self.found(text), [], text)
+
+
+class ScanAndRotatedTests(unittest.TestCase):
+    def test_text_rules_run_on_ocr_chars(self):
+        doc, p = page_with()
+        chars = ocr_chars((40, 40, 'BENH VIEN DAI HOC Y HA NOI'), (380, 60, 'Ma ho so: 2609990001'),
+                          (380, 150, 'SDT lien he:0900 111 222'), (40, 170, 'Ma nguoi benh:2609990002'),
+                          (40, 300, 'Nam sinh:1990'), (40, 640, 'Digital signed by:LE VAN GIA'),
+                          (40, 700, 'Glucose 5.3 mmol/L'))
+        texts = ' | '.join(q['text'] for q in d.ocr_proposals(p, chars))
+        for value in ('BENH VIEN', '2609990001', '0900 111 222', '2609990002', '1990', 'LE VAN GIA'):
+            self.assertIn(value, texts)
+        self.assertNotIn('Glucose', texts)
+
+    def test_garbled_ocr_code_labels_still_mask_but_kept_codes_stay(self):
+        doc, p = page_with()
+        chars = ocr_chars((40, 160, 'Mä ngtröi benh: 2609990002'), (40, 190, 'Mä so: 2609990001'),
+                          (40, 220, 'Mä két nói: 99905758'), (40, 250, 'Mä ghép nói: 99906968'),
+                          (40, 280, 'Mä don thuóc: 99934269'), (40, 310, 'Số: 999301/2026'))
+        self.assertEqual([q['text'] for q in d.ocr_proposals(p, chars)], ['2609990002', '2609990001'])
+
+    def test_ocr_ignores_what_the_text_layer_already_has(self):
+        doc, p = page_with([(40, 60, 'KET QUA SOI PHE QUAN')])
+        word = p.get_text('words')[0]
+        chars = ocr_chars((word[0], word[1], 'BENH VIEN DAI HOC Y'))
+        self.assertEqual(d.ocr_proposals(p, chars), [])
+
+    def test_folder_codes_are_found_in_ocr_words(self):
+        doc, p = page_with()
+        found = d.ocr_proposals(p, ocr_chars((40, 300, 'ref 2609990001')), {'MEDICAL_RECORD_ID': ['2609990001']})
+        self.assertEqual([q['text'] for q in found], ['2609990001'])
+
+    def test_rotated_page_boxes_are_in_display_coordinates(self):
+        doc = fitz.open(); page = doc.new_page(width=842, height=595)
+        page.set_rotation(90)
+        point = fitz.Point(40, 300) * page.derotation_matrix  # text reads upright on the displayed page
+        page.insert_text(point, 'Nguoi thu huong: TRAN VAN BINH', fontsize=9, rotate=90)
+        found = [q for q in d.page_proposals(page) if q['rule'] == 'deid_beneficiary']
+        self.assertEqual([q['text'] for q in found], ['TRAN VAN BINH'])
+        box = fitz.Rect(found[0]['rects'][0])
+        self.assertTrue(page.rect.contains(box) and 285 < box.y0 < 305 and box.x0 > 90, box)

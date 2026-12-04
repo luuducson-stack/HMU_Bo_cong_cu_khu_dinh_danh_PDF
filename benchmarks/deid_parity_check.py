@@ -61,7 +61,7 @@ def main(argv=None) -> int:
     found, totals = _scan(parser.parse_args(argv).workspace)
     print(f"Đã so {totals['files']} file; chưa kiểm: {totals['unchecked']} "
           '(không có bản xuất cùng đường dẫn, khác số trang, hoặc không nằm trong Data_Root/<folder>/).')
-    print(f"Trang xoay (rule /deid bỏ qua): {totals['rotated']}")
+    print(f"Trang xoay (nên xem lại bằng mắt): {totals['rotated']}")
     if totals['copies']:
         print(f"Thư mục _CopyN: {totals['copies']} (bản xuất lại nằm ở đó KHÔNG được kiểm)")
     print(f'Vùng còn mực: {len(found)}')

@@ -130,9 +130,13 @@ _BAD_NAME_TOKENS_FOLDED = {
     "nhuom", "soi", "khang", "do"
 }
 
+# "Kim" is a surname, but also "needle" in supply lists.
+_NEEDLE = re.compile(r'(?i)^kim\s+(?:luồn|tiêm|lấy|chọc|chích|khâu|bướm|châm|sinh\s+thiết)\b')
+
+
 def _valid(entity: str, value: str) -> bool:
     v = _fold(value)
-    if not v or _protected(value):
+    if not v or _protected(value) or _NEEDLE.match(unicodedata.normalize('NFC', value.strip())):
         return False
     v_ascii = _strip_accents(v)
     if entity in {"PATIENT_NAME", "HEALTHCARE_STAFF_NAME", "PERSON_NAME_UNCLASSIFIED", "PERSON_NAME"}:
@@ -349,7 +353,7 @@ SURNAMES = {
     'nguyễn', 'trần', 'lê', 'phạm', 'hoàng', 'huỳnh', 'phan', 'vũ', 'võ', 'đặng',
     'bùi', 'đỗ', 'hồ', 'ngô', 'dương', 'lý', 'đinh', 'trịnh', 'tống', 'kiều', 'phùng',
     'cao', 'mai', 'đào', 'lương', 'tạ', 'tô', 'hà', 'chu', 'đoàn', 'quách', 'nông',
-    'triệu', 'lưu', 'vương', 'trương', 'đồng', 'lâm',
+    'triệu', 'lưu', 'vương', 'trương', 'đồng', 'lâm', 'kim',
     # ASCII/OCR-degraded surname variants
     'nguyen', 'tran', 'le', 'pham', 'hoang', 'huynh', 'vu', 'vo', 'dang', 'bui',
     'do', 'ho', 'ngo', 'duong', 'ly', 'dinh', 'trinh', 'rieu', 'trieu', 'luong',

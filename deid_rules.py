@@ -68,6 +68,18 @@ def lines_of(page):
 
 def header_proposals(page) -> list:
     width, height = page.rect.width, page.rect.height
+    out = header_proposals_text(page)
+    for image in page.get_image_info():
+        x0, y0, x1, y1 = image['bbox']
+        w, h = x1 - x0, y1 - y0
+        # With both sides >= 80, only images up to 160 wide are logos; wider ones are pictures.
+        if y1 < .15 * height and h <= 120 and w < .5 * width and not (min(w, h) >= 80 and w > 160):
+            out.append(proposal('HOSPITAL_LOGO', [image['bbox']], 'Logo đầu trang', 'deid_hospital_logo', 'Tiêu chí /deid: logo ở đầu trang'))
+    return out
+
+
+def header_proposals_text(page) -> list:
+    width, height = page.rect.width, page.rect.height
     out = []
     for words in lines_of(page):
         text = ' '.join(w[4] for w in words)
@@ -80,12 +92,6 @@ def header_proposals(page) -> list:
         if (box[1] < .14 * height and (len(words) <= 8 or box[0] < .5 * width) and match and not folded.lower().startswith('phieu')
                 and not _NARRATIVE_LEAD.search(_strip_accents(nfc[:match.start()]).lower())):
             out.append(proposal('HOSPITAL_HEADER', [box], text, 'deid_hospital_header', 'Tiêu chí /deid: tên bệnh viện ở đầu trang'))
-    for image in page.get_image_info():
-        x0, y0, x1, y1 = image['bbox']
-        w, h = x1 - x0, y1 - y0
-        # With both sides >= 80, only images up to 160 wide are logos; wider ones are pictures.
-        if y1 < .15 * height and h <= 120 and w < .5 * width and not (min(w, h) >= 80 and w > 160):
-            out.append(proposal('HOSPITAL_LOGO', [image['bbox']], 'Logo đầu trang', 'deid_hospital_logo', 'Tiêu chí /deid: logo ở đầu trang'))
     return out
 
 
@@ -184,6 +190,8 @@ def folder_values(folder: Path, skipped: list | None = None) -> dict:
                     skipped.append(path)
                     continue
                 for page in doc:
+                    if page.rotation:
+                        page = PageView(page)
                     codes |= code_values(page)
                     ids |= patient_id_values(page)
         except (OSError, RuntimeError, ValueError, fitz.mupdf.FzErrorBase):
@@ -435,20 +443,119 @@ def caption_ink_proposals(page) -> list:
     return out
 
 
-def page_proposals(page, values: dict | None = None) -> list:
-    """Every /deid proposal for one page; `values` adds the patient folder's known IDs and codes."""
-    # shortcut: rotated pages skipped (word coords vs display coords); handle when real samples need it
-    if page.rotation:
-        return []
+class PageView:
+    """A page in display coordinates, for rotated pages (`words` None) and for OCR words (`words` given)."""
+    rotation = 0
+
+    def __init__(self, page, words=None):
+        matrix = page.rotation_matrix
+        self._page, self._matrix, self.rect = page, matrix, page.rect
+        self._words = words if words is not None else [
+            (*(fitz.Rect(w[:4]) * matrix), *w[4:]) for w in page.get_text('words')]
+
+    def get_text(self, _kind):
+        return self._words
+
+    def search_for(self, _value):
+        return []  # value_proposals then boxes the whole word
+
+    def get_image_info(self):
+        return [{**image, 'bbox': tuple(fitz.Rect(image['bbox']) * self._matrix)} for image in self._page.get_image_info()]
+
+    def get_drawings(self):
+        m = self._matrix
+
+        def turn(item):
+            if item[0] in ('re', 'qu'):
+                return (item[0], item[1] * m, *item[2:])
+            return (item[0], *(point * m for point in item[1:]))
+
+        return [{**drawing, 'rect': drawing['rect'] * m, 'items': [turn(item) for item in drawing['items']]}
+                for drawing in self._page.get_drawings()]
+
+    def get_pixmap(self, **kwargs):
+        return self._page.get_pixmap(**kwargs)  # already takes display coordinates
+
+
+def _words_of(chars) -> list:
+    """get_text('words') tuples from the engine's (offset, line, bbox, char) tuples."""
+    words, run, last = [], [], None
+
+    def flush():
+        if run:
+            x0, y0, x1, y1 = zip(*(c[2] for c in run))
+            words.append((min(x0), min(y0), max(x1), max(y1), ''.join(c[3] for c in run), 0, run[0][1], len(words)))
+            run.clear()
+
+    for char in chars:
+        offset, line, _, text = char
+        if text.isspace() or last != (offset - 1, line):
+            flush()
+        if not text.isspace():
+            run.append(char)
+            # OCR often drops the space after a label's colon ("sinh:1990").
+            if text == ':' and len(run) > 1 and not run[-2][3].isdigit():
+                flush()
+        last = (offset, line)
+    flush()
+    return words
+
+
+def _known(page, values) -> dict:
     known = {'MEDICAL_RECORD_ID': code_values(page), 'PATIENT_ID': patient_id_values(page)}
     for kind, more in (values or {}).items():
         known[kind] = known.get(kind, set()) | set(more)
-    # The header rules come first, so a logo that is also barcode-shaped stays HOSPITAL_LOGO.
-    found = (header_proposals(page) + code_image_proposals(page)
-             + value_proposals(page, {kind: sorted(more) for kind, more in known.items()})
-             + bhyt_proposals(page) + staff_short_proposals(page) + labelled_pii_proposals(page)
-             + caption_ink_proposals(page))
+    return {kind: sorted(more) for kind, more in known.items()}
+
+
+def _text_proposals(page, values) -> list:
+    return (value_proposals(page, _known(page, values)) + bhyt_proposals(page)
+            + staff_short_proposals(page) + labelled_pii_proposals(page))
+
+
+def _unique(found) -> list:
     unique = {}
     for q in found:
         unique.setdefault(str(q['rects']), q)
     return list(unique.values())
+
+
+# Codes the user chose to keep.
+_KEPT_CODES = re.compile(r'ket noi|ghep noi|don thuoc')
+
+
+def _ocr_code_proposals(view) -> list:
+    """OCR garbles "người bệnh"/"hồ sơ", so any "Mã …:" label followed by 8+ digits counts, kept codes aside."""
+    out = []
+    for words in lines_of(view):
+        folded = [_folded(w[4]) for w in words]
+        for i in range(len(words) - 1):
+            if not folded[i].endswith(':'):
+                continue
+            starts = [j for j in range(max(0, i - 4), i + 1) if folded[j] == 'ma']
+            value = words[i + 1][4].strip(_EDGE_PUNCT)
+            if (starts and not _KEPT_CODES.search(' '.join(folded[starts[-1]:i + 1]))
+                    and sum(c.isdigit() for c in value) >= 8 and _is_code(value)):
+                out.append(proposal('MEDICAL_RECORD_ID', [words[i + 1][:4]], value, 'deid_ocr_code',
+                                    'Tiêu chí /deid: mã hồ sơ/người bệnh trên trang scan'))
+    return out
+
+
+def ocr_proposals(page, chars, values: dict | None = None) -> list:
+    """The text rules over OCR characters, for scans and photographed pages. Handwriting is not read reliably."""
+    # Words the text layer already has were judged by page_proposals; a second, OCR-garbled reading of them
+    # over-masks titles and labels.
+    native = [fitz.Rect(w[:4]) * page.rotation_matrix for w in page.get_text('words')]
+    words = [w for w in _words_of(chars)
+             if sum(abs(fitz.Rect(w[:4]) & box) for box in native) < .3 * abs(fitz.Rect(w[:4]))]
+    view = PageView(page, words)
+    return _unique(header_proposals_text(view) + _text_proposals(view, values) + _ocr_code_proposals(view))
+
+
+def page_proposals(page, values: dict | None = None) -> list:
+    """Every /deid proposal for one page; `values` adds the patient folder's known IDs and codes."""
+    if page.rotation:
+        page = PageView(page)
+    # The header rules come first, so a logo that is also barcode-shaped stays HOSPITAL_LOGO.
+    return _unique(header_proposals(page) + code_image_proposals(page) + _text_proposals(page, values)
+                   + caption_ink_proposals(page))

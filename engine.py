@@ -1772,7 +1772,12 @@ def prepare(source, job, study_id='HMU_CASE_0001', external_seeds=None, progress
                 if q['kind'] in {'PATIENT_NAME','HEALTHCARE_STAFF_NAME','PERSON_NAME','PERSON_NAME_UNCLASSIFIED'}:
                     q['rects']=clip_text_masks_to_grid(p,q['rects'],_pix=grid_pix)
 
-            for q in deid_rules.page_proposals(p, deid_values):
+            deid_found = deid_rules.page_proposals(p, deid_values)
+            if pn in ocr_maps or pn in retry_pages:
+                # Only what OCR added: the native text layer was just covered above.
+                ocr_from = native_lengths[pn-1] + 1 if raw_texts[pn-1].strip() else 0
+                deid_found += deid_rules.ocr_proposals(p, [c for c in page_maps[pn-1][1] if c[0] >= ocr_from], deid_values)
+            for q in deid_found:
                 q['id']=f'p{pn}-deid{len(proposals)}';proposals.append(q)
             # A picture the engine keeps as clinical stays a human's call, even when it is as small as a code image.
             clinical_pictures=[q['rects'][0] for q in img_props if q.get('provenance')=='clinical_heading_band']
