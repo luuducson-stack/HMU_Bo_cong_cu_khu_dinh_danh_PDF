@@ -824,8 +824,16 @@ def _deletable_work_dir(db_path, row):
     return root
 
 
+def _clear_readonly(func, path, exc):
+    # Windows refuses to remove ReadOnly-flagged files/folders (WinError 5). Links were rejected beforehand.
+    if not isinstance(exc, PermissionError):
+        raise exc
+    os.chmod(path, 0o700)
+    func(path)
+
+
 def delete_jobs(db_path, job_ids):
-    if (not isinstance(job_ids, list) or not 1 <= len(job_ids) <= QueueLimits.MAX_BULK_ITEMS
+    if(not isinstance(job_ids, list) or not 1 <= len(job_ids) <= QueueLimits.MAX_BULK_ITEMS
             or any(not isinstance(i, str) or not re.fullmatch(r'[0-9a-f]{32}', i) for i in job_ids)):
         raise ValueError('Chọn từ 1 đến 2000 mục hợp lệ để xóa')
     with queue_lock(Path(db_path).parent / 'delete_operation'):
@@ -883,7 +891,7 @@ def _delete_jobs(db_path, job_ids):
         try:
             for root in _deletable_work_dirs(db_path, row):
                 if root.exists():
-                    shutil.rmtree(root)
+                    shutil.rmtree(root, onexc=_clear_readonly)
             with _db(db_path) as con:
                 con.execute("DELETE FROM jobs WHERE id=? AND state='DELETING'", (row['id'],))
             deleted.append(row['id'])

@@ -74,6 +74,15 @@ class Round2Tests(unittest.TestCase):
         self.assertFalse(any(fitz.Rect(r).intersects(age) for q in qs for r in q['rects']))
         doc.close()
 
+    def test_bhyt_paid_column_header_is_not_a_card_strip(self):
+        # Fee table header "BHYT chi trả" (bảng kê) is a column title, not the card number boxes.
+        doc=fitz.open();p=doc.new_page(width=600,height=400)
+        p.insert_text((390,250),'BHYT chi',fontsize=8);p.insert_text((400,260),'trả',fontsize=8)
+        p.insert_text((440,250),'Miễn giảm',fontsize=8,fontname='helv')
+        text,chars=e.char_map(p);qs,_=e.boxed_dob_and_bhyt_proposals(p,chars,text)
+        self.assertFalse([q for q in qs if q['rule']=='v20_boxed_bhyt_strip'])
+        doc.close()
+
     def test_dob_on_same_row_cannot_redact_age_in_small_layout(self):
         with tempfile.TemporaryDirectory() as td:
             root=Path(td);doc=fitz.open();p=doc.new_page(width=400,height=180)

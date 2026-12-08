@@ -255,7 +255,7 @@ def create_server(root: Path, active: Path | None = None, port: int = 0, repo_di
                         seconds=row['result'].get('machine_seconds'),download=bool(row['result'].get('output')),
                         issues=qc.get('issues',[]),unreadable_pages=qc.get('unreadable_pages',[]),
                         can_open=(Path(row['job_dir'])/'review'/'review.json').is_file(),
-                        error_detail=row['result'].get('error_detail'))
+                        error_detail=row['result'].get('error_detail'),reviewed_pages=row['result'].get('reviewed_pages',0))
             items.append(item)
         status_path=batch_db.parent/'coordinator_status.json'
         status=json.loads(status_path.read_text(encoding='utf8')) if status_path.exists() else {}
@@ -509,6 +509,8 @@ def create_server(root: Path, active: Path | None = None, port: int = 0, repo_di
             try:
                 if path == '/':
                     self.send(200, Path(__file__).with_name('review.html').read_bytes(), 'text/html; charset=utf-8'); return
+                if path == '/favicon.ico':
+                    self.send_response(204); self.send_header('Content-Length','0'); self.end_headers(); return
                 if path in {'/ui/review.js', '/ui/review.css'}:
                     asset = Path(__file__).parent / path.lstrip('/')
                     mime = 'text/javascript' if asset.suffix == '.js' else 'text/css'
@@ -832,14 +834,20 @@ def create_server(root: Path, active: Path | None = None, port: int = 0, repo_di
                         else:
                             save_session()
                         if active_queue_id:
+                            from output_qc import content_digest
                             row=batch.get_job(batch_db,active_queue_id)
-                            batch.set_stage_result(batch_db,active_queue_id,expected_state=row['state'],result={**row['result'],'state':'NEEDS_REVIEW','revision':updated['revision']})
+                            # Only page-reviewed flags/notes changed on a delivered file: its output is still valid, keep it delivered.
+                            if not(row['state']=='READY' and content_digest(updated)==content_digest(current)):
+                              batch.set_stage_result(batch_db,active_queue_id,expected_state=row['state'],result={**row['result'],'state':'NEEDS_REVIEW','revision':updated['revision'],'reviewed_pages':sum(1 for x in updated['pages'] if x['reviewed'])})
                         self.send(200,{'saved':True,'revision':updated['revision']});return
                     if path=='/approve_all':
                         updated=approve_all_pages(job)
                         if updated.get('revision',0)<=current['revision']:
                             updated['revision']=current['revision']+1;save_json(job/'review.json',updated)
                         save_session()
+                        if active_queue_id:
+                            row=batch.get_job(batch_db,active_queue_id)
+                            batch.set_stage_result(batch_db,active_queue_id,expected_state=row['state'],result={**row['result'],'reviewed_pages':len(updated['pages'])})
                         self.send(200,{'review':updated});return
                     if path=='/export_folder':
                         if active_queue_id:raise ValueError('Dùng chức năng xuất thư mục trong hàng đợi cho hồ sơ này')

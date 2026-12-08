@@ -69,6 +69,14 @@ class QueueDeletionTests(QueueFixture):
         with self.assertRaises(ValueError):batch.retry_job(self.db,ident)
         self.assertEqual(batch.delete_jobs(self.db,[ident])['deleted'],[ident]);self.assertFalse(work.exists());self.assertTrue(src.exists())
 
+    def test_delete_clears_windows_readonly_attribute_on_work_folders(self):
+        ident,src,work=self.enqueue('a.pdf');deep=work/'review'/'exports'/'abc';deep.mkdir(parents=True)
+        (deep/'out.pdf').write_bytes(b'draft')
+        # Windows refuses rmdir/unlink on anything flagged ReadOnly (WinError 5).
+        for p in (deep/'out.pdf',deep,deep.parent,work/'review',work):p.chmod(0o500 if p.is_dir() else 0o400)
+        result=batch.delete_jobs(self.db,[ident])
+        self.assertEqual(result,{'deleted':[ident],'skipped':[]});self.assertFalse(work.exists());self.assertTrue(src.exists())
+
     def test_rejects_external_job_directory_and_preserves_every_byte(self):
         ident,_,work=self.enqueue('a.pdf');outside=self.root/'keep';outside.mkdir();p=outside/'keep.txt';p.write_bytes(b'keep')
         with batch._db(self.db) as con:con.execute('UPDATE jobs SET job_dir=? WHERE id=?',(str(outside),ident))
@@ -140,10 +148,10 @@ class QueueDeletionTests(QueueFixture):
 
     def test_cancel_during_removal_cannot_leave_a_ghost_row(self):
         ident,_,work=self.enqueue('a.pdf');remove=batch.shutil.rmtree;cancelled=[]
-        def concurrent_cancel(path):
+        def concurrent_cancel(path,**kw):
             try:batch.cancel_job(self.db,ident);cancelled.append('accepted')
             except ValueError:cancelled.append('blocked')
-            remove(path)
+            remove(path,**kw)
         with patch('batch.shutil.rmtree',side_effect=concurrent_cancel):result=batch.delete_jobs(self.db,[ident])
         self.assertEqual(cancelled,['blocked']);self.assertEqual(result['deleted'],[ident])
         self.assertEqual(batch.list_jobs(self.db),[]);self.assertFalse(work.exists())
