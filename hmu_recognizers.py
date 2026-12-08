@@ -134,6 +134,22 @@ _BAD_NAME_TOKENS_FOLDED = {
 _NEEDLE = re.compile(r'(?i)^kim\s+(?:luồn|tiêm|lấy|chọc|chích|khâu|bướm|châm|sinh\s+thiết)\b')
 
 
+_NEVER_NAME = {"benh", "vien", "khoa", "crp", "jurong", "luqng", "xet", "phieu", "ms", "noi"}
+# Folded alike but spelled differently with accents: "nghiệm" vs "Nghiêm", "lượng" vs "Lương".
+_MEDICAL_ACCENTED = {"nghiem": {"nghiệm"}, "luong": {"lượng", "luợng"}}
+
+
+def _medical_word(word: str, folded: str, first: bool) -> bool:
+    """Token of a surname-led candidate that marks a heading, not a name. Unaccented OCR forms stay suspicious."""
+    folded = re.sub(r"[^a-z]", "", folded)
+    if folded in _NEVER_NAME:
+        return True
+    if folded in _MEDICAL_ACCENTED:
+        return word == folded or word in _MEDICAL_ACCENTED[folded]
+    # "Trường Đại học", "Trang 1" lead a heading; as given names ("Xuân Trường", "Thị Trang") they come later.
+    return first and folded in {"truong", "trang"} and word != "trương"
+
+
 def _valid(entity: str, value: str) -> bool:
     v = _fold(value)
     if not v or _protected(value) or _NEEDLE.match(unicodedata.normalize('NFC', value.strip())):
@@ -163,7 +179,8 @@ def _valid(entity: str, value: str) -> bool:
                 return False
         else:
             if any(t in _BAD_NAME_TOKENS_FOLDED for t in toks_ascii if len(t) >= 3) and not (
-                len(toks_ascii) >= 2 and toks_ascii[0] in SURNAMES and not any(t in {"benh", "vien", "truong", "khoa", "trang", "crp", "jurong", "luqng", "luong", "xet", "nghiem", "phieu", "ms", "noi"} for t in toks_ascii)
+                len(toks_ascii) >= 2 and toks_ascii[0] in SURNAMES and not any(
+                    _medical_word(w, t, k == 0) for k, (w, t) in enumerate(zip(v.split(), _strip_accents(v).split())))
             ):
                 return False
             if all(len(t) <= 2 for t in toks_ascii):

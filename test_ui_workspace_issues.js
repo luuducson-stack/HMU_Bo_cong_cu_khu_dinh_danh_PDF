@@ -13,7 +13,8 @@ const text=node=>typeof node==='string'?node:(node.textContent||'')+(node.childr
 const all=node=>[node,...(node.children||[]).flatMap(c=>typeof c==='string'?[]:all(c))];
 const button=(node,label)=>all(node).find(n=>n.textContent===label);
 const counts={BLOCKED:1,NOT_EXPORTABLE:0,NEEDS_EYE:0,RUNNING:0,READY_TO_APPROVE:2,RELEASED:0};
-const blocked={id:'b',source_name:'b.pdf',folder:'F',category:'BLOCKED',state:'NEEDS_REVIEW',issues:[{id:'f1',page:2,kind:'PATIENT_NAME',reason:'visible_output_candidate'},{id:'unreadable:3',page:3,kind:'OCR_UNREADABLE',reason:'unreadable_page'}],scan_pages:[4],reason:''};
+const blocked={id:'b',source_name:'b.pdf',folder:'F',category:'BLOCKED',state:'NEEDS_REVIEW',issues:[{id:'f1',page:2,kind:'PATIENT_NAME',reason:'visible_output_candidate'},{id:'unreadable:3',page:3,kind:'OCR_UNREADABLE',reason:'unreadable_page'}],scan_pages:[],reason:''};
+const scan={...blocked,id:'s',source_name:'s.pdf',category:'NEEDS_EYE',issues:[],scan_pages:[4]};
 let list={digest:'d1',counts,files:[blocked],patterns:[]},approval,calls=[];
 ctx.fetch=async(path,opts)=>{
  calls.push({path,opts});
@@ -43,10 +44,14 @@ const consent=name=>{$('wsReviewer').value=name;$('wsConsent').checked=true;run(
  await run('loadWorkspaceIssues()');
  assert.equal($('wsApprove').disabled,true);
  assert.equal($('wsApproveHint').textContent,'Không có file nào để duyệt.');
+ list={...list,files:[scan]};
+ await run('loadWorkspaceIssues()');
+ assert.equal($('wsApprove').disabled,true);
+ assert.ok($('wsApproveHint').textContent.includes('che tay'));
 
  // list: chips, pattern only from 3 files, server strings stay text, crop once and never for unreadable pages
  const hostile={...blocked,id:'n',source_name:'<img src=x>.pdf',category:'NOT_EXPORTABLE',state:'FAILED',issues:[],scan_pages:[],reason:'Lỗi xử lý'};
- list={digest:'d1',counts:{...counts,NOT_EXPORTABLE:1},files:[blocked,hostile],patterns:[{kind:'PATIENT_NAME',reason:'r3',files:3},{kind:'EMAIL',reason:'r2',files:2}]};
+ list={digest:'d1',counts:{...counts,NOT_EXPORTABLE:1},files:[blocked,scan,hostile],patterns:[{kind:'PATIENT_NAME',reason:'r3',files:3},{kind:'EMAIL',reason:'r2',files:2}]};
  await run('loadWorkspaceIssues()');
  const shown=text($('wsIssuesList'));
  for(const part of ['b.pdf','F','tr.2 PATIENT_NAME','trang scan 4','<img src=x>.pdf','Lỗi xử lý'])assert.ok(shown.includes(part),part);
@@ -62,7 +67,7 @@ const consent=name=>{$('wsReviewer').value=name;$('wsConsent').checked=true;run(
  run('openWorkspaceApproval()');
  assert.equal($('wsApproveDialog').classList.contains('hide'),false);
  assert.equal($('wsApproveConfirm').disabled,true);
- assert.equal($('wsApproveText').textContent,'Sẽ duyệt 1 file. 1 file còn cảnh báo sẽ được ghi là đã chấp nhận và vẫn được xuất dù CHƯA chắc che sạch. 1 file không xuất được sẽ bị bỏ qua. 1 file có trang scan chưa ai xem.');
+ assert.equal($('wsApproveText').textContent,'Sẽ duyệt 1 file. 1 file còn cảnh báo sẽ được ghi là đã chấp nhận và vẫn được xuất dù CHƯA chắc che sạch. 1 file không xuất được sẽ bị bỏ qua. 1 file có trang scan/ảnh chụp chưa xem sẽ KHÔNG được duyệt: mở file, che tay rồi duyệt các trang đó.');
  assert.ok(text($('wsApproveList')).includes('tr.2 PATIENT_NAME'));
  $('wsReviewer').value='BS A';run('updateApproveButton()');
  assert.equal($('wsApproveConfirm').disabled,true);
@@ -81,7 +86,7 @@ const consent=name=>{$('wsReviewer').value=name;$('wsConsent').checked=true;run(
 
  // no scan sentence when no file to approve has scan pages
  const seen=list;
- list={...list,digest:'d3',files:[{...blocked,scan_pages:[]},hostile]};
+ list={...list,digest:'d3',files:[blocked,hostile]};
  await run('loadWorkspaceIssues()');
  assert.ok($('wsApproveText').textContent.endsWith('sẽ bị bỏ qua.'));
  list=seen;

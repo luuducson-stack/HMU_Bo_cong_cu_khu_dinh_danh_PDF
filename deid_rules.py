@@ -6,11 +6,12 @@ from pathlib import Path
 
 import fitz
 
-from hmu_recognizers import _strip_accents
+from hmu_recognizers import SURNAMES, _strip_accents
 
 HOSP = re.compile(r'(?i)b[ệe]nh\s*vi[ệe]n|hanoi medical|university hospital|n[ơo]i tri th[ứu]c|s[ởo] y t[ếe]|tr[ưu][ờo]ng đ[ạa]i h[ọo]c|^bm\.\d|m[ẫa]u th[ưu][ờo]ng|^khoa\s+(?!/)[^:]*$|vilas|accreditation')
 # HOSP's literal đ misses unaccented "dai hoc", so lines without any diacritic use a folded copy instead.
 _HOSP_FOLDED = re.compile(_strip_accents(HOSP.pattern))
+_HOSP_OCR = re.compile(r'(?i)b[ce]nh\s*vi[ce]\W?n|\bso\s*y\s*te\b|truong\s*dai\s*hoc|hanoi medical|university hospital')
 # One of these right before the keyword means clinical narrative ("chuyen tu benh vien ..."), not a letterhead.
 _NARRATIVE_LEAD = re.compile(r'\b(?:dieu tri tai|nhap vien tai|vao vien tai|ra vien tai|chuyen den|chuyen tu|den tu|chuyen vien tu|chuyen tuyen tu)[\W_]*$')
 
@@ -78,7 +79,7 @@ def header_proposals(page) -> list:
     return out
 
 
-def header_proposals_text(page) -> list:
+def header_proposals_text(page, ocr=False) -> list:
     width, height = page.rect.width, page.rect.height
     out = []
     for words in lines_of(page):
@@ -87,7 +88,8 @@ def header_proposals_text(page) -> list:
         folded = _strip_accents(nfc)
         box = [min(w[0] for w in words), min(w[1] for w in words), max(w[2] for w in words), max(w[3] for w in words)]
         # Not for accented lines: folding turns "máu thường" (a blood test) into "mẫu thường".
-        match = (_HOSP_FOLDED if nfc == folded else HOSP).search(nfc)
+        # OCR of photographs garbles accents and letters ("Sö Y TÉ", "BCNH VIC.N"): match those folded and loosely.
+        match = _HOSP_OCR.search(folded) if ocr else (_HOSP_FOLDED if nfc == folded else HOSP).search(nfc)
         # Form codes and unit names also sit top-right; only lines over 8 words must start in the left half.
         if (box[1] < .14 * height and (len(words) <= 8 or box[0] < .5 * width) and match and not folded.lower().startswith('phieu')
                 and not _NARRATIVE_LEAD.search(_strip_accents(nfc[:match.start()]).lower())):
@@ -287,6 +289,13 @@ def _name_run(words, upper_only=False) -> list:
 
 # Organisations that can stand where a beneficiary's name does.
 _ORG = ('benh', 'cong', 'truong', 'trung', 'ngan', 'kho', 'so')
+# Role labels whose value is a staff name (seen leaking in dot16), and titles written before a name.
+_STAFF_LABEL = re.compile(r'\b(chu toa|thu ky|danh may|bac si phau thuat|(bs|bac si) chi dinh|tien hanh thu thuat) ?:$')
+_STAFF_TITLES = {'CN.', 'ĐD.', 'KTV.', 'DS.'}
+# Degrees written together before a name: "Ths.BS", "PGS.TS.BS". A dot is required: bare "BS" starts labels.
+_GLUED_TITLE = re.compile(r'(?i)(?:pgs|gs|ts|ths|bs|bscki+|cki+|ds|cn)(?:\.(?:pgs|gs|ts|ths|bs|bscki+|cki+|ds|cn))+\.?')
+# A Vietnamese mobile number anywhere in the text, plain or dotted; landlines and longer codes are left alone.
+_MOBILE = re.compile(r'0[35789]\d{8}|0[35789]\d{2}[.\s]\d{3}[.\s]\d{3}')
 
 
 def labelled_pii_proposals(page) -> list:
@@ -322,6 +331,15 @@ def labelled_pii_proposals(page) -> list:
                 name = _name_run(rest, upper_only=True)
                 if len(name) >= 2 and _folded(name[0][4]) not in _ORG:
                     add('PERSON_NAME', name, 'deid_beneficiary')
+            signed_at = re.fullmatch(r'\d{1,2}/\d{1,2}/\d{4},', word[4]) and rest and _folded(rest[0][4]) in SURNAMES
+            if (_STAFF_LABEL.search(before) or signed_at or unicodedata.normalize('NFC', word[4]) in _STAFF_TITLES
+                    or _GLUED_TITLE.fullmatch(unicodedata.normalize('NFC', word[4]))):
+                name = _name_run(rest)
+                name = name[:next((k for k, w in enumerate(name) if w[4].startswith('(')), len(name))]
+                if len(name) >= 2:
+                    add('HEALTHCARE_STAFF_NAME', name, 'deid_staff_label')
+            if _MOBILE.fullmatch(word[4].rstrip('.,;')):
+                add('PHONE_NUMBER_VN', [word], 'deid_mobile_number')
     # A typed name under a signature caption: caption_ink_proposals only covers ink, not text.
     for caption in [box for words in lines for box in _caption_boxes(words)]:
         for words in lines:
@@ -508,9 +526,34 @@ def _known(page, values) -> dict:
     return {kind: sorted(more) for kind, more in known.items()}
 
 
-def _text_proposals(page, values) -> list:
+def _text_proposals(page, values, names=None) -> list:
     return (value_proposals(page, _known(page, values)) + bhyt_proposals(page)
-            + staff_short_proposals(page) + labelled_pii_proposals(page))
+            + staff_short_proposals(page) + labelled_pii_proposals(page) + folder_name_proposals(page, names))
+
+
+def folder_name_proposals(page, names) -> list:
+    """Two or more capitalised words of the patient's folder name close together (OCR may drop one between),
+    wherever they are: dot16 left the name visible where no label introduced it and on photographed pages."""
+    # A two-word folder name ("LE HOA") is too common to mask without context; the engine handles it.
+    tokens = {t for name in names or () if len(name.split()) >= 3
+              for t in (_folded(part).strip(_EDGE_PUNCT) for part in name.split()) if len(t) >= 2}
+    out = []
+    for words in lines_of(page):
+        # A label ("Tuổi:") is never part of the name; lower case is prose ("do điều trị").
+        hits = [k for k, w in enumerate(words) if not w[4].endswith(':') and w[4][:1].isupper()
+                and _folded(w[4]).strip(_EDGE_PUNCT) in tokens]
+        groups = []
+        for k in hits:
+            if groups and k - groups[-1][-1] <= 2:
+                groups[-1].append(k)
+            else:
+                groups.append([k])
+        for group in groups:
+            if len(group) >= 2:
+                run = words[group[0]:group[-1] + 1]
+                out.append(proposal('PATIENT_NAME', [w[:4] for w in run], ' '.join(w[4] for w in run), 'deid_folder_name',
+                                    'Tiêu chí /deid: tên người bệnh theo tên folder'))
+    return out
 
 
 def _unique(found) -> list:
@@ -541,7 +584,7 @@ def _ocr_code_proposals(view) -> list:
     return out
 
 
-def ocr_proposals(page, chars, values: dict | None = None) -> list:
+def ocr_proposals(page, chars, values: dict | None = None, names=None) -> list:
     """The text rules over OCR characters, for scans and photographed pages. Handwriting is not read reliably."""
     # Words the text layer already has were judged by page_proposals; a second, OCR-garbled reading of them
     # over-masks titles and labels.
@@ -549,13 +592,14 @@ def ocr_proposals(page, chars, values: dict | None = None) -> list:
     words = [w for w in _words_of(chars)
              if sum(abs(fitz.Rect(w[:4]) & box) for box in native) < .3 * abs(fitz.Rect(w[:4]))]
     view = PageView(page, words)
-    return _unique(header_proposals_text(view) + _text_proposals(view, values) + _ocr_code_proposals(view))
+    return _unique(header_proposals_text(view, ocr=True) + _text_proposals(view, values, names) + _ocr_code_proposals(view))
 
 
-def page_proposals(page, values: dict | None = None) -> list:
-    """Every /deid proposal for one page; `values` adds the patient folder's known IDs and codes."""
+def page_proposals(page, values: dict | None = None, names=None) -> list:
+    """Every /deid proposal for one page; `values` adds the patient folder's known IDs and codes, `names` the
+    patient name(s) taken from the folder name."""
     if page.rotation:
         page = PageView(page)
     # The header rules come first, so a logo that is also barcode-shaped stays HOSPITAL_LOGO.
-    return _unique(header_proposals(page) + code_image_proposals(page) + _text_proposals(page, values)
+    return _unique(header_proposals(page) + code_image_proposals(page) + _text_proposals(page, values, names)
                    + caption_ink_proposals(page))

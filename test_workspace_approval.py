@@ -222,7 +222,8 @@ class ApproveWorkspaceTests(WorkspaceFixture):
         self.assertEqual({(q['human_reviewed_pages'], q['approved_pages']) for q in qc}, {(0, 1)})
         self.assertNotIn('SECRET', json.dumps(out, ensure_ascii=False))
 
-    def test_unseen_scan_pages_are_never_labelled_warning_free(self):
+    def test_unseen_scan_pages_are_never_bulk_approved(self):
+        """dot16: handwriting and photos passed a workspace approval unmasked; a person must see those pages."""
         batch.cancel_job(self.db, self.ids['c'])  # claim_next is FIFO
         source = self.folder / 's.pdf'
         with fitz.open() as doc:
@@ -231,18 +232,23 @@ class ApproveWorkspaceTests(WorkspaceFixture):
         with patch.object(engine, 'ocr_pdf_pages', return_value={1: ('', [])}):
             ident = self.add_processed(source)
         self.block(ident, findings=[])
-        self.approve(batch.workspace_issues(self.db, self.data_root))
-        marker = self.review_dir(ident).parent / 'workspace_approval_private.json'
-        self.assertEqual(json.loads(marker.read_text(encoding='utf8'))['scan_pages'], [1])
-        res = batch.release_folder(self.db, [str(self.data_root / '9900000001_NGUYEN_VAN_A' / name)
-                                             for name in ('a.pdf', 's.pdf')], self.root / 'out')
-        folder = Path(res['exported'][0]['output']).parent
-        manifest = json.loads((folder / 'manifest.json').read_text(encoding='utf8'))['files']
-        self.assertEqual({m['file']: m['qc_status'] for m in manifest},
-                         {'a.pdf': 'WORKSPACE_APPROVED', 's.pdf': 'ACCEPTED_WARNINGS'})
-        qc = json.loads((folder / 'qc.json').read_text(encoding='utf8'))['files']
-        self.assertEqual({q['status']: q['unverified_scan_pages'] for q in qc},
-                         {'WORKSPACE_APPROVED': [], 'ACCEPTED_WARNINGS': [1]})
+        out = self.approve(batch.workspace_issues(self.db, self.data_root))
+        self.assertIn((ident, batch.SCAN_PAGES_REASON), [(s['id'], s['reason']) for s in out['skipped']])
+        self.assertIn(batch.SCAN_PAGES_REASON, Path(out['report']).read_text(encoding='utf8'))
+        self.assertFalse((self.review_dir(ident).parent / 'workspace_approval_private.json').exists())
+        # Once the page is approved in the review screen the file leaves the scan group.
+        engine.approve_all_pages(self.review_dir(ident))
+        self.assertEqual(self.entry(ident)['scan_pages'], [])
+
+    def test_only_unseen_scan_files_left_is_refused_with_the_reason(self):
+        self.ready()
+        with batch._db(self.db) as con: con.execute("UPDATE jobs SET state='FAILED'")
+        with patch.object(batch, '_workspace_snapshot', wraps=batch._workspace_snapshot) as snap:
+            info = batch.workspace_issues(self.db, self.data_root)
+            files = [dict(f, category='NEEDS_EYE', scan_pages=[1]) for f in info['files']]
+            snap.side_effect = lambda *a: (dict(info, files=files), {f['id']: None for f in files})
+            with self.assertRaisesRegex(ValueError, 'trang scan'):
+                self.approve(info)
 
     def test_consent_record_never_contains_file_paths(self):
         self.ready()

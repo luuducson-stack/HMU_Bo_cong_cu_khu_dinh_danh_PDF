@@ -994,6 +994,26 @@ class LabelledPiiTests(unittest.TestCase):
                                ('Nguoi thu huong: TRAN VAN BINH', ['TRAN', 'VAN', 'BINH'])):
             self.assertEqual(self.masked((40, 300, text)), expected, text)
 
+    def test_masks_staff_after_role_labels_and_free_text_mobile_numbers(self):
+        """dot16: names after these role labels and phone numbers inside sentences stayed visible."""
+        for text, expected in (('Chu toa: Tran Van Binh', ['Tran', 'Van', 'Binh']),
+                               ('Thu ky: Le Thi Mai Anh', ['Le', 'Thi', 'Mai', 'Anh']),
+                               ('Dieu duong danh may: Pham Thi Lan', ['Pham', 'Thi', 'Lan']),
+                               ('Bac si phau thuat: Ngo Van Hai', ['Ngo', 'Van', 'Hai']),
+                               ('Khoa chi dinh: Khoa Ho hap BS Chi dinh: Do Van Tu', ['Do', 'Van', 'Tu']),
+                               ('Bac si tien hanh thu thuat: Vu Dinh Son', ['Vu', 'Dinh', 'Son']),
+                               ('18:34 27/03/2026, CN. Tran Thi Mai', ['Tran', 'Thi', 'Mai']),
+                               ('09:36 30/03/2026, Nguyen Phuc Minh', ['Nguyen', 'Phuc', 'Minh']),
+                               ('Y kien lanh dao khoa Ths.BS Le Minh Hang', ['Le', 'Minh', 'Hang']),
+                               ('lien he SDT BS Van 0912345678 gio hanh chinh', ['0912345678']),
+                               ('DT: 0912.345.678', ['0912.345.678'])):
+            self.assertEqual(self.masked((40, 300, text)), expected, text)
+
+    def test_role_labels_leave_captions_and_clinical_text(self):
+        self.assertEqual(self.masked((40, 200, 'Thu ky: (Ky, ghi ro ho ten)'), (40, 220, 'Chi dinh: Noi soi Phe quan'),
+                                     (40, 240, 'Ma phieu: 0212345678901'), (40, 260, 'So luong: 0912'),
+                                     (40, 280, 'Ngay 03/04/2026, Khoa Noi tong hop'), (40, 300, 'BS Chi dinh Noi soi')), [])
+
     def test_masks_typed_name_under_signature_caption(self):
         found = self.masked((397, 480, 'KE TOAN'), (376, 498, '(Ky, ghi ro ho ten)'), (395, 561, 'Tran Van Binh'))
         self.assertEqual(found, ['Tran', 'Van', 'Binh'])
@@ -1026,6 +1046,56 @@ class SurnameKimTests(unittest.TestCase):
     def test_needles_are_not_names(self):
         for text in ('Kim luồn tĩnh mạch các số các cỡ', 'KIM LUỒN TĨNH MẠCH', 'Vật tư: Kim Tiêm Nhựa'):
             self.assertEqual(self.found(text), [], text)
+
+
+class NameLikeMedicalWordTests(unittest.TestCase):
+    """dot16: given names spelled like medical words ("Nghiêm" ~ "nghiệm") were dropped even after a name label."""
+    found = SurnameKimTests.found
+
+    def test_names_that_fold_like_medical_words(self):
+        for name in ('KIM VĂN NGHIÊM', 'TRẦN VĂN NGHIÊM', 'Lê Thị Trang', 'HOÀNG XUÂN TRƯỜNG', 'NGUYỄN VĂN LƯƠNG'):
+            for text in (f'Họ tên người bệnh: {name}\n Năm sinh: 1949', f'Họ và tên: {name}    Giới tính: Nam'):
+                self.assertIn(name.lower(), [t.lower() for t in self.found(text)], text)
+
+    def test_folder_seed_with_such_a_name_is_masked_everywhere(self):
+        findings = hmu_recognizers.analyze_hmu_document(['Người bệnh: TRẦN VĂN NGHIÊM\nKết quả xét nghiệm'],
+                                                        external_seeds={'PATIENT_NAME': ['TRẦN VĂN NGHIÊM']})[0][0]
+        self.assertIn('TRẦN VĂN NGHIÊM', [f.text for f in findings if f.entity_type == 'PATIENT_NAME'])
+
+    def test_medical_headings_are_still_not_names(self):
+        for text in ('Họ tên: Kết quả xét nghiệm', 'Trường Đại học Y Hà Nội', 'Phiếu xét nghiệm huyết học', 'Trang 1/2',
+                     'Định lượng Glucose', 'Khoa Nội tổng hợp'):
+            self.assertEqual(self.found(text), [], text)
+
+
+class FolderNameAndPhotoTests(unittest.TestCase):
+    def test_folder_name_words_are_masked_without_a_label(self):
+        doc, p = page_with([(40, 100, 'KIM VAN NGHIEM'), (40, 130, 'Nguoi in: NGUYEN TUOI 56 tuoi'),
+                            (40, 160, 'Kim Van Nghiem Tuoi: 60'), (40, 190, 'do dieu tri kim tiem'),
+                            (40, 220, 'Kim luon cho Van')])
+        found = [q['text'] for q in d.folder_name_proposals(p, ['KIM VĂN NGHIÊM', 'NGUYỄN THỊ TUỔI'])]
+        self.assertEqual(found, ['KIM VAN NGHIEM', 'NGUYEN TUOI', 'Kim Van Nghiem'])
+        self.assertEqual(d.folder_name_proposals(p, ['KIM NGHIÊM']), [])  # two words need context
+
+    def test_garbled_ocr_header_and_name_on_a_photo(self):
+        doc, p = page_with()
+        chars = ocr_chars((40, 20, 'So Y TE TINH NINH'), (40, 40, 'BCNH VIC.N DA KHOA'), (40, 200, 'ten benh: NGUYEN TUOI'),
+                          (40, 400, 'Phieu chup cat lop vi tinh'))
+        texts = [q['text'] for q in d.ocr_proposals(p, chars, None, ['NGUYỄN THỊ TƯƠI'])]
+        self.assertEqual(sorted(texts), sorted(['So Y TE TINH NINH', 'BCNH VIC.N DA KHOA', 'NGUYEN TUOI']))
+
+
+class ConfirmedNameRepeatTests(unittest.TestCase):
+    def test_a_name_selected_once_is_selected_where_it_was_only_proposed(self):
+        def q(kind, text, selected, **extra):
+            return dict(kind=kind, text=text, selected=selected, rule='r', **extra)
+        pages = [{'proposals': [q('HEALTHCARE_STAFF_NAME', 'Lê Văn An', True)]},
+                 {'proposals': [q('HEALTHCARE_STAFF_NAME', 'Lé Văn An', False), q('PERSON_NAME_UNCLASSIFIED', 'Văn Bình', False),
+                                q('HEALTHCARE_STAFF_NAME', 'Lê Văn An', False, clinical_overlap=True),
+                                q('IMAGE_REVIEW', 'Lê Văn An', False)]}]
+        pages[1]['proposals'].append(q('PERSON_NAME_UNCLASSIFIED', 'Lê văn an', False))  # prose, not a name
+        engine.select_confirmed_name_repeats(pages)
+        self.assertEqual([p['selected'] for p in pages[1]['proposals']], [True, False, False, False, False])
 
 
 class ScanAndRotatedTests(unittest.TestCase):

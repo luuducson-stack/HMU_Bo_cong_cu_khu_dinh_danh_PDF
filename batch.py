@@ -1191,12 +1191,13 @@ def _warning_entry(row):
                 _, qc, _ = current_verification(row, review['revision'])
                 # Pages the text rules cannot vouch for: no native text, rotated (/deid rules skip those), or a
                 # scan-sized image, which may sit under a thin text layer.
+                # A page a person has approved in the review screen no longer waits for an eye.
                 with fitz.open(job / 'working_private.pdf') as doc:
                     entry['scan_pages'] = [
                         pn for pn, page in enumerate(doc, 1)
-                        if page.rotation or json.loads((job / 'analysis_private' / f'{pn}.json').read_text(encoding='utf8'))['native_length'] == 0
+                        if not review['pages'][pn - 1].get('reviewed') and (page.rotation or json.loads((job / 'analysis_private' / f'{pn}.json').read_text(encoding='utf8'))['native_length'] == 0
                         or any(r.width >= .75 * page.rect.width and r.height >= .75 * page.rect.height
-                               for r in (fitz.Rect(i['bbox']) & page.rect for i in page.get_image_info()))
+                               for r in (fitz.Rect(i['bbox']) & page.rect for i in page.get_image_info())))
                     ]
             issues, binding, _ = review_issues(row, qc)
             entry['issues'] = [dict(id=i['id'], page=i['page'], kind=i['kind'], reason=i.get('reason', 'unreadable_page'))
@@ -1281,9 +1282,11 @@ def _approve_file(db_path, entry, binding, reviewer, stamp):
     return len(pending)
 
 
+SCAN_PAGES_REASON = 'Có trang scan/ảnh chụp chưa xem: mở file, che tay rồi duyệt các trang đó'
 # Reasons the consent record may quote. Any other text comes from an exception and can contain file paths.
 _RECORD_REASONS = {
     *STATE_REASONS.values(),
+    SCAN_PAGES_REASON,
     'File đang xử lý; chờ PDF để duyệt',
     'Vùng khử hoặc phiên bản QC thay đổi; cần xuất và kiểm lại',
     'QC còn cảnh báo chưa xử lý hoặc kiểm tra thiếu trang',
@@ -1303,8 +1306,12 @@ def approve_workspace(db_path: Path, data_root: Path, *, reviewer, consent, dige
         raise ValueError(f'Còn {running} file đang xử lý; chờ xử lý xong rồi duyệt')
     if digest != info['digest']:
         raise ValueError('Danh sách cảnh báo đã thay đổi; xem lại danh sách rồi xác nhận lại')
-    todo = [f for f in info['files'] if f['category'] in {'BLOCKED', 'NEEDS_EYE', 'READY_TO_APPROVE'}]
+    # Handwriting and photos defeat the rules (dot16): unseen scan pages are masked by hand, never bulk-approved.
+    todo = [f for f in info['files'] if f['category'] in {'BLOCKED', 'NEEDS_EYE', 'READY_TO_APPROVE'} and not f['scan_pages']]
+    unseen = [f for f in info['files'] if f['category'] in {'BLOCKED', 'NEEDS_EYE', 'READY_TO_APPROVE'} and f['scan_pages']]
     if not todo:
+        if unseen:
+            raise ValueError(SCAN_PAGES_REASON)
         raise ValueError('Không có file nào để duyệt trong workspace')
     report_dir = Path(report_dir)
     report_dir.mkdir(parents=True, exist_ok=True)
@@ -1315,6 +1322,7 @@ def approve_workspace(db_path: Path, data_root: Path, *, reviewer, consent, dige
     approved, accepted_files, lines, handled = 0, [], [], set()
     skipped = [dict(id=f['id'], source_name=f['source_name'], reason=f['reason'])
                for f in info['files'] if f['category'] == 'NOT_EXPORTABLE']
+    skipped += [dict(id=f['id'], source_name=f['source_name'], reason=SCAN_PAGES_REASON) for f in unseen]
 
     # The CASE_ id tells same-named files apart and matches manifest.json without writing patient folder names.
     def name(f):

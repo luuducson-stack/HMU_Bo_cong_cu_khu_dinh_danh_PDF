@@ -747,6 +747,24 @@ def image_in_signature_cell(page,image,header_bottom,*,_pix=None,_segments=None)
     return (vertical_border(image.x0-10,image.x0-1) and vertical_border(image.x1+1,image.x1+10)
         and horizontal_border(header_bottom,image.y0-1) and horizontal_border(image.y1+1,image.y1+40))
 
+_NAME_KINDS = {'PATIENT_NAME', 'HEALTHCARE_STAFF_NAME', 'PERSON_NAME', 'PERSON_NAME_UNCLASSIFIED', 'RELATIVE_NAME'}
+
+
+def select_confirmed_name_repeats(pages):
+    """A name the engine selected somewhere in the document is selected wherever else it was only proposed
+    (dot16: the same staff name left for review, then exported unmasked by a workspace approval)."""
+    def key(text):
+        return ' '.join(re.sub(r'[^a-z ]', '', _strip_accents(str(text)).lower()).split())
+    confirmed = {key(q['text']) for page in pages for q in page['proposals']
+                 if q['kind'] in _NAME_KINDS and q['selected'] and len(key(q['text']).split()) >= 2}
+    for page in pages:
+        for q in page['proposals']:
+            # Names are capitalised; "Hở van hai lá" (a clinical phrase) can fold like a doctor's name.
+            if (q['kind'] in _NAME_KINDS and not q['selected'] and not q.get('clinical_overlap')
+                    and key(q['text']) in confirmed and all(w[:1].isupper() for w in str(q['text']).split())):
+                q['selected'] = True; q['rule'] = q.get('rule', '') + ':confirmed_in_document'
+
+
 def merge_and_subsume_proposals(proposals):
     """Subsume smaller proposal boxes completely inside larger ones on the same line to avoid clutter."""
     if len(proposals) <= 1:
@@ -1772,11 +1790,12 @@ def prepare(source, job, study_id='HMU_CASE_0001', external_seeds=None, progress
                 if q['kind'] in {'PATIENT_NAME','HEALTHCARE_STAFF_NAME','PERSON_NAME','PERSON_NAME_UNCLASSIFIED'}:
                     q['rects']=clip_text_masks_to_grid(p,q['rects'],_pix=grid_pix)
 
-            deid_found = deid_rules.page_proposals(p, deid_values)
+            folder_names = (external_seeds or {}).get('PATIENT_NAME')
+            deid_found = deid_rules.page_proposals(p, deid_values, folder_names)
             if pn in ocr_maps or pn in retry_pages:
                 # Only what OCR added: the native text layer was just covered above.
                 ocr_from = native_lengths[pn-1] + 1 if raw_texts[pn-1].strip() else 0
-                deid_found += deid_rules.ocr_proposals(p, [c for c in page_maps[pn-1][1] if c[0] >= ocr_from], deid_values)
+                deid_found += deid_rules.ocr_proposals(p, [c for c in page_maps[pn-1][1] if c[0] >= ocr_from], deid_values, folder_names)
             for q in deid_found:
                 q['id']=f'p{pn}-deid{len(proposals)}';proposals.append(q)
             # A picture the engine keeps as clinical stays a human's call, even when it is as small as a code image.
@@ -1839,6 +1858,7 @@ def prepare(source, job, study_id='HMU_CASE_0001', external_seeds=None, progress
                 'note': '',
                 'redacted_markdown': _build_redacted_markdown(text, selected_findings_for_md)
             })
+    select_confirmed_name_repeats(data['pages'])
     save_json(job / 'review.json', data)
     generate_audit_markdown(job, data)
     return data

@@ -1044,11 +1044,14 @@ function renderIssues(){const box=$('qcIssues');if(!box)return;box.replaceChildr
 async function batchReprocess(){try{await flush();const r=await batchAction('/batch/reprocess',{queue_id:queueId,revision:data.revision});if(r){$('download').classList.add('hide');const msg='Đã xếp hàng xuất lại và kiểm PDF. Có thể mở file khác để duyệt.';status(msg);notify(msg,'info')}}catch(e){status(e.message,true);notify(formatErrorToast(e),'err')}}
 // Workspace warning list and the mandatory-consent dialog that approves it as a whole. Server strings go in as text only.
 function wsNode(tag,className,text){const n=document.createElement(tag);n.className=className;if(text!==undefined)n.textContent=text;return n}
-function wsTodo(){return (wsIssues?.files||[]).filter(f=>['BLOCKED','NEEDS_EYE','READY_TO_APPROVE'].includes(f.category))}
+// Files with unseen scan pages are masked by hand first; the server skips them too.
+function wsOpenFiles(){return (wsIssues?.files||[]).filter(f=>['BLOCKED','NEEDS_EYE','READY_TO_APPROVE'].includes(f.category))}
+function wsTodo(){return wsOpenFiles().filter(f=>!f.scan_pages.length)}
 function wsApproveBlock(){
  const running=wsIssues?.counts.RUNNING;
  if(running>0)return 'Còn '+running+' file đang xử lý; chờ xử lý xong rồi duyệt.';
- return wsTodo().length?'':'Không có file nào để duyệt.';
+ if(wsTodo().length)return '';
+ return wsOpenFiles().length?'Các file còn lại có trang scan/ảnh chụp chưa xem: mở file, che tay rồi duyệt các trang đó.':'Không có file nào để duyệt.';
 }
 function updateApproveButton(){$('wsApproveConfirm').disabled=working||wsApproving||!($('wsConsent').checked&&$('wsReviewer').value.trim().length>=2)}
 // setWorking(false) re-enables every control, so the two approve buttons are recomputed after it.
@@ -1120,9 +1123,9 @@ function closeWorkspaceApproval(){
 }
 function openWorkspaceApproval(){
  if(!wsIssues||wsApproveBlock()){closeWorkspaceApproval();return}
- const todo=wsTodo(),warned=todo.filter(f=>f.issues.length).length,scans=todo.filter(f=>f.scan_pages.length).length;
+ const todo=wsTodo(),warned=todo.filter(f=>f.issues.length).length,scans=wsOpenFiles().length-todo.length;
  wsShownDigest=wsIssues.digest;
- $('wsApproveText').textContent='Sẽ duyệt '+todo.length+' file. '+warned+' file còn cảnh báo sẽ được ghi là đã chấp nhận và vẫn được xuất dù CHƯA chắc che sạch. '+wsIssues.counts.NOT_EXPORTABLE+' file không xuất được sẽ bị bỏ qua.'+(scans?' '+scans+' file có trang scan chưa ai xem.':'');
+ $('wsApproveText').textContent='Sẽ duyệt '+todo.length+' file. '+warned+' file còn cảnh báo sẽ được ghi là đã chấp nhận và vẫn được xuất dù CHƯA chắc che sạch. '+wsIssues.counts.NOT_EXPORTABLE+' file không xuất được sẽ bị bỏ qua.'+(scans?' '+scans+' file có trang scan/ảnh chụp chưa xem sẽ KHÔNG được duyệt: mở file, che tay rồi duyệt các trang đó.':'');
  $('wsApproveList').replaceChildren();
  $('wsApproveList').append(...todo.map(wsFileRow));
  $('wsConsent').checked=false;

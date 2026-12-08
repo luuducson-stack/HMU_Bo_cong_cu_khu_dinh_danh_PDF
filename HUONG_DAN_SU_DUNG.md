@@ -122,7 +122,7 @@ CLI (chạy từ thư mục công cụ):
 
 ### Tiêu chí che
 
-- **Che thêm:** mã người bệnh; mã hồ sơ, mã bệnh phẩm/mẫu; số thẻ BHYT; logo, tên bệnh viện, khoa/phòng, mã biểu mẫu ở đầu trang; mã vạch, QR; tên nhân viên viết tắt; tên sau “Người in”; mực chữ ký dưới chú thích ký tên. Tên, ngày sinh, địa chỉ, SĐT, CCCD vẫn che như trước.
+- **Che thêm:** mã người bệnh; mã hồ sơ, mã bệnh phẩm/mẫu; số thẻ BHYT; logo, tên bệnh viện, khoa/phòng, mã biểu mẫu ở đầu trang; mã vạch, QR; tên nhân viên viết tắt; tên sau “Người in”, “Chủ tọa”, “Thư ký”, “Điều dưỡng đánh máy”, “Bác sĩ phẫu thuật”, “BS chỉ định”, “CN.”; số di động nằm trong câu; tên bệnh nhân theo tên folder (từ 3 chữ) ở mọi chỗ, kể cả trên ảnh chụp; mực chữ ký dưới chú thích ký tên. Tên, ngày sinh, địa chỉ, SĐT, CCCD vẫn che như trước.
 - **Giữ:** giới tính, tuổi, kết quả, chẩn đoán, thuốc, ngày giờ khám/lấy mẫu/ký, ảnh chuyên môn cỡ lớn.
 
 ### Nhóm cảnh báo
@@ -131,7 +131,7 @@ CLI (chạy từ thư mục công cụ):
 |---|---|
 | Bị chặn | Còn cảnh báo chưa xử lý. Mở từng trang, che thêm hoặc xác nhận giữ. |
 | Không xuất được | File lỗi, bản trùng hoặc QC không còn hợp lệ. Xem lý do; duyệt workspace **bỏ qua** các file này. |
-| Cần xem trang scan | Có trang không có lớp chữ, trang xoay, hoặc ảnh phủ từ 75% chiều rộng và chiều cao trang. Phải xem bằng mắt. |
+| Cần xem trang scan | Có trang không có lớp chữ, trang xoay, hoặc ảnh phủ từ 75% chiều rộng và chiều cao trang. **Duyệt workspace bỏ qua file này** (kể cả khi nó cũng Bị chặn): mở file, che tay chữ viết tay/ảnh chụp, duyệt từng trang đó, rồi bấm Làm mới. |
 | Đang xử lý | Đang chạy hoặc chờ chạy; chưa duyệt workspace được. |
 | Sẵn sàng duyệt | Máy không còn cảnh báo. Đây không phải bảo đảm đã che sạch. |
 | Đã xuất | Đã bàn giao. |
@@ -142,7 +142,7 @@ File “Bị chặn” cũng có thể có nhãn “trang scan”. Ghi chú “n
 
 **Duyệt workspace** là tất cả hoặc không. Khi tích đồng ý và ghi tên, bạn:
 
-- đánh dấu đã duyệt **mọi trang** của các file Bị chặn, Cần xem trang scan và Sẵn sàng duyệt, kể cả trang bạn chưa mở;
+- đánh dấu đã duyệt **mọi trang** của các file Bị chặn và Sẵn sàng duyệt không còn trang scan chưa xem, kể cả trang bạn chưa mở;
 - chấp nhận **toàn bộ cảnh báo còn lại**: các file đó vẫn được xuất dù chưa chắc đã che sạch;
 - chỉ đồng ý với đúng danh sách đang hiển thị. Danh sách thay đổi thì phải xem lại và tích lại.
 
@@ -154,12 +154,12 @@ Tên người duyệt, thời gian và cảnh báo đã chấp nhận được g
 |---|---|
 | `HUMAN_REVIEWED` | Duyệt tay từng file, không qua duyệt hàng loạt. |
 | `WORKSPACE_APPROVED` | Duyệt hàng loạt, file không có cảnh báo và không có trang scan. Không có nghĩa là đã có người xem từng trang. |
-| `ACCEPTED_WARNINGS` | Duyệt hàng loạt, có cảnh báo được chấp nhận hoặc có trang scan chưa ai xem (liệt kê ở `unverified_scan_pages` trong `qc.json`). |
+| `ACCEPTED_WARNINGS` | Duyệt hàng loạt, có cảnh báo được chấp nhận. |
 | `BULK_THEN_EDITED` | Đã duyệt hàng loạt rồi nội dung bị sửa. File này không bao giờ được gắn `HUMAN_REVIEWED`; kiểm lại bằng mắt trước khi bàn giao. |
 
 ### Giới hạn: phải kiểm bằng mắt
 
-- Trang scan và ảnh chụp: rule che đọc chữ qua OCR, nên chữ mờ, nghiêng hoặc nhận sai vẫn có thể lọt. Trang xoay được xử lý nhưng vẫn nên xem lại. Ảnh chụp nhỏ hơn mức 75% nói trên, chèn trong trang có chữ, **không** được liệt kê ở “Cần xem trang scan”.
+- Trang scan và ảnh chụp: rule che đọc chữ qua OCR, nên chữ mờ, nghiêng hoặc nhận sai vẫn có thể lọt; mã QR, chữ ký và chữ viết tay trong ảnh không tự che được. Vì vậy các trang này bắt buộc người xem và che tay trước khi duyệt. Trang xoay được xử lý nhưng vẫn nên xem lại. Ảnh chụp nhỏ hơn mức 75% nói trên, chèn trong trang có chữ, **không** được liệt kê ở “Cần xem trang scan”.
 - Chữ viết tay; chữ ký nằm sẵn trong ảnh quét.
 - Tên nhân viên viết tắt chỉ có một chữ cái đầu (giữ lại để không che nhầm `E.Coli`, `H.Pylori`).
 - Số đứng sau nhãn BHYT có dưới 8 chữ số.
