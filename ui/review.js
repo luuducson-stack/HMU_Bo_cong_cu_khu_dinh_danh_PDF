@@ -4,6 +4,7 @@ let queueId=null,batchRows=[],batchIssues=[],previewOutput=false;
 const batchSelected=new Set(),retryingIds=new Set(),autoOpenedRetries=new Set();
 const batchLabels={QUEUED:'Chờ xử lý',PREPARING:'Đang phân tích',EXPORTING:'Đang khử / xuất',VERIFYING:'Đang kiểm PDF',NEEDS_REVIEW:'Chờ duyệt',READY:'Đã bàn giao',FAILED:'Lỗi',CANCELLING:'Đang dừng tiến trình',CANCELLED:'Đã hủy',DUPLICATE:'Trùng nội dung',DELETING:'Xóa chưa xong — thử Xóa lại'};
 let token='',data=null,pn=0,img=new Image(),manual=false,start=null,preview=null,files=[],dirty=false,editVersion=0,working=false,focusedItemKey=null;
+let wsIssues=null,wsShownDigest=null,wsApproving=false,wsLoadSeq=0;
 let saveQueue=Promise.resolve();
 function identity(){return {job_id:data.job_id,revision:data.revision}}
 function acceptState(r,preservePage){
@@ -37,9 +38,10 @@ function acceptState(r,preservePage){
  show();
  if(queueId)loadBatchQc();
 }
-function setWorking(on){working=on;document.querySelectorAll('button,input,select,textarea').forEach(e=>e.disabled=on);renderBatch();updateWorkspace();updateSelectAllControl()}
+function setWorking(on){working=on;document.querySelectorAll('button,input,select,textarea').forEach(e=>e.disabled=on);renderBatch();updateWorkspace();updateSelectAllControl();syncWorkspaceApproval()}
 function setMode(mode){
- if(workspaceMode!==mode){
+ const changed=workspaceMode!==mode;
+ if(changed){
   const destination=$('folderDestination');
   folderDestinations[workspaceMode]=destination.value;
   destination.value=folderDestinations[mode];
@@ -48,6 +50,8 @@ function setMode(mode){
  }
  workspaceMode=mode;
  updateWorkspace();
+ // Only on a real change: every queue file open calls setMode('batch'), and a load rescans the workspace.
+ if(changed&&mode==='batch'&&currentWorkspace)loadWorkspaceIssues();
  if(!data)status(mode==='batch'?'Nhập đường dẫn để thêm PDF vào hàng đợi':'Chọn PDF hoặc nhập đường dẫn của một ca');
 }
 function queueReviewRows(){return batchRows.filter(r=>r.id===queueId||!r.state||['NEEDS_REVIEW','READY'].includes(r.state))}
@@ -101,6 +105,7 @@ $('initWorkspace').onclick=async()=>{
   setWorking(true);
   const r=await request('/workspace/init',JSON.stringify({workspace_name:name}));
   applyWorkspace(r);
+  if(workspaceMode==='batch')loadWorkspaceIssues();
   const msg='Đã kết nối Workspace: '+r.workspace_name;
   status(msg);
   notify(msg,'success');
@@ -117,6 +122,12 @@ $('scanWorkspaceRoot').onclick=()=>{
  notify('Đã nạp đường dẫn Data_Root vào hàng đợi: '+currentWorkspace.data_root,'info');
 };
 $('localMode').onclick=()=>setMode('local');
+$('wsRefresh').onclick=()=>loadWorkspaceIssues();
+$('wsApprove').onclick=()=>openWorkspaceApproval();
+$('wsApproveCancel').onclick=()=>closeWorkspaceApproval();
+$('wsApproveConfirm').onclick=()=>confirmWorkspaceApproval();
+$('wsConsent').onchange=()=>updateApproveButton();
+$('wsReviewer').oninput=()=>updateApproveButton();
 $('batchMode').onclick=()=>setMode('batch');
 async function request(path,body,headers={}){
  try{
@@ -656,13 +667,16 @@ async function refreshBatch(){
      seenFailedJobs.set(j.id,j.updated);
      notify(formatErrorToast(j.error_detail||j.error,j.source_name),'err');
     }
-   }else if(retryingIds.has(j.id)&&j.state==='NEEDS_REVIEW'&&!autoOpenedRetries.has(j.id)){
+   // Not marked as handled while the approval dialog is open, so it still opens afterwards.
+   }else if(wsShownDigest===null&&retryingIds.has(j.id)&&j.state==='NEEDS_REVIEW'&&!autoOpenedRetries.has(j.id)){
     autoOpenedRetries.add(j.id);
     if(!autoOpenId)autoOpenId=j.id;
    }
   }
   renderBatch();
+  const wasActive=lastCoordinator.active;
   updateBatchSummary(r.coordinator);
+  if(currentWorkspace&&wasActive>0&&!lastCoordinator.active)loadWorkspaceIssues();
   if(autoOpenId&&!dirty&&!working){
    await openBatch(autoOpenId);
   }
@@ -717,6 +731,123 @@ async function openBatch(id){try{await flush();setWorking(true);const r=await re
 async function loadBatchQc(){if(!queueId||!data)return;const id=queueId,job=data.job_id,revision=data.revision;try{const r=await fetch('/batch/qc?queue_id='+id+'&revision='+revision);const qc=await r.json();if(queueId!==id||!data||data.job_id!==job||data.revision!==revision)return;if(!r.ok)throw Error(qc.error);batchIssues=qc.issues;renderIssues();$('download').classList.remove('hide');$('download').href='/batch/pdf?queue_id='+id+'&revision='+revision;$('download').download=qc.filename||'CASE_'+id.slice(0,16)+'_DRAFT.pdf'}catch(e){if(queueId===id){batchIssues=[];renderIssues();$('qcStatus').textContent=e.message;$('download').classList.add('hide')}}}
 function renderIssues(){const box=$('qcIssues');if(!box)return;box.replaceChildren();$('batchReview').classList.toggle('hide',!queueId||workspaceMode!=='batch');$('qcStatus').textContent=batchIssues.filter(f=>!f.resolved).length+' cảnh báo chưa xử lý. Kiểm toàn bộ trang, kể cả trang không có cờ.';batchIssues.forEach(f=>{const row=document.createElement('div');row.className='item';const t=document.createElement('span');t.textContent='Trang '+f.page+' · '+f.kind+' · '+f.text+(f.resolved?' · Đã xác nhận':'');row.append(t,batchButton('Đến trang',()=>navigate(f.page-1)));if(!f.resolved)row.append(batchButton('Xác nhận giữ',async()=>{await flush();const reason=$('qcReason').value,reviewer=$('qcReviewer').value;const r=await batchAction('/batch/resolve_finding',{queue_id:queueId,revision:data.revision,finding_id:f.id,reason,reviewer});if(r)await loadBatchQc()}));box.append(row)})}
 async function batchReprocess(){try{await flush();const r=await batchAction('/batch/reprocess',{queue_id:queueId,revision:data.revision});if(r){$('download').classList.add('hide');const msg='Đã xếp hàng xuất lại và kiểm PDF. Có thể mở file khác để duyệt.';status(msg);notify(msg,'info')}}catch(e){status(e.message,true);notify(formatErrorToast(e),'err')}}
+// Workspace warning list and the mandatory-consent dialog that approves it as a whole. Server strings go in as text only.
+function wsNode(tag,className,text){const n=document.createElement(tag);n.className=className;if(text!==undefined)n.textContent=text;return n}
+function wsTodo(){return (wsIssues?.files||[]).filter(f=>['BLOCKED','NEEDS_EYE','READY_TO_APPROVE'].includes(f.category))}
+function wsApproveBlock(){
+ const running=wsIssues?.counts.RUNNING;
+ if(running>0)return 'Còn '+running+' file đang xử lý; chờ xử lý xong rồi duyệt.';
+ return wsTodo().length?'':'Không có file nào để duyệt.';
+}
+function updateApproveButton(){$('wsApproveConfirm').disabled=working||wsApproving||!($('wsConsent').checked&&$('wsReviewer').value.trim().length>=2)}
+// setWorking(false) re-enables every control, so the two approve buttons are recomputed after it.
+function syncWorkspaceApproval(){
+ const block=wsIssues?wsApproveBlock():'';
+ $('wsApprove').disabled=working||wsApproving||!wsIssues||!!block;
+ $('wsApproveHint').textContent=block;
+ updateApproveButton();
+}
+function wsFileRow(f){
+ const row=wsNode('div','item'),name=wsNode('span','');
+ name.append(wsNode('strong','',f.source_name),wsNode('small','muted',f.folder));
+ row.append(name);
+ f.issues.forEach(i=>row.append(wsNode('span','ws-chip','tr.'+i.page+' '+i.kind)));
+ f.scan_pages.forEach(n=>row.append(wsNode('span','ws-chip','trang scan '+n)));
+ if(f.category==='NOT_EXPORTABLE'&&f.reason)row.append(wsNode('span','muted',f.reason));
+ return row;
+}
+function renderWorkspaceIssues(){
+ $('wsIssuesPanel').classList.remove('hide');
+ const patterns=$('wsPatterns'),box=$('wsIssuesList');
+ patterns.replaceChildren();box.replaceChildren();
+ syncWorkspaceApproval();
+ if(!wsIssues)return;
+ const c=wsIssues.counts;
+ $('wsIssuesSummary').textContent='Bị chặn: '+c.BLOCKED+' · Không xuất được: '+c.NOT_EXPORTABLE+' · Cần xem trang scan: '+c.NEEDS_EYE+' · Đang xử lý: '+c.RUNNING+' · Sẵn sàng duyệt: '+c.READY_TO_APPROVE+' · Đã xuất: '+c.RELEASED;
+ wsIssues.patterns.filter(p=>p.files>=3).forEach(p=>patterns.append(wsNode('p','',p.kind+' · '+p.reason+' — '+p.files+' file (nhiều file cùng mẫu: có thể là lỗi nhận diện)')));
+ wsIssues.files.forEach(f=>{
+  const row=wsFileRow(f),first=f.issues[0]?.page??f.scan_pages[0];
+  if(['NEEDS_REVIEW','READY'].includes(f.state))row.append(batchButton('Mở',async()=>{await openBatch(f.id);if(queueId===f.id&&first)navigate(first-1)}));
+  const regions=f.issues.filter(i=>i.kind!=='OCR_UNREADABLE');
+  if(regions.length){
+   const crops=wsNode('div','ws-crop');let added=false;
+   row.append(batchButton('Xem vùng',()=>{
+    if(added)return;
+    added=true;
+    regions.forEach(i=>{
+     const crop=document.createElement('img');
+     crop.loading='lazy';
+     crop.alt='Vùng cảnh báo tr.'+i.page+' '+i.kind;
+     crop.src='/batch/issue_crop?queue_id='+encodeURIComponent(f.id)+'&finding_id='+encodeURIComponent(i.id);
+     crops.append(crop);
+    });
+   }),crops);
+  }
+  box.append(row);
+ });
+}
+async function loadWorkspaceIssues(){
+ const seq=++wsLoadSeq;
+ let next=null,error='';
+ try{
+  const response=await fetch('/batch/workspace_issues');
+  const body=await response.json();
+  if(!response.ok||!body.counts)throw Error(body.error||'Phản hồi không hợp lệ');
+  next=body;
+ }catch(e){error=e.message}
+ if(seq!==wsLoadSeq)return;
+ wsIssues=next;
+ renderWorkspaceIssues();
+ if(!next)$('wsIssuesSummary').textContent='Không tải được danh sách cảnh báo: '+error;
+ // Consent covers exactly the list that was shown: a different one is redrawn unticked.
+ if(wsShownDigest!==null&&!wsApproving&&wsIssues?.digest!==wsShownDigest)openWorkspaceApproval();
+}
+function closeWorkspaceApproval(){
+ if(wsApproving)return;
+ wsShownDigest=null;
+ $('wsApproveDialog').classList.add('hide');
+}
+function openWorkspaceApproval(){
+ if(!wsIssues||wsApproveBlock()){closeWorkspaceApproval();return}
+ const todo=wsTodo(),warned=todo.filter(f=>f.issues.length).length,scans=todo.filter(f=>f.scan_pages.length).length;
+ wsShownDigest=wsIssues.digest;
+ $('wsApproveText').textContent='Sẽ duyệt '+todo.length+' file. '+warned+' file còn cảnh báo sẽ được ghi là đã chấp nhận và vẫn được xuất dù CHƯA chắc che sạch. '+wsIssues.counts.NOT_EXPORTABLE+' file không xuất được sẽ bị bỏ qua.'+(scans?' '+scans+' file có trang scan chưa ai xem.':'');
+ $('wsApproveList').replaceChildren();
+ $('wsApproveList').append(...todo.map(wsFileRow));
+ $('wsConsent').checked=false;
+ updateApproveButton();
+ $('wsApproveDialog').classList.remove('hide');
+ $('wsReviewer').focus();
+}
+async function confirmWorkspaceApproval(){
+ const reviewer=$('wsReviewer').value.trim(),digest=wsShownDigest;
+ if(wsApproving||digest===null||!$('wsConsent').checked||reviewer.length<2)return;
+ wsApproving=true;
+ let r=null;
+ try{
+  await flush();
+  setWorking(true);
+  $('busy').textContent='⏳ Đang duyệt toàn bộ workspace…';
+  r=await request('/batch/approve_workspace',JSON.stringify({reviewer,consent:true,digest}),{'Content-Type':'application/json'});
+ }catch(e){status('Lỗi: '+e.message,true);notify(formatErrorToast(e),'err')}
+ finally{wsApproving=false;$('busy').textContent='';setWorking(false)}
+ if(!r){
+  $('wsConsent').checked=false;
+  updateApproveButton();
+  await loadWorkspaceIssues();
+  return;
+ }
+ closeWorkspaceApproval();
+ const message='Đã duyệt '+r.approved+' file ('+r.accepted_files.length+' file chấp nhận cảnh báo). Danh sách: '+r.report+'. Bấm "Xuất các PDF đã duyệt" để xuất.';
+ const skipped=r.skipped.length?' Bỏ qua '+r.skipped.length+' file: '+r.skipped.map(s=>s.source_name+' — '+s.reason).join('; '):'';
+ await refreshBatch();
+ // Approval bumps revisions: reload the open job (before the messages, which opening would overwrite).
+ if(queueId&&!dirty)await openBatch(queueId);
+ showResult($('batchResult'),message,r.skipped,batchReviewAction);
+ status(message);
+ notify(message+skipped,'success');
+ await loadWorkspaceIssues();
+}
 function showDelivered(){
  $('batchFilter').value='READY';
  renderBatch();
@@ -1059,6 +1190,14 @@ function handleShortcutKeydown(e) {
  if (e.isComposing) return;
  const offlineModal = $('offlineModal');
  if (offlineModal && offlineModal.classList && typeof offlineModal.classList.contains === 'function' && !offlineModal.classList.contains('hide')) return;
+
+ // Approval dialog is modal: all global shortcuts (Ctrl+S included) are locked and Escape means "Hủy".
+ if (wsShownDigest !== null) {
+  const escape = e.code === 'Escape' || e.key === 'Escape';
+  if (escape || ((e.ctrlKey || e.metaKey) && e.code === 'KeyS')) e.preventDefault();
+  if (escape) closeWorkspaceApproval();
+  return;
+ }
 
  const isSaveCombo = (e.ctrlKey || e.metaKey) && !e.altKey && e.code === 'KeyS';
  if (isSaveCombo) {

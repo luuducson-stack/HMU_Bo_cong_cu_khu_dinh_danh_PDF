@@ -238,11 +238,11 @@ Quy tắc (spec cố định):
 class TextRuleTests(unittest.TestCase):
     def test_bhyt_staff_short_and_printed_by(self):
         doc, p = page_with([(40, 200, 'The BHYT: DN4010123456789'), (40, 215, 'So the BHYT GD 4 01 0123456789'),
-                            (40, 300, 'Paracetamol 500mg (VC.Minh) NV.Hoan'), (40, 800, 'Nguoi in: Tran Van Binh, ngay 01/02/2026'),
+                            (40, 300, 'Paracetamol 500mg (VC.Mau) NV.Thu'), (40, 800, 'Nguoi in: Tran Van Binh, ngay 01/02/2026'),
                             (40, 330, 'BHYT chi tra 80%')])
         qs = d.bhyt_proposals(p) + d.staff_short_proposals(p)
         masked = boxed_text(p, qs)
-        for v in ('DN4010123456789', 'GD', '4', '01', '0123456789', '(VC.Minh)', 'NV.Hoan', 'Tran', 'Van', 'Binh,'):
+        for v in ('DN4010123456789', 'GD', '4', '01', '0123456789', '(VC.Mau)', 'NV.Thu', 'Tran', 'Van', 'Binh,'):
             self.assertIn(v, masked)
         for v in ('Paracetamol', '500mg', 'chi', '80%', 'ngay', '01/02/2026'): self.assertNotIn(v, masked)
 

@@ -14,7 +14,11 @@ def processing_fingerprint(row):
     import engine
     return dict(source_sha256=row['source_sha256'],policy=engine.POLICY,
         code_hashes={name:engine.sha(Path(__file__).with_name(name)) for name in
-            ('engine.py','hmu_recognizers.py','ocr_helper.py','output_qc.py','batch_worker.py')})
+            ('engine.py','deid_rules.py','hmu_recognizers.py','ocr_helper.py','output_qc.py','batch_worker.py')})
+
+
+# The workspace's patient folder prefix; only such folders are read as one patient's.
+PATIENT_FOLDER = re.compile(r'(?:BA)?\d{6,}[\s_\-]')
 
 
 def folder_seeds(row):
@@ -25,7 +29,7 @@ def folder_seeds(row):
     """
     from hmu_recognizers import extract_case_seeds
     folder = Path(row['source_path']).parent
-    if not re.match(r'(?:BA)?\d{6,}[\s_\-]', folder.name):
+    if not PATIENT_FOLDER.match(folder.name):
         return None
     try:
         return extract_case_seeds(folder, xml_index=[]) or None
@@ -33,18 +37,56 @@ def folder_seeds(row):
         return None
 
 
+def folder_deid_values(row):
+    """Patient IDs and record codes labelled in any PDF of this file's own patient folder, for deid_rules.
+
+    A big folder takes seconds to read and every file in it asks, so the result is cached in the queue directory.
+    """
+    import deid_rules
+    import engine
+    folder = Path(row['source_path']).parent
+    if not PATIENT_FOLDER.match(folder.name):
+        return None
+    cache = None
+    if row.get('job_dir'):
+        try:
+            listing = sorted((p.name, p.stat().st_size, p.stat().st_mtime_ns) for p in folder.glob('*.pdf'))
+            rules = engine.sha(Path(__file__).with_name('deid_rules.py'))  # new rules can find new values
+            key = hashlib.sha256(json.dumps([str(folder.resolve()), listing, rules]).encode()).hexdigest()
+            cache = Path(row['job_dir']).parent.parent / 'folder_values_private' / f'{key}.json'
+            return json.loads(cache.read_text(encoding='utf8'))
+        except (OSError, ValueError):
+            pass  # not cached yet, or unreadable: compute
+    skipped = []
+    values = deid_rules.folder_values(folder, skipped)
+    # A sibling locked while read gives a partial result, which must not be reused for the rest of the folder.
+    if cache and not skipped:
+        try:
+            cache.parent.mkdir(parents=True, exist_ok=True)
+            engine.save_json(cache, values)
+        except (OSError, ValueError):
+            pass  # two workers can write the same cache at once; it only saves time
+    return values
+
+
 # Labelled-anchor rules: the value follows an explicit label ("Địa chỉ:", "Điện thoại:"...) so masking it is safe.
 FEEDBACK_RULES = {'v20_strict_field', 'v20_inline_patient_field', 'patient_phone_anchor', 'bhyt_anchor', 'yob_anchor',
-                  'workflow_document_known_review'}
+                  'workflow_document_known_review',
+                  # values and names already known for this patient, read again on the output
+                  'qc_leaked_value', 'qc_folder_name_pair'}
+# Identifiers recognisable by their own format, unless the finding still needs context.
+FEEDBACK_KINDS = {'HEALTH_INSURANCE_ID', 'NATIONAL_ID', 'PHONE_NUMBER_VN', 'CONTACT_PHONE', 'EMAIL'}
 
 
 FEEDBACK_PASSES = 2  # a known value masked in pass 1 can show up again elsewhere on the page and only then be read by QC
 
 
 def feedback_candidates(findings):
-    """Findings the output OCR still reads that are certain enough to mask without a human (never unlabelled names)."""
+    """Findings the output OCR still reads that are certain enough to mask without a human: labelled fields, values and
+    folder-name pairs already known for this patient, and strict-format identifiers."""
     return [f for f in findings if f.get('reason') == 'visible_output_candidate' and f.get('rects')
             and (f.get('rule') in FEEDBACK_RULES
+                 or (f.get('kind') in FEEDBACK_KINDS and f.get('review_status') != 'CONTEXT_REQUIRED')
                  # an address value already masked elsewhere, read again with OCR accent noise: same value, safe to mask
                  or (f.get('kind') == 'ADDRESS_VN' and f.get('rule') == 'workflow_known_accent_variant_review'))]
 
@@ -73,7 +115,7 @@ def _process_job(row, *, ocr_workers, render_workers):
         # Preserve a partial attempt for diagnosis; prepare always owns a new directory.
         if job.exists():job.rename(root/f'incomplete_{time.time_ns()}')
         review=engine.prepare(source,job,study_id='CASE_'+row['id'][:16],case_xml_index=[],external_seeds=folder_seeds(row),
-            source_name=row['source_name'],ocr_workers=ocr_workers,render_workers=render_workers,
+            deid_values=folder_deid_values(row),source_name=row['source_name'],ocr_workers=ocr_workers,render_workers=render_workers,
             progress_cb=lambda msg:progress('PREPARING',msg))
         engine.save_json(checkpoint,fingerprint)
     timings['prepare']=time.perf_counter()-start

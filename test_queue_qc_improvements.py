@@ -56,7 +56,7 @@ class Fixture(unittest.TestCase):
 
 class PatientFolderSeedTests(Fixture):
     def test_worker_seeds_prepare_with_its_own_patient_folder_name(self):
-        source = make_pdf(self.root / 'Data_Root' / '2510282657_TRẦN_THỊ_LUYẾN' / 'a.pdf')
+        source = make_pdf(self.root / 'Data_Root' / '9900000002_TRẦN_THỊ_MẪU' / 'a.pdf')
         _, row = self.enqueue_and_claim(source)
         seen = {}
         real = engine.prepare
@@ -67,7 +67,7 @@ class PatientFolderSeedTests(Fixture):
 
         with patch('engine.prepare', spy):
             self.process(row)
-        self.assertIn('TRẦN THỊ LUYẾN', (seen.get('external_seeds') or {}).get('PATIENT_NAME', []))
+        self.assertIn('TRẦN THỊ MẪU', (seen.get('external_seeds') or {}).get('PATIENT_NAME', []))
 
     def test_folder_without_a_person_name_adds_no_patient_seed(self):
         source = make_pdf(self.root / 'input' / 'a.pdf')

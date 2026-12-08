@@ -322,6 +322,12 @@ def create_server(root: Path, active: Path | None = None, port: int = 0, repo_di
                 batch.resume_queue(batch_db)
                 if not batch_status()['coordinator']['running']:batch.start_background(batch_db)
             return {'queued':bool(retried),'retried':retried,'skipped':skipped}
+        if path=='/batch/approve_workspace':
+            ws_cfg=get_workspace_config(root) or {}
+            data_root=ws_cfg.get('data_root')
+            if not data_root or not Path(data_root).is_dir():raise ValueError('Chưa khởi tạo workspace hoặc không thấy Data_Root')
+            return batch.approve_workspace(batch_db,Path(data_root),reviewer=req.get('reviewer'),consent=req.get('consent'),
+                digest=req.get('digest'),report_dir=Path(ws_cfg['workspace_dir']))
         ident=req.get('queue_id');row=batch.get_job(batch_db,ident)
         if path=='/batch/open_job':
             with batch.review_lock(batch_db,ident) as row:
@@ -515,6 +521,14 @@ def create_server(root: Path, active: Path | None = None, port: int = 0, repo_di
                     asset = Path(__file__).parent / path.lstrip('/')
                     mime = 'text/javascript' if asset.suffix == '.js' else 'text/css'
                     self.send(200, asset.read_bytes(), mime + '; charset=utf-8'); return
+                # Before the lock: read-only, and hashing every job must not freeze the UI.
+                if path == '/batch/workspace_issues':
+                    data_root = (get_workspace_config(root) or {}).get('data_root')
+                    if not data_root or not Path(data_root).is_dir():
+                        raise ValueError('Chưa khởi tạo workspace hoặc không thấy Data_Root')
+                    self.send(200, batch.workspace_issues(batch_db, Path(data_root))); return
+                if path == '/batch/issue_crop':
+                    self.send(200, batch.issue_crop_png(batch_db, q.get('queue_id', [''])[0], q.get('finding_id', [''])[0]), 'image/png'); return
                 with lock:
                     if path == '/progress':
                         if q.get('task_id', [''])[0] != progress['task_id']: raise Conflict('Unknown or expired task')

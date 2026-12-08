@@ -135,13 +135,13 @@ class WorkflowTests(unittest.TestCase):
         patient_props = [q for q in props if q['kind'] == 'PATIENT_NAME']
         self.assertTrue(all('Chau' not in q['text'] for q in patient_props))
 
-    def test_auto_signature_selection_preserves_logo_and_clinical_image(self):
+    def test_auto_signature_selection_erases_logo_and_preserves_clinical_image(self):
         pdf_path = self.root / 'sig_vs_logo.pdf'
         doc = fitz.open()
         p = doc.new_page(width=600, height=800)
         pix = fitz.Pixmap(fitz.csRGB, fitz.IRect(0, 0, 80, 50), False)
         pix.clear_with(200)
-        # 1. Top-left logo (should stay selected=False)
+        # 1. Top-left logo (should be selected=True)
         p.insert_image(fitz.Rect(30, 20, 120, 70), stream=pix.tobytes('png'))
         # 2. Large clinical image in middle (should stay selected=False)
         p.insert_image(fitz.Rect(50, 200, 450, 450), stream=pix.tobytes('png'))
@@ -155,10 +155,10 @@ class WorkflowTests(unittest.TestCase):
         job_dir = self.root / 'job_sig'
         data = prepare(pdf_path, job_dir)
         props = data['pages'][0]['proposals']
-        img_props = [q for q in props if q['kind'] in {'IMAGE_REVIEW', 'SIGNATURE_IMAGE'}]
+        img_props = [q for q in props if q['kind'] in {'IMAGE_REVIEW', 'SIGNATURE_IMAGE', 'HOSPITAL_LOGO'}]
         self.assertEqual(len(img_props), 3)
-        # Logo at top-left
-        self.assertFalse(img_props[0]['selected'])
+        # Logo at top-left (/deid criteria: erased)
+        self.assertEqual((img_props[0]['kind'], img_props[0]['selected']), ('HOSPITAL_LOGO', True))
         # Large clinical image
         self.assertFalse(img_props[1]['selected'])
         # Signature image under TRUONG KHOA

@@ -171,3 +171,8 @@ button.kbd-active, .ergo-key.kbd-active {
 .file-issues { border-left: 4px solid #c0392b; background: #fff7f6; margin: 8px 0; }
 .file-issues .issues-head { margin: 0 0 6px; font-weight: 700; color: #861d24; }
 .file-issues .item { overflow-wrap: anywhere; }
+.ws-chip { padding: 1px 8px; border: 1px solid var(--line); border-radius: 999px; background: #fff8db; font-size: 12.5px; }
+.ws-crop { flex-basis: 100%; }
+.ws-crop img { display: block; max-width: 100%; margin-top: 6px; }
+/* Below the toasts (99) so a refused approval stays readable over the dialog. */
+#wsApproveDialog { z-index: 98; }

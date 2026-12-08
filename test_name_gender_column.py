@@ -11,16 +11,16 @@ class NameGenderColumn(unittest.TestCase):
         return engine.name_geometry_valid(f, chars_for(text, text.rindex(' ') + 1, gap)), f
 
     def test_far_gender_cell_is_trimmed(self):
-        ok, f = self.run_case('NGUYỄN VĂN TÙNG Näm', 90)
-        self.assertTrue(ok); self.assertEqual((f.text, f.end), ('NGUYỄN VĂN TÙNG', 15))
+        ok, f = self.run_case('NGUYỄN VĂN THỬA Näm', 90)
+        self.assertTrue(ok); self.assertEqual((f.text, f.end), ('NGUYỄN VĂN THỬA', 15))
 
     def test_contiguous_given_name_nam_is_kept(self):
         ok, f = self.run_case('NGUYỄN VĂN NAM', 0)
         self.assertTrue(ok); self.assertEqual(f.text, 'NGUYỄN VĂN NAM')
 
     def test_far_other_word_still_needs_review(self):
-        ok, f = self.run_case('NGUYỄN VĂN TÙNG KHOA', 90)
-        self.assertFalse(ok); self.assertEqual(f.text, 'NGUYỄN VĂN TÙNG KHOA')
+        ok, f = self.run_case('NGUYỄN VĂN THỬA KHOA', 90)
+        self.assertFalse(ok); self.assertEqual(f.text, 'NGUYỄN VĂN THỬA KHOA')
 
     def test_clinical_headings_are_not_names(self):
         for v in ('ĐÔNG MÁU', 'HÔ HẤP', 'HÖ HAP', 'DONG MAU'):

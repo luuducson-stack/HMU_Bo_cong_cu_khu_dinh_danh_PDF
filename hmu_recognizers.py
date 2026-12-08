@@ -20,7 +20,8 @@ class Finding:
 # HMU Presidio Vietnamese PII Recognizer v2.0
 # Strategy:
 # (1) strict & OCR-tolerant labelled anchors;
-# (2) preserve PATIENT_ID, MEDICAL_RECORD_ID, Hospital Name, Gender for post-inspection & research;
+# (2) these recognizers leave PATIENT_ID, MEDICAL_RECORD_ID, Hospital Name and Gender alone: deid_rules now masks
+#     the IDs/record codes and the hospital name; Gender stays for research;
 # (3) redact Patient/Relative Name, DOB/YOB, Phone, Address, National/Insurance IDs, Doctor/Staff Names & Watermarks.
 
 DATE = r"(?:0?[1-9]|[12]\d|3[01])[\/\-.](?:0?[1-9]|1[0-2])[\/\-.](?:19|20)\d{2}"
@@ -38,7 +39,7 @@ NAME_TOKEN = r"[^\W\d_]+(?:[-'.\"][^\W\d_]+)?"
 PERSON_NAME = rf"{NAME_TOKEN}(?:[ \t]+{NAME_TOKEN}){{1,6}}"
 NAME_STOP = r"(?=\s+(?:tuổi|tudi|tubi|năm\s*sinh|nam/nữ|giới\s*tính|gibi\s*tinh|địa\s*chỉ|diachi|khoa(?:/phòng)?|mã\s*(?:bn|bệnh\s*nhân|người\s*bệnh|hồ\s*sơ)|ngày\s*sinh|sinh\s*ngày|điện\s*thoại|số\s*thẻ\s*bhyt|chẩn\s*đoán)\s*:|\s+ngày\s+in\s*:|\n|$)"
 
-# Note: PATIENT_ID and MEDICAL_RECORD_ID are intentionally preserved in v2.0 for post-inspection (hậu kiểm).
+# Note: PATIENT_ID and MEDICAL_RECORD_ID have no rule here; deid_rules masks them.
 RULES: List[Tuple[str, str, str, float, int]] = [
     ('HEALTH_INSURANCE_ID','insurance_missing_prefix_ocr',rf'(?i)\b{INSURANCE_CARD_LABEL}[ \t]*[:：][ \t]*((?:[A-Z][ \t]*)?(?:\d[ \t]*){{11,14}})(?![ \t]*\d)',.99,1),
     ("DATE_OF_BIRTH", "dob_inline_label", rf"(?i)\b{DOB_LABEL}\s*[:：;]\s*({DATE})", 0.99, 1),
@@ -129,9 +130,13 @@ _BAD_NAME_TOKENS_FOLDED = {
     "nhuom", "soi", "khang", "do"
 }
 
+# "Kim" is a surname, but also "needle" in supply lists.
+_NEEDLE = re.compile(r'(?i)^kim\s+(?:luồn|tiêm|lấy|chọc|chích|khâu|bướm|châm|sinh\s+thiết)\b')
+
+
 def _valid(entity: str, value: str) -> bool:
     v = _fold(value)
-    if not v or _protected(value):
+    if not v or _protected(value) or _NEEDLE.match(unicodedata.normalize('NFC', value.strip())):
         return False
     v_ascii = _strip_accents(v)
     if entity in {"PATIENT_NAME", "HEALTHCARE_STAFF_NAME", "PERSON_NAME_UNCLASSIFIED", "PERSON_NAME"}:
@@ -174,6 +179,9 @@ def _valid(entity: str, value: str) -> bool:
         if not re.fullmatch(r"[A-Z]{2}[0-9]{11,14}", cleaned, re.I):
             return False
     if entity == "ADDRESS_VN":
+        # The gender column read as the value of an address label, with or without punctuation around it.
+        if re.sub(r"^[\W_]+|[\W_]+$", "", v_ascii) in {"nam", "nu"}:
+            return False
         labels=re.sub(r'[\s:;,.()/]+',' ',v_ascii).strip()
         phrase=r'(?:s[od6]\s+nha|thon\s+ph[o6]|xa\s+phuong|tinh\s+thanh\s+ph[o6]|huyen\s+q\s+tx|dia\s+chi(?:\s+hien\s+tai)?|thuong\s+tru|tam\s+tru|noi\s+o|s[o06]\s+the)'
         if re.fullmatch(phrase+r'(?:\s+'+phrase+r')*',labels):
@@ -345,7 +353,7 @@ SURNAMES = {
     'nguyễn', 'trần', 'lê', 'phạm', 'hoàng', 'huỳnh', 'phan', 'vũ', 'võ', 'đặng',
     'bùi', 'đỗ', 'hồ', 'ngô', 'dương', 'lý', 'đinh', 'trịnh', 'tống', 'kiều', 'phùng',
     'cao', 'mai', 'đào', 'lương', 'tạ', 'tô', 'hà', 'chu', 'đoàn', 'quách', 'nông',
-    'triệu', 'lưu', 'vương', 'trương', 'đồng', 'lâm',
+    'triệu', 'lưu', 'vương', 'trương', 'đồng', 'lâm', 'kim',
     # ASCII/OCR-degraded surname variants
     'nguyen', 'tran', 'le', 'pham', 'hoang', 'huynh', 'vu', 'vo', 'dang', 'bui',
     'do', 'ho', 'ngo', 'duong', 'ly', 'dinh', 'trinh', 'rieu', 'trieu', 'luong',
