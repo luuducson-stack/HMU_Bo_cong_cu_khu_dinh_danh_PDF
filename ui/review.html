@@ -83,6 +83,7 @@
 <strong>Kiểm PDF đầu ra của hồ sơ đang mở</strong>
 <button id="compareOutput">Xem PDF đã khử</button> <button id="refreshQc">Nạp cảnh báo</button>
 <p id="qcStatus" role="status"></p>
+<label>Người duyệt <input id="qcReviewer" autocomplete="name"></label>
 <label>Lý do giữ nội dung cảnh báo <input id="qcReason" placeholder="Ghi bằng chứng đã kiểm trên PDF"></label>
 <div id="qcIssues" style="max-height:220px;overflow:auto"></div>
 <p>Nếu còn thông tin cần khử: khoanh/chọn thêm vùng trên ảnh nguồn → Xuất PDF thử để xếp hàng xuất và kiểm lại. Chỉ xác nhận giữ khi đã kiểm cảnh báo; nút Xuất PDF chính thức yêu cầu duyệt đủ trang và xử lý mọi cảnh báo.</p>
@@ -119,6 +120,7 @@
   <p id="wsApproveText"></p>
   <div id="wsApproveList" class="result"></div>
   <p><label><input type="checkbox" id="wsConsent"> Tôi đã xem danh sách cảnh báo ở trên và đồng ý chấp nhận toàn bộ cảnh báo còn lại.</label></p>
+  <p><label>Người duyệt <input id="wsReviewer" autocomplete="name"></label></p>
   <div class="form-row">
    <button type="button" id="wsApproveConfirm" class="primary" disabled>Đồng ý và duyệt</button>
    <button type="button" id="wsApproveCancel">Hủy</button>

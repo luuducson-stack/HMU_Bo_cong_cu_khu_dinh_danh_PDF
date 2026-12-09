@@ -88,7 +88,7 @@ Danh sách file chưa đủ điều kiện hiện ngay dưới nút xuất. Có 
 
 Máy yêu cầu tối đa hai file đồng thời, tự chờ nếu thiếu RAM/đĩa. File nào xong thì có bản DRAFT riêng và vào **Chờ duyệt**, không đợi hết lô. Các file chưa duyệt không ngăn xử lý file tiếp theo. Đóng tab không dừng coordinator; nếu máy/tiến trình dừng, mở lại công cụ và bấm **Chạy / tiếp tục**. **Tạm dừng** chỉ dừng nhận file mới, đợi file đang làm xong; **Hủy xử lý** dừng cây tiến trình của đúng file đó. **Thử lại** giữ chỉnh sửa khi checkpoint còn tương thích; phiên bản xử lý thay đổi sẽ chuẩn bị thế hệ mới và giữ bản cũ trong dữ liệu nội bộ.
 
-Bấm **Mở / duyệt** để kiểm từng trang. **Xem PDF đã khử** hiển thị ảnh từ chính PDF đầu ra. Cảnh báo có nút **Đến trang**; nếu còn định danh, khoanh thêm/chọn vùng trên ảnh nguồn. Sau sửa, **Xuất PDF thử** xếp lại file để xuất và OCR kiểm PDF mới. Nếu cảnh báo là nội dung cần giữ, duyệt trang rồi nhập lý do (không cần ghi tên) trước **Xác nhận giữ**. Không dùng xác nhận này để bỏ qua tên còn sót.
+Bấm **Mở / duyệt** để kiểm từng trang. **Xem PDF đã khử** hiển thị ảnh từ chính PDF đầu ra. Cảnh báo có nút **Đến trang**; nếu còn định danh, khoanh thêm/chọn vùng trên ảnh nguồn. Sau sửa, **Xuất PDF thử** xếp lại file để xuất và OCR kiểm PDF mới. Nếu cảnh báo là nội dung cần giữ, duyệt trang rồi nhập người duyệt và lý do trước **Xác nhận giữ**. Không dùng xác nhận này để bỏ qua tên còn sót.
 
 **Xuất PDF chính thức** trong hàng đợi chỉ bàn giao khi đủ trang đã duyệt, QC khớp nội dung/PDF/phiên bản và mọi cảnh báo được xử lý. Gói `HMU_JOBS/batch/delivered/` chứa PDF mang tên file gốc, `qc.json` và `manifest.json`. `HMU_JOBS/batch/jobs/` chứa nguồn, tên, OCR và audit riêng tư: không gửi cả thư mục này cho bên nhận. Máy không tự duyệt; machine PASS không chứng nhận hết mọi định danh.
 
@@ -141,13 +141,13 @@ File “Bị chặn” cũng có thể có nhãn “trang scan”. Ghi chú “n
 
 ### Tích đồng ý nghĩa là gì
 
-**Duyệt workspace** là tất cả hoặc không. Không cần ghi tên người duyệt; khi tích đồng ý, bạn:
+**Duyệt workspace** là tất cả hoặc không. Khi tích đồng ý và ghi tên, bạn:
 
 - đánh dấu đã duyệt **mọi trang** của các file Bị chặn và Sẵn sàng duyệt không còn trang scan chưa xem, kể cả trang bạn chưa mở;
 - chấp nhận **toàn bộ cảnh báo còn lại**: các file đó vẫn được xuất dù chưa chắc đã che sạch;
 - chỉ đồng ý với đúng danh sách đang hiển thị. Danh sách thay đổi thì phải xem lại và tích lại.
 
-Thời gian và cảnh báo đã chấp nhận được ghi vào file `DANH_SACH_CANH_BAO_DA_DONG_Y_<thời gian>.md` trong thư mục workspace. Giữ file này để đối chiếu; không gửi kèm bản bàn giao vì có tên file nguồn.
+Tên người duyệt, thời gian và cảnh báo đã chấp nhận được ghi vào file `DANH_SACH_CANH_BAO_DA_DONG_Y_<thời gian>.md` trong thư mục workspace. Giữ file này để đối chiếu; không gửi kèm bản bàn giao vì có tên file nguồn.
 
 ### Nhãn bàn giao (`qc_status` trong `manifest.json`)
 

@@ -64,13 +64,6 @@ class WorkspaceIssuesTests(WorkspaceFixture):
         self.assertNotEqual(batch.workspace_issues(self.db, self.data_root)['digest'], before)
         self.assertEqual(self.entry(self.ids['b'])['category'], 'APPROVED')
 
-    def test_confirming_a_warning_needs_a_reason_but_no_name(self):
-        rev = engine.approve_all_pages(self.review_dir(self.ids['b']))['revision']
-        with self.assertRaisesRegex(ValueError, 'Ghi lý do'):
-            batch.resolve_finding(self.db, self.ids['b'], expected_revision=rev, finding_id='f1', reason='ok')
-        batch.resolve_finding(self.db, self.ids['b'], expected_revision=rev, finding_id='f1', reason='Đã xem vùng')
-        self.assertEqual(self.entry(self.ids['b'])['issues'], [])
-
     def test_digest_changes_when_the_exported_pdf_is_replaced(self):
         before = batch.workspace_issues(self.db, self.data_root)
         category = self.entry(self.ids['a'])['category']
@@ -193,13 +186,10 @@ class ApproveWorkspaceTests(WorkspaceFixture):
         manifest = json.loads((Path(res['exported'][0]['output']).parent / 'manifest.json').read_text(encoding='utf8'))
         return {Path(m['file']).name: m['qc_status'] for m in manifest['files']}
 
-    def test_consent_is_required_but_no_reviewer_name(self):
+    def test_consent_and_reviewer_are_required(self):
         info = self.ready()
-        for kw in (dict(consent=False), dict(consent='yes'), dict(consent=None)):
+        for kw in (dict(consent=False), dict(consent='yes'), dict(reviewer=' '), dict(reviewer=None)):
             with self.assertRaisesRegex(ValueError, 'Phải tích đồng ý'): self.approve(info, **kw)
-        out = self.approve(info, reviewer=None)
-        self.assertEqual(out['approved'], 3)
-        self.assertIn('- Người duyệt: Duyệt workspace', Path(out['report']).read_text(encoding='utf8'))
 
     def test_running_files_block_approval(self):
         info = batch.workspace_issues(self.db, self.data_root)

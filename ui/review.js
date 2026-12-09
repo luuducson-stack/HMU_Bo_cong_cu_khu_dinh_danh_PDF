@@ -128,6 +128,7 @@ $('wsApprove').onclick=async()=>{await loadWorkspaceIssues();openWorkspaceApprov
 $('wsApproveCancel').onclick=()=>closeWorkspaceApproval();
 $('wsApproveConfirm').onclick=()=>confirmWorkspaceApproval();
 $('wsConsent').onchange=()=>updateApproveButton();
+$('wsReviewer').oninput=()=>updateApproveButton();
 $('batchMode').onclick=()=>setMode('batch');
 async function request(path,body,headers={}){
  try{
@@ -732,7 +733,7 @@ async function testFailedBatchFile(r){
 }
 async function openBatch(id){try{await flush();setWorking(true);const r=await request('/batch/open_job',JSON.stringify({queue_id:id}));acceptState(r);resetPageView();$('pageNo').focus();notify('Đã mở hồ sơ trong hàng đợi','info')}catch(e){status(e.message,true);notify(formatErrorToast(e),'err')}finally{setWorking(false)}}
 async function loadBatchQc(){if(!queueId||!data)return;const id=queueId,job=data.job_id,revision=data.revision;try{const r=await fetch('/batch/qc?queue_id='+id+'&revision='+revision);const qc=await r.json();if(queueId!==id||!data||data.job_id!==job||data.revision!==revision)return;if(!r.ok)throw Error(qc.error);batchIssues=qc.issues;renderIssues();$('download').classList.remove('hide');$('download').href='/batch/pdf?queue_id='+id+'&revision='+revision;$('download').download=qc.filename||'CASE_'+id.slice(0,16)+'_DRAFT.pdf'}catch(e){if(queueId===id){batchIssues=[];renderIssues();$('qcStatus').textContent=e.message;$('download').classList.add('hide')}}}
-function renderIssues(){const box=$('qcIssues');if(!box)return;box.replaceChildren();$('batchReview').classList.toggle('hide',!queueId||workspaceMode!=='batch');$('qcStatus').textContent=batchIssues.filter(f=>!f.resolved).length+' cảnh báo chưa xử lý. Kiểm toàn bộ trang, kể cả trang không có cờ.';batchIssues.forEach(f=>{const row=document.createElement('div');row.className='item';const t=document.createElement('span');t.textContent='Trang '+f.page+' · '+kindLabel(f.kind)+' · '+f.text+(f.resolved?' · Đã xác nhận':'');row.append(t,batchButton('Đến trang',()=>navigate(f.page-1)));if(!f.resolved)row.append(batchButton('Xác nhận giữ',async()=>{await flush();const reason=$('qcReason').value;const r=await batchAction('/batch/resolve_finding',{queue_id:queueId,revision:data.revision,finding_id:f.id,reason});if(r)await loadBatchQc()}));box.append(row)})}
+function renderIssues(){const box=$('qcIssues');if(!box)return;box.replaceChildren();$('batchReview').classList.toggle('hide',!queueId||workspaceMode!=='batch');$('qcStatus').textContent=batchIssues.filter(f=>!f.resolved).length+' cảnh báo chưa xử lý. Kiểm toàn bộ trang, kể cả trang không có cờ.';batchIssues.forEach(f=>{const row=document.createElement('div');row.className='item';const t=document.createElement('span');t.textContent='Trang '+f.page+' · '+kindLabel(f.kind)+' · '+f.text+(f.resolved?' · Đã xác nhận':'');row.append(t,batchButton('Đến trang',()=>navigate(f.page-1)));if(!f.resolved)row.append(batchButton('Xác nhận giữ',async()=>{await flush();const reason=$('qcReason').value,reviewer=$('qcReviewer').value;const r=await batchAction('/batch/resolve_finding',{queue_id:queueId,revision:data.revision,finding_id:f.id,reason,reviewer});if(r)await loadBatchQc()}));box.append(row)})}
 async function batchReprocess(){try{await flush();const r=await batchAction('/batch/reprocess',{queue_id:queueId,revision:data.revision});if(r){$('download').classList.add('hide');const msg='Đã xếp hàng xuất lại và kiểm PDF. Có thể mở file khác để duyệt.';status(msg);notify(msg,'info')}}catch(e){status(e.message,true);notify(formatErrorToast(e),'err')}}
 // Workspace warning list and the mandatory-consent dialog that approves it as a whole. Server strings go in as text only.
 // Reviewers read Vietnamese; unknown kinds fall back to the code.
@@ -752,7 +753,7 @@ function wsApproveBlock(){
  if(wsOpenFiles().length)return 'Các file còn lại có trang scan/ảnh chụp chưa xem: mở file, che tay rồi duyệt các trang đó.';
  return wsIssues?.counts.APPROVED?'Đã duyệt '+wsIssues.counts.APPROVED+' file, chờ xuất: bấm "Xuất các PDF đã duyệt".':'Không có file nào để duyệt.';
 }
-function updateApproveButton(){$('wsApproveConfirm').disabled=working||wsApproving||!$('wsConsent').checked}
+function updateApproveButton(){$('wsApproveConfirm').disabled=working||wsApproving||!($('wsConsent').checked&&$('wsReviewer').value.trim().length>=2)}
 // setWorking(false) re-enables every control, so the two approve buttons are recomputed after it.
 function syncWorkspaceApproval(){
  const block=wsIssues?wsApproveBlock():'';
@@ -834,18 +835,18 @@ function openWorkspaceApproval(){
  $('wsConsent').checked=false;
  updateApproveButton();
  $('wsApproveDialog').classList.remove('hide');
- $('wsConsent').focus();
+ $('wsReviewer').focus();
 }
 async function confirmWorkspaceApproval(){
- const digest=wsShownDigest;
- if(wsApproving||digest===null||!$('wsConsent').checked)return;
+ const reviewer=$('wsReviewer').value.trim(),digest=wsShownDigest;
+ if(wsApproving||digest===null||!$('wsConsent').checked||reviewer.length<2)return;
  wsApproving=true;
  let r=null;
  try{
   await flush();
   setWorking(true);
   $('busy').textContent='⏳ Đang duyệt toàn bộ workspace…';
-  r=await request('/batch/approve_workspace',JSON.stringify({consent:true,digest}),{'Content-Type':'application/json'});
+  r=await request('/batch/approve_workspace',JSON.stringify({reviewer,consent:true,digest}),{'Content-Type':'application/json'});
  }catch(e){status('Lỗi: '+e.message,true);notify(formatErrorToast(e),'err')}
  finally{wsApproving=false;$('busy').textContent='';setWorking(false)}
  if(!r){
