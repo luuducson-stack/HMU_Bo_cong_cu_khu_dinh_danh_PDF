@@ -127,7 +127,6 @@ $('wsApprove').onclick=()=>openWorkspaceApproval();
 $('wsApproveCancel').onclick=()=>closeWorkspaceApproval();
 $('wsApproveConfirm').onclick=()=>confirmWorkspaceApproval();
 $('wsConsent').onchange=()=>updateApproveButton();
-$('wsReviewer').oninput=()=>updateApproveButton();
 $('batchMode').onclick=()=>setMode('batch');
 async function request(path,body,headers={}){
  try{
@@ -742,7 +741,7 @@ function wsApproveBlock(){
  if(wsTodo().length)return '';
  return wsOpenFiles().length?'Các file còn lại có trang scan/ảnh chụp chưa xem: mở file, che tay rồi duyệt các trang đó.':'Không có file nào để duyệt.';
 }
-function updateApproveButton(){$('wsApproveConfirm').disabled=working||wsApproving||!($('wsConsent').checked&&$('wsReviewer').value.trim().length>=2)}
+function updateApproveButton(){$('wsApproveConfirm').disabled=working||wsApproving||!$('wsConsent').checked}
 // setWorking(false) re-enables every control, so the two approve buttons are recomputed after it.
 function syncWorkspaceApproval(){
  const block=wsIssues?wsApproveBlock():'';
@@ -820,18 +819,18 @@ function openWorkspaceApproval(){
  $('wsConsent').checked=false;
  updateApproveButton();
  $('wsApproveDialog').classList.remove('hide');
- $('wsReviewer').focus();
+ $('wsConsent').focus();
 }
 async function confirmWorkspaceApproval(){
- const reviewer=$('wsReviewer').value.trim(),digest=wsShownDigest;
- if(wsApproving||digest===null||!$('wsConsent').checked||reviewer.length<2)return;
+ const digest=wsShownDigest;
+ if(wsApproving||digest===null||!$('wsConsent').checked)return;
  wsApproving=true;
  let r=null;
  try{
   await flush();
   setWorking(true);
   $('busy').textContent='⏳ Đang duyệt toàn bộ workspace…';
-  r=await request('/batch/approve_workspace',JSON.stringify({reviewer,consent:true,digest}),{'Content-Type':'application/json'});
+  r=await request('/batch/approve_workspace',JSON.stringify({consent:true,digest}),{'Content-Type':'application/json'});
  }catch(e){status('Lỗi: '+e.message,true);notify(formatErrorToast(e),'err')}
  finally{wsApproving=false;$('busy').textContent='';setWorking(false)}
  if(!r){

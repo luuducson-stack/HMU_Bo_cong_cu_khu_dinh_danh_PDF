@@ -25,7 +25,7 @@ ctx.fetch=async(path,opts)=>{
 const ok=body=>async()=>({ok:true,json:async()=>body}),refused=error=>async()=>({ok:false,json:async()=>({error})});
 $('offlineModal').classList.add('hide');
 const asked=path=>calls.filter(c=>c.path===path);
-const consent=name=>{$('wsReviewer').value=name;$('wsConsent').checked=true;run('updateApproveButton()')};
+const consent=()=>{$('wsConsent').checked=true;run('updateApproveButton()')};
 
 (async()=>{
  // 1. summary and enabled approve button
@@ -63,17 +63,15 @@ const consent=name=>{$('wsReviewer').value=name;$('wsConsent').checked=true;run(
  assert.equal(run('navigated'),1);
  run('queueId=null');
 
- // 3. consent and name are both required
+ // 3. consent is required; no reviewer name is asked
  run('openWorkspaceApproval()');
  assert.equal($('wsApproveDialog').classList.contains('hide'),false);
  assert.equal($('wsApproveConfirm').disabled,true);
  assert.equal($('wsApproveText').textContent,'Sẽ duyệt 1 file. 1 file còn cảnh báo sẽ được ghi là đã chấp nhận và vẫn được xuất dù CHƯA chắc che sạch. 1 file không xuất được sẽ bị bỏ qua. 1 file có trang scan/ảnh chụp chưa xem sẽ KHÔNG được duyệt: mở file, che tay rồi duyệt các trang đó.');
  assert.ok(text($('wsApproveList')).includes('tr.2 PATIENT_NAME'));
- $('wsReviewer').value='BS A';run('updateApproveButton()');
- assert.equal($('wsApproveConfirm').disabled,true);
  await run('confirmWorkspaceApproval()');
  assert.equal(asked('/batch/approve_workspace').length,0,'no request without a ticked consent');
- consent('BS A');
+ consent();
  assert.equal($('wsApproveConfirm').disabled,false);
 
  // a list that changes under the open dialog is redrawn and must be consented again
@@ -101,14 +99,14 @@ const consent=name=>{$('wsReviewer').value=name;$('wsConsent').checked=true;run(
  assert.equal($('wsApproveDialog').classList.contains('hide'),true);
 
  // 4. request body, no double submit, no dismissal while running, skipped files reported
- run('openWorkspaceApproval()');consent('BS A');
+ run('openWorkspaceApproval()');consent();
  let answer;approval=()=>new Promise(res=>{answer=res});
  const first=run('confirmWorkspaceApproval()'),second=run('confirmWorkspaceApproval()');
  await new Promise(setImmediate);
  assert.equal(asked('/batch/approve_workspace').length,1);
  const sent=asked('/batch/approve_workspace')[0].opts;
  assert.equal(sent.method,'POST');
- assert.deepEqual(JSON.parse(sent.body),{reviewer:'BS A',consent:true,digest:'d1'});
+ assert.deepEqual(JSON.parse(sent.body),{consent:true,digest:'d1'});
  run('setWorking(false);handleShortcutKeydown(key)');
  assert.equal($('wsApproveConfirm').disabled,true);
  assert.equal($('wsApproveDialog').classList.contains('hide'),false);
@@ -125,7 +123,7 @@ const consent=name=>{$('wsReviewer').value=name;$('wsConsent').checked=true;run(
  assert.deepEqual([...run('opened')],['q'],'the open job is reloaded to get its new revision');
 
  // ...but unsaved edits made while the request ran are never overwritten
- run('opened=[];openWorkspaceApproval()');consent('BS A');
+ run('opened=[];openWorkspaceApproval()');consent();
  approval=()=>new Promise(res=>{answer=res});
  const third=run('confirmWorkspaceApproval()');
  await new Promise(setImmediate);
@@ -136,7 +134,7 @@ const consent=name=>{$('wsReviewer').value=name;$('wsConsent').checked=true;run(
  run('dirty=false');
 
  // 5. refusal reloads the list and unticks consent
- run('openWorkspaceApproval()');consent('BS A');
+ run('openWorkspaceApproval()');consent();
  approval=refused('Danh sách cảnh báo đã thay đổi; xem lại danh sách rồi xác nhận lại');
  calls=[];
  await run('confirmWorkspaceApproval()');

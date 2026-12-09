@@ -186,10 +186,13 @@ class ApproveWorkspaceTests(WorkspaceFixture):
         manifest = json.loads((Path(res['exported'][0]['output']).parent / 'manifest.json').read_text(encoding='utf8'))
         return {Path(m['file']).name: m['qc_status'] for m in manifest['files']}
 
-    def test_consent_and_reviewer_are_required(self):
+    def test_consent_is_required_but_no_reviewer_name(self):
         info = self.ready()
-        for kw in (dict(consent=False), dict(consent='yes'), dict(reviewer=' '), dict(reviewer=None)):
+        for kw in (dict(consent=False), dict(consent='yes'), dict(consent=None)):
             with self.assertRaisesRegex(ValueError, 'Phải tích đồng ý'): self.approve(info, **kw)
+        out = self.approve(info, reviewer=None)
+        self.assertEqual(out['approved'], 3)
+        self.assertIn('- Người duyệt: Duyệt workspace', Path(out['report']).read_text(encoding='utf8'))
 
     def test_running_files_block_approval(self):
         info = batch.workspace_issues(self.db, self.data_root)

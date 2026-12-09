@@ -140,13 +140,13 @@ File “Bị chặn” cũng có thể có nhãn “trang scan”. Ghi chú “n
 
 ### Tích đồng ý nghĩa là gì
 
-**Duyệt workspace** là tất cả hoặc không. Khi tích đồng ý và ghi tên, bạn:
+**Duyệt workspace** là tất cả hoặc không. Không cần ghi tên người duyệt; khi tích đồng ý, bạn:
 
 - đánh dấu đã duyệt **mọi trang** của các file Bị chặn và Sẵn sàng duyệt không còn trang scan chưa xem, kể cả trang bạn chưa mở;
 - chấp nhận **toàn bộ cảnh báo còn lại**: các file đó vẫn được xuất dù chưa chắc đã che sạch;
 - chỉ đồng ý với đúng danh sách đang hiển thị. Danh sách thay đổi thì phải xem lại và tích lại.
 
-Tên người duyệt, thời gian và cảnh báo đã chấp nhận được ghi vào file `DANH_SACH_CANH_BAO_DA_DONG_Y_<thời gian>.md` trong thư mục workspace. Giữ file này để đối chiếu; không gửi kèm bản bàn giao vì có tên file nguồn.
+Thời gian và cảnh báo đã chấp nhận được ghi vào file `DANH_SACH_CANH_BAO_DA_DONG_Y_<thời gian>.md` trong thư mục workspace. Giữ file này để đối chiếu; không gửi kèm bản bàn giao vì có tên file nguồn.
 
 ### Nhãn bàn giao (`qc_status` trong `manifest.json`)
 

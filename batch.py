@@ -1297,9 +1297,10 @@ _RECORD_REASONS = {
 
 def approve_workspace(db_path: Path, data_root: Path, *, reviewer, consent, digest, report_dir: Path) -> dict:
     """Approve every exportable file under data_root, accepting exactly the warnings the digest covers."""
-    reviewer = ' '.join(reviewer.split()) if isinstance(reviewer, str) else ''
-    if consent is not True or len(reviewer) < 2:
-        raise ValueError('Phải tích đồng ý và ghi tên người duyệt')
+    # The ticked consent is the safeguard; a name adds nothing for a person at the screen (user decision 2026-12-09).
+    reviewer = (' '.join(reviewer.split()) if isinstance(reviewer, str) else '') or 'Duyệt workspace'
+    if consent is not True:
+        raise ValueError('Phải tích đồng ý trước khi duyệt')
     info, bindings = _workspace_snapshot(db_path, data_root)
     running = info['counts']['RUNNING']
     if running:
