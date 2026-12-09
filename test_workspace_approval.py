@@ -64,6 +64,13 @@ class WorkspaceIssuesTests(WorkspaceFixture):
         self.assertNotEqual(batch.workspace_issues(self.db, self.data_root)['digest'], before)
         self.assertEqual(self.entry(self.ids['b'])['category'], 'APPROVED')
 
+    def test_confirming_a_warning_needs_a_reason_but_no_name(self):
+        rev = engine.approve_all_pages(self.review_dir(self.ids['b']))['revision']
+        with self.assertRaisesRegex(ValueError, 'Ghi lý do'):
+            batch.resolve_finding(self.db, self.ids['b'], expected_revision=rev, finding_id='f1', reason='ok')
+        batch.resolve_finding(self.db, self.ids['b'], expected_revision=rev, finding_id='f1', reason='Đã xem vùng')
+        self.assertEqual(self.entry(self.ids['b'])['issues'], [])
+
     def test_digest_changes_when_the_exported_pdf_is_replaced(self):
         before = batch.workspace_issues(self.db, self.data_root)
         category = self.entry(self.ids['a'])['category']

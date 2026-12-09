@@ -717,10 +717,12 @@ def review_issues(row, qc):
     return [{**f, 'resolved': f['id'] in resolved} for f in issues], binding, resolved
 
 
-def resolve_finding(db_path, job_id, *, expected_revision, finding_id, reason, reviewer):
+def resolve_finding(db_path, job_id, *, expected_revision, finding_id, reason, reviewer=None):
     import engine
-    if not isinstance(reason, str) or len(reason.strip()) < 5 or not isinstance(reviewer, str) or not reviewer.strip():
-        raise ValueError('Ghi người duyệt và lý do xác nhận cảnh báo')
+    # No signature step (2026-12-09): the reason is the evidence; a name is recorded only if one is given.
+    if not isinstance(reason, str) or len(reason.strip()) < 5:
+        raise ValueError('Ghi lý do xác nhận cảnh báo (ít nhất 5 ký tự)')
+    reviewer = (' '.join(reviewer.split()) if isinstance(reviewer, str) else '') or 'Người dùng'
     with review_lock(db_path, job_id) as row:
         review, qc, pdf = current_verification(row, expected_revision)
         issues, binding, decisions = review_issues(row, qc)
@@ -729,7 +731,7 @@ def resolve_finding(db_path, job_id, *, expected_revision, finding_id, reason, r
             raise ValueError('Unknown finding')
         if not review['pages'][matches[0]['page'] - 1]['reviewed']:
             raise ValueError('Cần duyệt trang trước khi xác nhận cảnh báo')
-        _save_decisions(row, binding, decisions, [finding_id], expected_revision, reason.strip(), reviewer.strip())
+        _save_decisions(row, binding, decisions, [finding_id], expected_revision, reason.strip(), reviewer)
 
 
 def _save_decisions(row, binding, decisions, finding_ids, revision, reason, reviewer):
