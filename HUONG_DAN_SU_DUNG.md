@@ -104,7 +104,7 @@ CLI (chạy từ thư mục công cụ):
 
 ```powershell
 .venv\Scripts\python.exe -X utf8 batch.py enqueue --queue HMU_JOBS/batch/queue.sqlite3 --input-dir "E:\HoSo\Dot01"
-.venv\Scripts\python.exe -X utf8 batch.py run --queue HMU_JOBS/batch/queue.sqlite3 --jobs 2 --ocr-workers 1 --render-workers 1
+.venv\Scripts\python.exe -X utf8 batch.py run --queue HMU_JOBS/batch/queue.sqlite3 --jobs 3 --ocr-workers 1 --render-workers 1
 .venv\Scripts\python.exe -X utf8 batch.py status --queue HMU_JOBS/batch/queue.sqlite3
 ```
 
@@ -117,12 +117,12 @@ CLI (chạy từ thư mục công cụ):
 1. **Lập workspace:** bấm **Tạo / Kết nối Workspace trên Desktop**, rồi chép PDF vào `Data_Root\<mã>_<TÊN>\` (mã từ 6 chữ số, có thể có `BA` phía trước). Tên folder đúng mẫu này giúp công cụ nhận tên bệnh nhân và che mã lặp lại giữa các file cùng folder.
 2. **Quét:** bấm **Quét toàn bộ Data_Root** (chỉ điền đường dẫn), rồi **Thêm vào hàng đợi**.
 3. **Nhận diện:** bấm **Chạy / tiếp tục** và đợi hết file đang xử lý.
-4. **Duyệt workspace:** xem **Cảnh báo trong workspace**, mở file cần sửa, rồi bấm **Duyệt workspace**. Danh sách không tự cập nhật sau khi bạn duyệt tay, xóa hoặc xác nhận cảnh báo: bấm **Làm mới**.
-5. **Xuất:** giữ đường dẫn `Data_Root` ở ô đầu hàng đợi, thư mục nhận là `Data_Deidentified`, bấm **Xuất các PDF đã duyệt**. Nếu folder đích đã có bản xuất, bản mới nằm ở `<folder>_Copy1`, `_Copy2`…
+4. **Duyệt workspace:** xem **Cảnh báo trong workspace**, mở file cần sửa, rồi bấm **Duyệt workspace** (nút này tự làm mới danh sách trước khi mở hộp xác nhận). Danh sách trên màn hình không tự cập nhật sau khi bạn duyệt tay, xóa hoặc xác nhận cảnh báo: bấm **Làm mới** để xem lại.
+5. **Xuất:** giữ đường dẫn `Data_Root` ở ô đầu hàng đợi, thư mục nhận là `Data_Deidentified`, bấm **Xuất các PDF đã duyệt**. Nếu folder đích đã có bản xuất, bản mới nằm ở `<folder>_Copy1`, `_Copy2`… Thư mục con trong folder bệnh nhân được giữ nguyên (`<mã>_<TÊN>\Phiếu\x.pdf`). PDF nằm thẳng trong `Data_Root` được xuất thẳng vào `Data_Deidentified`. Nếu báo đường dẫn quá dài (Windows giới hạn 260 ký tự), chọn thư mục nhận có đường dẫn ngắn hơn.
 
 ### Tiêu chí che
 
-- **Che thêm:** mã người bệnh; mã hồ sơ, mã bệnh phẩm/mẫu; số thẻ BHYT; logo, tên bệnh viện, khoa/phòng, mã biểu mẫu ở đầu trang; mã vạch, QR; tên nhân viên viết tắt; tên sau “Người in”, “Chủ tọa”, “Thư ký”, “Điều dưỡng đánh máy”, “Bác sĩ phẫu thuật”, “BS chỉ định”, “CN.”; số di động nằm trong câu; tên bệnh nhân theo tên folder (từ 3 chữ) ở mọi chỗ, kể cả trên ảnh chụp; mực chữ ký dưới chú thích ký tên. Tên, ngày sinh, địa chỉ, SĐT, CCCD vẫn che như trước.
+- **Che thêm:** mã người bệnh; mã hồ sơ, mã bệnh phẩm/mẫu; số thẻ BHYT; logo, tên bệnh viện, khoa/phòng, mã biểu mẫu ở đầu trang; mã vạch, QR; tên nhân viên viết tắt; tên sau “Người in”, “Chủ tọa”, “Thư ký”, “Điều dưỡng đánh máy”, “Bác sĩ phẫu thuật”, “BS chỉ định”, “CN.”; số di động nằm trong câu, kể cả trong ngoặc, có dấu cách hoặc dạng `+84`; tên bệnh nhân theo tên folder (từ 3 chữ, phải có họ trong cụm) ở mọi chỗ, kể cả trên ảnh chụp; mực chữ ký dưới chú thích ký tên. Tên, ngày sinh, địa chỉ, SĐT, CCCD vẫn che như trước.
 - **Giữ:** giới tính, tuổi, kết quả, chẩn đoán, thuốc, ngày giờ khám/lấy mẫu/ký, ảnh chuyên môn cỡ lớn.
 
 ### Nhóm cảnh báo
@@ -134,7 +134,8 @@ CLI (chạy từ thư mục công cụ):
 | Cần xem trang scan | Có trang không có lớp chữ, trang xoay, hoặc ảnh phủ từ 75% chiều rộng và chiều cao trang. **Duyệt workspace bỏ qua file này** (kể cả khi nó cũng Bị chặn): mở file, che tay chữ viết tay/ảnh chụp, duyệt từng trang đó, rồi bấm Làm mới. |
 | Đang xử lý | Đang chạy hoặc chờ chạy; chưa duyệt workspace được. |
 | Sẵn sàng duyệt | Máy không còn cảnh báo. Đây không phải bảo đảm đã che sạch. |
-| Đã xuất | Đã bàn giao. |
+| Đã duyệt, chờ xuất | Mọi trang đã được duyệt (tay hoặc duyệt workspace). Bấm **Xuất các PDF đã duyệt**; duyệt workspace không xử lý lại các file này. |
+| Đã xuất | Đã bàn giao. Sửa file đã bàn giao sẽ có cảnh báo: bản đã giao thành cũ, cần duyệt và xuất lại. |
 
 File “Bị chặn” cũng có thể có nhãn “trang scan”. Ghi chú “nhiều file cùng mẫu” nghĩa là có thể công cụ nhận diện sai: báo người phụ trách thay vì che tay từng file.
 

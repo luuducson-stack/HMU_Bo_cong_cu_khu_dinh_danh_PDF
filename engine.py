@@ -747,6 +747,18 @@ def image_in_signature_cell(page,image,header_bottom,*,_pix=None,_segments=None)
     return (vertical_border(image.x0-10,image.x0-1) and vertical_border(image.x1+1,image.x1+10)
         and horizontal_border(header_bottom,image.y0-1) and horizontal_border(image.y1+1,image.y1+40))
 
+# Context-only name rules that Claude's own review of workspace 16 masked every time the tool left them unselected
+# (2026-12-09, 487 files: 648/648, 43/43, 29/29, 20/20). Rules below 100% or with fewer cases stay for review.
+VALIDATED_NAME_RULES = {'memorized_staff_mid_given', 'memorized_staff_sur_given', 'memorized_patient_ocr_full', 'v20_title_name'}
+
+def validated_name_rule(f):
+    """A context-only finding of a validated rule, minus the risky shapes: a box spanning cells/columns, and an
+    unaccented middle+given pair ("Van Hai" is also the heart valve; "Văn Hải" is a name)."""
+    rule=f.rule.split(':')[0]
+    return (f.review_status=='CONTEXT_REQUIRED' and rule in VALIDATED_NAME_RULES and 'GEOMETRY_REQUIRED_REVIEW' not in f.rule
+            and (rule!='memorized_staff_mid_given' or _strip_accents(f.text)!=f.text))
+
+
 _NAME_KINDS = {'PATIENT_NAME', 'HEALTHCARE_STAFF_NAME', 'PERSON_NAME', 'PERSON_NAME_UNCLASSIFIED', 'RELATIVE_NAME'}
 
 
@@ -754,7 +766,7 @@ def select_confirmed_name_repeats(pages):
     """A name the engine selected somewhere in the document is selected wherever else it was only proposed
     (dot16: the same staff name left for review, then exported unmasked by a workspace approval)."""
     def key(text):
-        return ' '.join(re.sub(r'[^a-z ]', '', _strip_accents(str(text)).lower()).split())
+        return ' '.join(re.sub(r'[^a-z\s]', '', _strip_accents(str(text)).lower()).split())
     confirmed = {key(q['text']) for page in pages for q in page['proposals']
                  if q['kind'] in _NAME_KINDS and q['selected'] and len(key(q['text']).split()) >= 2}
     for page in pages:
@@ -1648,6 +1660,8 @@ def prepare(source, job, study_id='HMU_CASE_0001', external_seeds=None, progress
             for f in all_fs:
                 if f.review_status=='CONTEXT_REQUIRED' and signature_heading_confirms(f,text,chars):
                     f.review_status='PENDING_REVIEW';f.score=.99;f.rule+=':signature_heading_geometry'
+                elif validated_name_rule(f):
+                    f.review_status='PENDING_REVIEW';f.rule+=':validated_dot16'
             boxed_props, age_x0 = boxed_dob_and_bhyt_proposals(p, chars, text, start_idx=0)
             age_barriers = [r for q in boxed_age_proposals(p, chars, text) for r in q['rects']]
             seen = set()

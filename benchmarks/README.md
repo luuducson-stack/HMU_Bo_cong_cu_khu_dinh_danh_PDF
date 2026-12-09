@@ -63,3 +63,5 @@ The comparison refuses missing/different corpus groups or mismatched corpus SHA-
 `exported_files_per_hour` chỉ là công suất tạo PDF chờ duyệt. `machine_clear_files_per_hour` chỉ đếm các hồ sơ duy nhất QC máy PASS; còn cảnh báo/thiếu trang không được tính đạt. `ready_files_per_hour` cần duyệt và bàn giao thực. Không lấy số attempt hoặc bản sao PDF làm số bệnh án độc lập. Các phép so pixel/ROI độc lập chạy sau cửa sổ đo; thời gian này phải được báo riêng nếu đưa vào quy trình nghiệm thu vận hành.
 
 `benchmark_accuracy.py` tính vùng thiếu một phần là FN, union các proposal cùng lớp, kiểm mask ăn vùng giữ. Kiểm actual-PDF trắng trong vùng nhãn chỉ áp dụng vùng được gắn nhãn; precision và bảo toàn lâm sàng toàn diện cần nhãn âm độc lập đầy đủ. Hai mẫu hồi quy không thay corpus30/holdout15/pilot100.
+
+`compare_outputs.py <Data_Root> <out.jsonl> TOOL=<Data_Deidentified> CLAUDE=<Data_Deidentified khác>` so từng chữ của lớp chữ nguồn: còn hiện hay đã che trong mỗi bản xuất (theo điểm ảnh), gắn nhãn NAME/PHONE/BHYT/TIME/GENDER/OTHER. File kết quả chứa chữ của bệnh án: chỉ để trên máy, không đưa vào repo.

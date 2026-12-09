@@ -264,6 +264,7 @@ def create_server(root: Path, active: Path | None = None, port: int = 0, repo_di
             status['running']=bool(status.get('pid') and time.time()-status.get('heartbeat',0)<30 and process_alive(status['pid']))
         except Exception:
             status['running']=bool(status.get('running', False))
+        status['paused']=batch._queue_snapshot(batch_db)[1]
         return dict(jobs=items,coordinator=status)
 
     def batch_post(path,req):

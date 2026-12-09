@@ -21,6 +21,11 @@ def processing_fingerprint(row):
 PATIENT_FOLDER = re.compile(r'(?:BA)?\d{6,}[\s_\-]')
 
 
+def patient_folder(row):
+    """The nearest enclosing '<id>_<NAME>' folder, so files in its sub-folders ('Phiếu/x.pdf') keep their patient."""
+    return next((a for a in Path(row['source_path']).parents if PATIENT_FOLDER.match(a.name)), None)
+
+
 def folder_seeds(row):
     """Identity seeds from this file's OWN patient folder name ('<id>_<NAME>'); no other file or folder is read.
 
@@ -28,8 +33,8 @@ def folder_seeds(row):
     Only folders carrying the workspace's id prefix count, so 'input' or 'Hồ sơ' never become a patient name.
     """
     from hmu_recognizers import extract_case_seeds
-    folder = Path(row['source_path']).parent
-    if not PATIENT_FOLDER.match(folder.name):
+    folder = patient_folder(row)
+    if folder is None:
         return None
     try:
         return extract_case_seeds(folder, xml_index=[]) or None
@@ -44,8 +49,8 @@ def folder_deid_values(row):
     """
     import deid_rules
     import engine
-    folder = Path(row['source_path']).parent
-    if not PATIENT_FOLDER.match(folder.name):
+    folder = patient_folder(row)
+    if folder is None:
         return None
     cache = None
     if row.get('job_dir'):
@@ -174,6 +179,9 @@ def main():
     parser.add_argument('--request',required=True);args=parser.parse_args()
     if sys.stdin.readline().strip()!='START':raise SystemExit('Worker ownership handshake missing')
     request=json.loads(Path(args.request).read_text(encoding='utf8'))
+    if request.get('ocr_fingerprint'):
+        import ocr_helper
+        ocr_helper.INHERITED_FINGERPRINT[200]=request['ocr_fingerprint']
     try:
         process_job(request['job'],ocr_workers=request['ocr_workers'],render_workers=request['render_workers'])
     except Exception as exc:

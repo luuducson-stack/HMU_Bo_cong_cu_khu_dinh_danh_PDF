@@ -504,153 +504,53 @@ vm.runInContext(source, ctx);
     const body = opts.body ? JSON.parse(opts.body) : null;
     updateCalls.push({ url, method, body });
 
+    // Release-zip updater (updater.py since 98c11b0): status, check, apply, rollback.
     if (url === '/update/status') {
-      return {
-        ok: true,
-        json: async () => ({
-          current: {
-            commit: '24d7ede000000000000000000000000000000000',
-            short_commit: '24d7ede',
-            branch: 'dev',
-            tag: 'v3.1',
-            subject: 'feat: v3.1 release',
-            dirty: false,
-            previous_commit: '1111111000000000000000000000000000000000',
-            can_rollback: true
-          },
-          versions: {
-            current_commit: '24d7ede000000000000000000000000000000000',
-            previous_commit: '1111111000000000000000000000000000000000',
-            target_branch: 'dev',
-            tags: [{ name: 'v3.1', commit: '24d7ede000000000000000000000000000000000', short_commit: '24d7ede', subject: 'Release v3.1' }],
-            commits: [{ commit: '24d7ede000000000000000000000000000000000', short_commit: '24d7ede', subject: 'Initial v3.1', date: '2026-11-09' }]
-          }
-        })
-      };
+      return { ok: true, json: async () => ({ current: { commit: '24d7ede'.padEnd(40, '0'), short_commit: '24d7ede', can_rollback: true } }) };
     }
     if (url === '/update/check') {
-      return {
-        ok: true,
-        json: async () => ({
-          check: {
-            current: {
-              commit: '24d7ede000000000000000000000000000000000',
-              short_commit: '24d7ede',
-              branch: 'dev',
-              tag: 'v3.1',
-              subject: 'Initial v3.1',
-              previous_commit: '1111111000000000000000000000000000000000',
-              can_rollback: true
-            },
-            target_branch: 'dev',
-            remote_commit: '3333333000000000000000000000000000000000',
-            remote_short_commit: '3333333',
-            ahead: 0,
-            behind: 2,
-            update_available: true,
-            status: 'behind',
-            incoming_commits: [
-              { commit: '3333333000000000000000000000000000000000', short_commit: '3333333', subject: 'feat: new feature', author: 'HMU Dev', date: '2026-11-09' },
-              { commit: '2222222000000000000000000000000000000000', short_commit: '2222222', subject: 'fix: bug fix', author: 'HMU Dev', date: '2026-11-09' }
-            ]
-          },
-          versions: {
-            current_commit: '24d7ede000000000000000000000000000000000',
-            previous_commit: '1111111000000000000000000000000000000000',
-            target_branch: 'dev',
-            tags: [
-              { name: 'v3.2.0', commit: '3333333000000000000000000000000000000000', short_commit: '3333333', subject: 'v3.2.0 release', date: '2026-11-09' },
-              { name: 'v3.1.0', commit: '24d7ede000000000000000000000000000000000', short_commit: '24d7ede', subject: 'Initial v3.1', date: '2026-11-09' }
-            ],
-            commits: [
-              { commit: '3333333000000000000000000000000000000000', short_commit: '3333333', subject: 'feat: new feature', author: 'HMU Dev', date: '2026-11-09', is_remote_head: true },
-              { commit: '2222222000000000000000000000000000000000', short_commit: '2222222', subject: 'fix: bug fix', author: 'HMU Dev', date: '2026-11-09' },
-              { commit: '24d7ede000000000000000000000000000000000', short_commit: '24d7ede', subject: 'Initial v3.1', author: 'HMU Dev', date: '2026-11-09', is_current: true }
-            ]
-          }
-        })
-      };
+      return { ok: true, json: async () => ({ current: { commit: '24d7ede'.padEnd(40, '0'), short_commit: '24d7ede', can_rollback: true },
+        latest_commit: '3333333'.padEnd(40, '0'), latest_short_commit: '3333333', update_available: true }) };
     }
     if (url === '/update/apply') {
-      return {
-        ok: true,
-        json: async () => ({
-          result: { status: 'switched', from_commit: '24d7ede', to_commit: body?.target === 'latest' ? '3333333' : body?.target },
-          restarting: true
-        })
-      };
+      return { ok: true, json: async () => ({ result: { status: 'updated', to_commit: '3333333'.padEnd(40, '0') }, restarting: true }) };
     }
     if (url === '/update/rollback') {
-      return {
-        ok: true,
-        json: async () => ({
-          result: { status: 'switched', from_commit: '3333333', to_commit: '1111111' },
-          restarting: true
-        })
-      };
+      return { ok: true, json: async () => ({ result: { status: 'rolled_back' }, restarting: true }) };
     }
     return origFetch(url, opts);
   };
 
-  // Test 1: loadUpdateStatus updates #versionBadge
+  // Test 1: loadUpdateStatus shows the short commit and enables rollback
   await vm.runInContext('loadUpdateStatus()', ctx);
-  const versionBadge = elements.get('versionBadge');
-  assert.ok(versionBadge.textContent.includes('v3.1 · 24d7ede (dev)'), '#versionBadge must display version tag, short commit, and branch');
-  const updateDot = elements.get('updateDot');
-  assert.equal(updateDot.classList.contains('hide'), true, '#updateDot must remain hidden when no new updates detected');
+  assert.ok(elements.get('versionBadge').textContent.includes('24d7ede'), '#versionBadge must show the short commit');
+  assert.equal(elements.get('btnRollbackPrev').disabled, false, 'rollback is enabled when a backup exists');
 
   // Test 2: open & close #updateModal and verify shortcut blocking
   const updateModal = elements.get('updateModal');
   assert.equal(updateModal.classList.contains('hide'), true, '#updateModal must initially be hidden');
   elements.get('openUpdateModal').click();
   assert.equal(updateModal.classList.contains('hide'), false, 'Clicking #openUpdateModal must open #updateModal');
-
-  // While #updateModal is open, left-hand shortcut must NOT trigger
   const modeButton = elements.get('mode');
   modeButton.classList.remove('kbd-active');
   fireKey('KeyS', 's');
   assert.equal(modeButton.classList.contains('kbd-active'), false, 'Keyboard shortcuts must be blocked when #updateModal is open');
-
-  // Escape key closes modal
   fireKey('Escape', 'Escape');
   assert.equal(updateModal.classList.contains('hide'), true, 'Pressing Escape must close #updateModal');
-
-  // Reopen and test #closeUpdateModal
   elements.get('openUpdateModal').click();
-  assert.equal(updateModal.classList.contains('hide'), false);
   elements.get('closeUpdateModal').click();
   assert.equal(updateModal.classList.contains('hide'), true, 'Clicking #closeUpdateModal must close #updateModal');
-
-  // Reopen for actions
   elements.get('openUpdateModal').click();
 
-  // Test 3: #btnCheckUpdate calls /update/check and renders #versionSelect
+  // Test 3: "Kiểm tra & cập nhật" checks, reports the new commit, applies after confirm and waits for restart
+  serverRestarted = false;
   await elements.get('btnCheckUpdate').click();
   assert.ok(updateCalls.some(c => c.url === '/update/check' && c.method === 'POST'), '#btnCheckUpdate must call POST /update/check');
-  assert.equal(updateDot.classList.contains('hide'), false, '#updateDot must be visible when update_available is true');
-  const compStatus = elements.get('updateComparisonStatus');
-  assert.ok(compStatus.textContent.includes('2 bản cập nhật mới trên Git'), 'Status must indicate 2 incoming updates on Git');
-
-  const versionSelect = elements.get('versionSelect');
-  assert.ok(versionSelect.children.length >= 2, '#versionSelect must contain optgroups for Tags and Commits');
-  const tagGroup = versionSelect.children.find(c => c.tagName === 'OPTGROUP' && c.attributes.label === 'Tags phát hành');
-  assert.ok(tagGroup, 'Must have <optgroup label="Tags phát hành">');
-  assert.ok(tagGroup.children.some(o => o.value === 'v3.2.0'), 'Tag group must include v3.2.0');
-
-  // Test 4: #btnUpdateLatest calls /update/apply with target latest and waits for restart
-  serverRestarted = false;
-  await elements.get('btnUpdateLatest').click();
-  assert.ok(updateCalls.some(c => c.url === '/update/apply' && c.body?.target === 'latest'), '#btnUpdateLatest must call POST /update/apply with target=latest');
+  assert.ok(elements.get('updateComparisonStatus').textContent.includes('3333333'), 'status must name the new commit');
+  assert.ok(updateCalls.some(c => c.url === '/update/apply' && c.method === 'POST'), 'a confirmed update must call POST /update/apply');
   assert.equal(serverRestarted, true, 'Server restart must trigger window.location.reload()');
 
-  // Test 5: #btnSwitchSelectedVersion calls /update/apply with selected version
-  versionSelect.value = 'v3.2.0';
-  serverRestarted = false;
-  await elements.get('btnSwitchSelectedVersion').click();
-  assert.ok(updateCalls.some(c => c.url === '/update/apply' && c.body?.target === 'v3.2.0'), '#btnSwitchSelectedVersion must call POST /update/apply with selected version');
-  assert.equal(serverRestarted, true);
-
-  // Test 6: #btnRollbackPrev calls /update/rollback and waits for restart
+  // Test 4: #btnRollbackPrev calls /update/rollback and waits for restart
   serverRestarted = false;
   await elements.get('btnRollbackPrev').click();
   assert.ok(updateCalls.some(c => c.url === '/update/rollback'), '#btnRollbackPrev must call POST /update/rollback');
@@ -760,7 +660,7 @@ vm.runInContext(source, ctx);
   assert.equal(yellowRow.classList.contains('item-focused'), true, 'Clicked yellow region row must have .item-focused class');
   assert.ok(yellowRow.scrolledIntoView, 'Clicked yellow region row must call scrollIntoView');
   const yellowCheckbox = yellowRow.children.find(c => c.type === 'checkbox');
-  assert.equal(yellowCheckbox.focused, true, 'Checkbox inside the clicked yellow region row must receive focus');
+  assert.notEqual(yellowCheckbox.focused, true, 'Clicked row is highlighted but focus stays off the checkbox, so A/D/Space shortcuts keep working');
 
   // Now click inside red region p_red at (50, 50)
   canvasEl.onpointerdown({ clientX: 50, clientY: 50, pointerId: 1 });
@@ -771,7 +671,7 @@ vm.runInContext(source, ctx);
   const updatedYellowRow = itemsBox.children.find(r => r.dataset && r.dataset.itemKey === 'proposal:p_yellow_1');
   assert.equal(redRow.classList.contains('item-focused'), true, 'Newly clicked red region row must have .item-focused class');
   assert.equal(updatedYellowRow.classList.contains('item-focused'), false, 'Previously focused row must lose .item-focused class');
-  assert.equal(redRow.children.find(c => c.type === 'checkbox').focused, true, 'Checkbox inside clicked red region row must receive focus');
+  assert.notEqual(redRow.children.find(c => c.type === 'checkbox').focused, true, 'Focus stays off the checkbox of the clicked red row');
 
   // Now click inside manual red region manual_rects[0] at (20, 20)
   canvasEl.onpointerdown({ clientX: 20, clientY: 20, pointerId: 1 });
@@ -783,7 +683,7 @@ vm.runInContext(source, ctx);
   assert.equal(manualRow.classList.contains('item-focused'), true, 'Clicked manual red region row must have .item-focused class');
   assert.ok(manualRow.scrolledIntoView, 'Clicked manual red region row must call scrollIntoView');
   const removeBtn = manualRow.children.find(c => c.tagName === 'BUTTON');
-  assert.equal(removeBtn.focused, true, 'Remove button inside clicked manual rect row must receive focus');
+  assert.notEqual(removeBtn.focused, true, 'Focus stays off the remove button of the clicked manual rect row');
 
   // Navigating to another page resets focusedItemKey to null
   await vm.runInContext('navigate(1)', ctx);

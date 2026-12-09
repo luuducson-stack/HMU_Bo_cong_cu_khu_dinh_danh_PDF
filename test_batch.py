@@ -232,6 +232,7 @@ class BatchTests(unittest.TestCase):
             row2 = con.execute("SELECT target_folder FROM jobs WHERE source_path=?", (str(xet_nghiem.resolve()),)).fetchone()
             self.assertIsNotNone(row2)
             self.assertEqual(row2['target_folder'], str((data_deidentified / 'BA002_TranThiB').resolve()))
+        con.close()
 
         # 3. Test schema migration on legacy database without target_folder column
         legacy_db = self.root / 'legacy' / 'queue.sqlite3'
@@ -245,6 +246,7 @@ class BatchTests(unittest.TestCase):
                 created REAL NOT NULL, updated REAL NOT NULL, result_json TEXT NOT NULL DEFAULT '{}',
                 UNIQUE(source_path, source_sha256))''')
             con.commit()
+        con.close()  # sqlite3's "with" only commits; an open handle blocks the temp-dir cleanup on Windows
 
         # Enqueue into legacy_db should auto migrate
         legacy_ids = self.batch.enqueue(legacy_db, [to_bia], target_folders={str(to_bia.resolve()): str(data_deidentified / 'BA001_NguyenVanA')})
@@ -416,8 +418,8 @@ class BatchTests(unittest.TestCase):
             detail = summaries[i]['result'].get('error_detail')
             self.assertIsNotNone(detail, f'Missing error_detail in summary for {i}')
             self.assertTrue(detail.get('root_cause'), f'Missing root_cause in error_detail for {i}')
-        self.assertIn('Empty PDF', summaries[ids[1]]['error'])
-        self.assertIn('Encrypted PDF', summaries[ids[2]]['error'])
+        self.assertIn('PDF trống', summaries[ids[1]]['error'])  # messages are shown in Vietnamese
+        self.assertIn('mật khẩu', summaries[ids[2]]['error'])
         self.assertTrue((self.root / 'jobs' / 'error_report.json').is_file())
 
     def test_reap_active_workers_extracts_worker_log_tail_when_error_json_missing(self):
@@ -445,6 +447,21 @@ class BatchTests(unittest.TestCase):
         self.assertEqual(updated['state'], 'FAILED')
         self.assertIn('MemoryError: Unable to allocate 512 MiB for pixmap buffer', updated['error'])
         self.assertIn('MemoryError', updated['result']['error_detail'].get('root_cause', ''))
+
+    def test_reap_active_workers_says_a_killed_worker_ran_out_of_time(self):
+        from unittest.mock import MagicMock
+        self.db = self.root / 'jobs' / 'batch' / 'queue.sqlite3'
+        ident = self.batch.enqueue(self.db, [self.pdf()])[0]
+        self.batch.claim_next(self.db)
+        with self.batch._db(self.db) as con:
+            con.execute('UPDATE jobs SET attempts=? WHERE id=?', (self.batch.QueueLimits.MAX_ATTEMPTS, ident))
+        row = self.batch.get_job(self.db, ident)
+        Path(row['job_dir']).mkdir(parents=True, exist_ok=True)
+        fake_proc = MagicMock()
+        fake_proc.process.poll.side_effect = [None, 1]  # still running at the deadline, then killed
+        active = {ident: {'process': fake_proc, 'attempt_id': 'slow1', 'started': 0.0}}
+        self.batch._reap_active_workers(self.db, active, {ident: row}, timeout_seconds=1)
+        self.assertIn('Quá thời gian xử lý', self.batch.get_job(self.db, ident)['error'])
 
     def test_retry_job_and_retry_jobs_handle_repaired_file_and_update_pages(self):
         broken = self.root / 'repaired_later.pdf'

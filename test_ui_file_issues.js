@@ -79,6 +79,8 @@ const buttons = row => row.children.filter(c => c.onclick);
 
   // 7) a long root cause that only repeats the message is not appended to the toast
   const toast = run("formatErrorToast({category:'CODE_ERROR',message:'Trang 2: lỗi.',root_cause:'ValueError: Trang 2: lỗi.',error_type:'ValueError',code_location:{file:'engine.py',line:9}})");
-  assert.equal(toast, '[Lỗi Code: engine.py:9] Trang 2: lỗi.');
+  assert.equal(toast, 'Trang 2: lỗi.', 'a ValueError is a rule message: no code location');
+  assert.equal(run("formatErrorToast({category:'CODE_ERROR',message:'x',error_type:'KeyError',code_location:{file:'engine.py',line:9}})"), '[Lỗi Code: engine.py:9] x (KeyError)');
+  assert.equal(run("formatErrorToast({category:'FILE_ERROR',message:'Chưa duyệt hết'})"), 'Chưa duyệt hết', 'no placeholder file label');
   console.log('File issue list UI: PASS');
 })().catch(e => { console.error(e); process.exitCode = 1; });

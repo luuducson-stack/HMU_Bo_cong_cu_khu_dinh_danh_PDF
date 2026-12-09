@@ -22,9 +22,15 @@ from typing import Callable, Dict, List, Optional, Tuple
 import fitz
 
 
+# Set by a batch worker from its coordinator's value: asking PowerShell costs ~0.6 s, once per worker process.
+INHERITED_FINGERPRINT = {}
+
+
 @functools.lru_cache(maxsize=8)
 def ocr_settings_fingerprint(dpi=200):
     """Fingerprint the current runtime once; a new app process rechecks its OCR language."""
+    if dpi in INHERITED_FINGERPRINT:
+        return INHERITED_FINGERPRINT[dpi]
     query = """Add-Type -AssemblyName System.Runtime.WindowsRuntime
 [Windows.Media.Ocr.OcrEngine,Windows.Foundation,ContentType=WindowsRuntime] | Out-Null
 $engine=[Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages()

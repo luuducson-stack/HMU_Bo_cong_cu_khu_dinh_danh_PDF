@@ -305,8 +305,8 @@ button.kbd-active, .ergo-key.kbd-active {
   </div>
  </div>
 </div>
-<div id="workflow" class="hide"><nav><button id="newCase">Mở ca bệnh khác</button><button id="prevFile" class="hide">← File trước</button><select id="caseFile" aria-label="PDF trong ca bệnh" class="hide"></select><span id="filePos" class="hide"></span><button id="nextFile" class="hide">File sau →</button><label id="caseScope" class="hide"><input id="wholeCase" type="checkbox"> Xuất cả ca</label><button id="prev">← Trang trước</button><input id="pageNo" type="number" min="1" style="width:65px"><span id="pageTotal"></span><button id="next">Trang sau →</button><button id="mode">Khoanh thêm vùng xóa</button><button class="primary" id="done">Đã duyệt trang này</button><button class="success" id="approveAll">Duyệt tất cả trang</button><button id="viewAudit">Báo cáo Markdown</button><button id="save">Lưu</button><button id="draft">Xuất PDF thử</button><button class="primary" id="export">Xuất PDF chính thức</button><a id="download" class="hide" href="/download" download>Tải PDF</a></nav><section id="fileIssues" class="panel file-issues hide" role="alert" aria-live="polite" aria-label="File lỗi hoặc chưa xuất được"></section>
-<main><div id="view"><canvas id="canvas"></canvas></div><aside><div id="help">Vùng <b style="color:#c33">đỏ</b> sẽ bị xóa (đã tự động chọn Tên BN, SĐT, Địa chỉ, Ngày/Năm sinh, Tên & Chữ ký nhân viên, Watermark, Mã NB, mã hồ sơ/bệnh phẩm, BHYT, logo/tên bệnh viện, mã vạch/QR). Giữ nguyên dữ liệu Tuổi. Vùng định danh đã xác nhận được tự tích đỏ sau khi quét. Đề xuất thiếu ngữ cảnh đang để chưa chọn; cần kiểm tra và chọn bổ sung. Vùng <b style="color:#ba7800">cam</b> được giữ lại (Ảnh chuyên môn, giới tính, kết quả).<p>Nhấp vùng hoặc ô chọn để giữ/xóa. Khoanh thêm vùng bằng cách kéo chuột. Có thể bấm <b>“✓ Duyệt tất cả trang”</b> rồi bấm <b>“Xuất PDF chính thức”</b>.</p></div><div id="itemsToolbar" class="items-toolbar"><span id="proposalCountSummary" class="muted small">Đã chọn 0/0 mục</span><button type="button" id="toggleSelectAllProposals">☑ Tích chọn tất cả</button></div><div id="items"></div><p>Ghi chú trang <input id="note" style="width:90%"></p></aside></main></div>
+<div id="workflow" class="hide"><nav><button id="newCase">Mở ca bệnh khác</button><button id="prevFile" class="hide">← File trước</button><select id="caseFile" aria-label="PDF trong ca bệnh" class="hide"></select><span id="filePos" class="hide"></span><button id="nextFile" class="hide">File sau →</button><label id="caseScope" class="hide"><input id="wholeCase" type="checkbox"> Xuất cả ca</label><button id="prev">← Trang trước</button><input id="pageNo" type="number" min="1" style="width:65px" aria-label="Số trang"><span id="pageTotal"></span><button id="next">Trang sau →</button><button id="mode">Khoanh thêm vùng xóa</button><button class="primary" id="done">Đã duyệt trang này</button><button class="success" id="approveAll">Duyệt tất cả trang</button><button id="viewAudit">Báo cáo Markdown</button><button id="save">Lưu</button><button id="draft">Xuất PDF thử</button><button class="primary" id="export">Xuất PDF chính thức</button><a id="download" class="hide" href="/download" download>Tải PDF</a></nav><section id="fileIssues" class="panel file-issues hide" role="alert" aria-live="polite" aria-label="File lỗi hoặc chưa xuất được"></section>
+<main><div id="view"><canvas id="canvas" role="img" aria-label="Trang PDF đang duyệt: nhấp vùng để che hoặc bỏ che"></canvas></div><aside><div id="help">Vùng <b style="color:#c33">đỏ</b> sẽ bị xóa (đã tự động chọn Tên BN, SĐT, Địa chỉ, Ngày/Năm sinh, Tên & Chữ ký nhân viên, Watermark, Mã NB, mã hồ sơ/bệnh phẩm, BHYT, logo/tên bệnh viện, mã vạch/QR). Giữ nguyên dữ liệu Tuổi. Vùng định danh đã xác nhận được tự tích đỏ sau khi quét. Đề xuất thiếu ngữ cảnh đang để chưa chọn; cần kiểm tra và chọn bổ sung. Vùng <b style="color:#ba7800">cam</b> được giữ lại (Ảnh chuyên môn, giới tính, kết quả).<p>Nhấp vùng hoặc ô chọn để giữ/xóa. Khoanh thêm vùng bằng cách kéo chuột. Có thể bấm <b>“✓ Duyệt tất cả trang”</b> rồi bấm <b>“Xuất PDF chính thức”</b>.</p></div><div id="itemsToolbar" class="items-toolbar"><span id="proposalCountSummary" class="muted small">Đã chọn 0/0 mục</span><button type="button" id="toggleSelectAllProposals">☑ Tích chọn tất cả</button></div><div id="items"></div><p>Ghi chú trang <input id="note" style="width:90%" aria-label="Ghi chú trang"></p></aside></main></div>
 <script>
 let workspaceMode='local';
 const folderDestinations={local:'',batch:''};
@@ -433,7 +433,8 @@ $('scanWorkspaceRoot').onclick=()=>{
 };
 $('localMode').onclick=()=>setMode('local');
 $('wsRefresh').onclick=()=>loadWorkspaceIssues();
-$('wsApprove').onclick=()=>openWorkspaceApproval();
+// Refresh first: consent must cover the list as it is now, not as it was when last drawn.
+$('wsApprove').onclick=async()=>{await loadWorkspaceIssues();openWorkspaceApproval()};
 $('wsApproveCancel').onclick=()=>closeWorkspaceApproval();
 $('wsApproveConfirm').onclick=()=>confirmWorkspaceApproval();
 $('wsConsent').onchange=()=>updateApproveButton();
@@ -478,11 +479,12 @@ function formatErrorToast(errOrDetail,fallbackFile){
  const src=(detail&&detail.source_file)||fallbackFile||null;
  const loc=detail&&detail.code_location;
  let out=msg;
- if(detail&&detail.category==='CODE_ERROR'&&loc&&loc.file){
+ // A ValueError is a rule refusal written for the user: no code location in front of it.
+ if(detail&&detail.category==='CODE_ERROR'&&loc&&loc.file&&detail.error_type!=='ValueError'){
   out='[Lỗi Code: '+loc.file+':'+loc.line+'] '+msg;
   if(src&&!out.includes(src))out+=' · File: '+src;
- }else if(src||(detail&&detail.category==='FILE_ERROR')){
-  out='[Lỗi File: '+(src||'Tệp')+'] '+msg;
+ }else if(src){
+  out='[Lỗi File: '+src+'] '+msg;
  }else if(detail&&detail.category==='CONFLICT_ERROR'){
   out='[Lỗi Xung đột] '+msg;
  }
@@ -771,7 +773,7 @@ function page(){return data.pages[pn]}
 let framePending=false;function draw(){if(!framePending){framePending=true;requestAnimationFrame(()=>{framePending=false;paint()})}}
 function paint(){if(!data||!img.complete)return;if(canvas.width!==img.naturalWidth)canvas.width=img.naturalWidth;if(canvas.height!==img.naturalHeight)canvas.height=img.naturalHeight;ctx.drawImage(img,0,0);if(previewOutput)return;const sx=canvas.width/page().width,sy=canvas.height/page().height;
  const rect=(r,color,fill,lw=2)=>{ctx.strokeStyle=color;ctx.lineWidth=lw;ctx.strokeRect(r[0]*sx,r[1]*sy,(r[2]-r[0])*sx,(r[3]-r[1])*sy);if(fill){ctx.fillStyle=color+'22';ctx.fillRect(r[0]*sx,r[1]*sy,(r[2]-r[0])*sx,(r[3]-r[1])*sy)}};
- page().proposals.forEach(q=>q.rects.forEach(r=>rect(r,q.selected?'#cc3333':'#bb8800',q.selected)));page().manual_rects.forEach(r=>rect(r,'#cc3333',true));if(preview)rect(preview,'#0055ff',false);
+ page().proposals.slice().sort((a,b)=>a.selected-b.selected).forEach(q=>q.rects.forEach(r=>rect(r,q.selected?'#cc3333':'#bb8800',q.selected)));page().manual_rects.forEach(r=>rect(r,'#cc3333',true));if(preview)rect(preview,'#0055ff',false);
  if(focusedItemKey){
   if(focusedItemKey.startsWith('proposal:')){
    const fq=page().proposals.find(q=>'proposal:'+q.id===focusedItemKey);
@@ -796,6 +798,7 @@ function toggleAllProposals(){
  if(working||!data||!page()?.proposals?.length)return;
  const proposals=page().proposals;
  const shouldSelectAll=proposals.some(q=>!q.selected);
+ if(!shouldSelectAll&&typeof window.confirm==='function'&&!window.confirm('Bỏ chọn tất cả '+proposals.length+' mục trên trang này? Các vùng máy đề xuất sẽ KHÔNG được che.'))return;
  proposals.forEach(q=>{q.selected=shouldSelectAll});
  page().reviewed=false;
  list();
@@ -816,19 +819,20 @@ function focusItemInList(itemKey){
  });
  if(!targetRow)return;
  if(typeof targetRow.scrollIntoView==='function')targetRow.scrollIntoView({behavior:'smooth',block:'nearest'});
- const ctrl=(targetRow.children||[]).find(c=>c&&(c.type==='checkbox'||c.tagName==='BUTTON'||c.tagName==='INPUT'));
- if(ctrl&&typeof ctrl.focus==='function'){
-  try{ctrl.focus({preventScroll:true})}catch(_){ctrl.focus()}
- }
 }
-function list(){const box=$('items');box.replaceChildren();page().proposals.forEach((q,i)=>{const row=document.createElement('label');row.className='item';row.dataset.itemKey='proposal:'+q.id;if(focusedItemKey===row.dataset.itemKey)row.classList.add('item-focused');const cb=document.createElement('input');cb.type='checkbox';cb.checked=q.selected;cb.onchange=()=>{q.selected=cb.checked;page().reviewed=false;focusedItemKey=row.dataset.itemKey;Array.from(box.children).forEach(r=>r.classList&&r.classList.toggle('item-focused',r===row));updateSelectAllControl();draw();saveSoon()};const t=document.createElement('span'),b=document.createElement('strong');b.textContent=q.kind+(q.clinical_overlap?' ⚠ Trùng mã chuyên môn':'');t.append(b,document.createTextNode(q.text));if(q.rule||q.provenance){const detail=document.createElement('small');detail.style.display='block';detail.textContent='Nguồn: '+(q.provenance||q.rule);t.append(detail)}row.append(cb,t);box.append(row)});
+function list(){const box=$('items');box.replaceChildren();page().proposals.forEach((q,i)=>{const row=document.createElement('label');row.className='item';row.dataset.itemKey='proposal:'+q.id;if(focusedItemKey===row.dataset.itemKey)row.classList.add('item-focused');const cb=document.createElement('input');cb.type='checkbox';cb.checked=q.selected;cb.onchange=()=>{q.selected=cb.checked;page().reviewed=false;focusedItemKey=row.dataset.itemKey;Array.from(box.children).forEach(r=>r.classList&&r.classList.toggle('item-focused',r===row));updateSelectAllControl();draw();saveSoon()};const t=document.createElement('span'),b=document.createElement('strong');b.textContent=kindLabel(q.kind)+(q.clinical_overlap?' ⚠ Trùng mã chuyên môn':'');t.append(b,document.createTextNode(q.text));if(q.rule||q.provenance){const detail=document.createElement('small');detail.style.display='block';detail.textContent='Nguồn: '+String(q.provenance||q.rule).replace(/^Tiêu chí \/deid: /,'Quy tắc khử: ');t.append(detail)}row.append(cb,t);box.append(row)});
 page().manual_rects.forEach((r,i)=>{const row=document.createElement('div');row.className='item';row.dataset.itemKey='manual:'+i;if(focusedItemKey===row.dataset.itemKey)row.classList.add('item-focused');const b=document.createElement('button');b.textContent='Bỏ';b.onclick=()=>{page().manual_rects.splice(i,1);if(focusedItemKey===row.dataset.itemKey)focusedItemKey=null;page().reviewed=false;list();draw();saveSoon()};row.append(b,document.createTextNode('Vùng bổ sung '+(i+1)));box.append(row)});
 updateSelectAllControl()}
 function show(){if(!data)return;files=files.map(f=>f.job_id===data.job_id?{...f,reviewed:data.pages.filter(p=>p.reviewed).length}:f);const picker=$('caseFile');picker.replaceChildren();files.forEach(f=>{const o=document.createElement('option');o.value=f.index;o.textContent=caseFileLabel(f);o.selected=f.job_id===data.job_id;picker.append(o)});picker.classList.toggle('hide',!files.length);$('caseScope').classList.toggle('hide',!files.length);$('uploadInputs').classList.toggle('hide',!queueId);updateWorkspace();$('pageNo').value=pn+1;$('pageNo').max=data.pages.length;$('pageTotal').textContent='/ '+data.pages.length;$('note').value=page().note||'';img.onload=draw;img.onerror=()=>status('Không mở được ảnh PDF; có thể cần xuất và kiểm lại sau khi sửa vùng khử',true);img.src=previewOutput&&queueId?'/batch/preview?queue_id='+queueId+'&revision='+data.revision+'&page='+(pn+1):'/page/'+(pn+1)+'?job_id='+encodeURIComponent(data.job_id);$('compareOutput').textContent=previewOutput?'Xem ảnh nguồn':'Xem PDF đã khử';renderIssues();list();status('Đã duyệt '+data.pages.filter(p=>p.reviewed).length+'/'+data.pages.length+' trang · Trang '+(pn+1)+(page().reviewed?' đã duyệt':' chưa duyệt')+' · OCR: '+(data.ocr_pages_count||0)+' trang · Watermark bóc riêng: '+data.watermarks_removed.length)}
-let timer;function saveSoon(){dirty=true;editVersion++;clearTimeout(timer);timer=setTimeout(()=>save().catch(e=>{status(e.message,true);notify(formatErrorToast(e),'err')}),400)}
+// Editing a handed-over file silently makes the delivered copy stale: say so once per file.
+let warnedReleased=null;
+function warnIfReleased(){const row=queueId&&batchRows.find(x=>x.id===queueId);if(row&&row.state==='READY'&&warnedReleased!==queueId){warnedReleased=queueId;notify('File này đã bàn giao. Sửa ở đây làm bản đã giao thành cũ: duyệt lại và xuất lại.','err')}}
+let timer;function saveSoon(){warnIfReleased();dirty=true;editVersion++;clearTimeout(timer);timer=setTimeout(()=>save().catch(e=>{status(e.message,true);notify(formatErrorToast(e),'err')}),400)}
 function save(force=false){clearTimeout(timer);if(!data||(!dirty&&!force))return saveQueue;const job=data.job_id,version=editVersion,p=page();const patch={page:p.page,reviewed:p.reviewed,manual_rects:structuredClone(p.manual_rects),note:p.note||'',selections:p.proposals.map(q=>({id:q.id,selected:q.selected}))};saveQueue=saveQueue.catch(()=>{}).then(async()=>{if(!data||data.job_id!==job)throw Error('Công việc đã thay đổi');const r=await request('/save_page',JSON.stringify({...identity(),...patch}));data.revision=r.revision;if(queueId){const br=batchRows.find(x=>x.id===queueId);if(br){br.reviewed_pages=data.pages.filter(x=>x.reviewed).length;br.revision=r.revision;renderBatch();updateBatchSummary()}}if(editVersion===version)dirty=false;const msg='Đã lưu · Đã duyệt '+data.pages.filter(p=>p.reviewed).length+'/'+data.pages.length+' trang';status(msg);if(force)notify(msg,'success')});return saveQueue}
 async function flush(){setWorking(true);try{do{await save()}while(dirty)}finally{setWorking(false)}}
-async function navigate(n){try{await flush();focusedItemKey=null;pn=Math.max(0,Math.min(data.pages.length-1,n));show();pushSessionMeta()}catch(e){status(e.message,true);notify(formatErrorToast(e),'err')}}
+// A new page or file starts at its top, outside draw mode (a click would otherwise add a tiny box).
+function resetPageView(){if(manual)$('mode').onclick();if(typeof canvas.scrollIntoView==='function'&&canvas.getBoundingClientRect().top<0)canvas.scrollIntoView({block:'start'})}
+async function navigate(n){try{await flush();focusedItemKey=null;pn=Math.max(0,Math.min(data.pages.length-1,n));show();resetPageView();pushSessionMeta()}catch(e){status(e.message,true);notify(formatErrorToast(e),'err')}}
 async function openCaseFile(i){try{await flush();setWorking(true);acceptState(await request('/select_file',JSON.stringify({...identity(),file_index:i})));const cur=files.find(f=>f.job_id===data?.job_id);notify('Đã chuyển sang file '+(cur?cur.name:'#'+i),'info')}catch(e){status(e.message,true);notify(formatErrorToast(e,files.find(f=>f.index===i)?.name),'err')}finally{setWorking(false)}}
 function stepFile(delta){
  if(!data)return;
@@ -881,7 +885,7 @@ canvas.onpointerup=e=>{
 $('mode').onclick=()=>{manual=!manual;$('mode').textContent=manual?'Đang khoanh — nhấp để dừng':'Khoanh thêm vùng xóa';if(typeof syncShortcutHints==='function')syncShortcutHints()};
 $('prev').onclick=()=>navigate(pn-1);$('next').onclick=()=>navigate(pn+1);$('pageNo').onchange=()=>navigate(Number($('pageNo').value)-1);
 $('note').onchange=()=>{page().note=$('note').value;saveSoon()};$('done').onclick=async()=>{const donePage=pn+1;page().reviewed=true;saveSoon();await flush();pn=Math.min(data.pages.length-1,pn+1);show();notify('Đã duyệt trang '+donePage,'success')};$('save').onclick=()=>save(true).catch(e=>{status(e.message,true);notify(formatErrorToast(e),'err')});
-$('approveAll').onclick=async()=>{try{await flush();setWorking(true);const r=await request('/approve_all',JSON.stringify(identity()));data=r.review;show();const msg='Đã duyệt toàn bộ '+data.pages.length+'/'+data.pages.length+' trang! Bạn có thể bấm Xuất PDF chính thức.';status(msg);notify(msg,'success')}catch(e){status(e.message,true);notify(formatErrorToast(e),'err')}finally{setWorking(false)}};
+$('approveAll').onclick=async()=>{if(typeof window.confirm==='function'&&!window.confirm('Duyệt toàn bộ '+data.pages.length+' trang mà không xem từng trang? Trang scan/ảnh chụp cần che tay trước.'))return;try{await flush();setWorking(true);const r=await request('/approve_all',JSON.stringify(identity()));data=r.review;show();const msg='Đã duyệt toàn bộ '+data.pages.length+'/'+data.pages.length+' trang! Bạn có thể bấm Xuất PDF chính thức.';status(msg);notify(msg,'success')}catch(e){status(e.message,true);notify(formatErrorToast(e),'err')}finally{setWorking(false)}};
 $('viewAudit').onclick=async()=>{const box=$('auditModal');if(!box.classList.contains('hide')){box.classList.add('hide');return}try{await flush();const job=data.job_id,revision=data.revision;const r=await fetch('/audit?job_id='+encodeURIComponent(job)+'&revision='+revision);if(!r.ok)throw Error('Trạng thái đã đổi; tải lại trang');const d=await r.json();if(!data||data.job_id!==job||data.revision!==revision)throw Error('Trạng thái đã đổi; mở lại báo cáo');box.textContent=d.markdown||'Chưa có báo cáo Markdown';box.classList.remove('hide')}catch(e){status(e.message,true);notify(formatErrorToast(e),'err')}};
 $('newCase').onclick=async()=>{try{await flush()}catch(e){status(e.message,true);notify(formatErrorToast(e),'err');return}clearFileIssues();$('uploadInputs').classList.remove('hide');setMode('local');status('Chọn tệp PDF mới hoặc nhập đường dẫn ca bệnh bên trên')};
 async function output(draft){try{await flush();setWorking(true);const scope=files.length&&$('wholeCase').checked?'case':'file';const r=await requestAsync('/export',JSON.stringify({...identity(),draft,scope}),{'Content-Type':'application/json'},'Đang xóa và dựng lại PDF…');$('download').classList.remove('hide');$('download').href='/download?job_id='+encodeURIComponent(data.job_id)+'&scope='+scope;$('download').download=r.file;const msg='Đã xuất '+(r.count||1)+' PDF · '+(draft?'Bản thử cần kiểm tra':'Cần QC bản đầu ra');status(msg);notify(msg,'success');$('busy').textContent='Sản phẩm đã kiểm tra nằm tại: '+r.directory;if(scope==='case')clearFileIssues();else clearFileIssue(activeFileName())}catch(e){status('Lỗi: '+e.message,true);notify(formatErrorToast(e),'err');reportFileError(e,activeFileName())}finally{setWorking(false)}}
@@ -912,7 +916,7 @@ function isHandReviewed(r){return r.state==='NEEDS_REVIEW'&&r.pages>0&&(r.review
 function updateBatchSummary(coord){
  coord=coord||lastCoordinator;lastCoordinator=coord;
  const waiting=batchRows.filter(x=>x.state==='NEEDS_REVIEW'),handReviewed=waiting.filter(isHandReviewed).length,pending=waiting.length-handReviewed,ready=batchRows.filter(x=>x.state==='READY').length;
- $('batchStatus').textContent=batchRows.length+' file · '+(coord.active||0)+' đang chạy · '+pending+' chờ duyệt'+(handReviewed?' · '+handReviewed+' đã duyệt trang, chờ xử lý cảnh báo/bàn giao':'')+' · '+ready+' đã bàn giao. '+(coord.message||'');
+ $('batchStatus').textContent=batchRows.length+' file · '+(coord.active||0)+' đang chạy · '+pending+' chờ duyệt'+(handReviewed?' · '+handReviewed+' đã duyệt trang, chờ xử lý cảnh báo/bàn giao':'')+' · '+ready+' đã bàn giao. '+(coord.paused?'⏸ Hàng đợi đang TẠM DỪNG: bấm "Chạy/tiếp tục" để xử lý tiếp. ':'')+(coord.message||'');
 }
 let lastCoordinator={};
 function filteredBatchRows(){const filter=$('batchFilter').value;return batchRows.filter(r=>!filter||(filter==='HAND_REVIEWED'?isHandReviewed(r):r.state===filter&&!(filter==='NEEDS_REVIEW'&&isHandReviewed(r)))||(filter==='RUNNING'&&['PREPARING','EXPORTING','VERIFYING'].includes(r.state))||(filter==='FAILED'&&retryingIds.has(r.id)))}
@@ -1036,11 +1040,17 @@ async function testFailedBatchFile(r){
   setWorking(false);
  }
 }
-async function openBatch(id){try{await flush();setWorking(true);const r=await request('/batch/open_job',JSON.stringify({queue_id:id}));acceptState(r);$('pageNo').focus();notify('Đã mở hồ sơ trong hàng đợi','info')}catch(e){status(e.message,true);notify(formatErrorToast(e),'err')}finally{setWorking(false)}}
+async function openBatch(id){try{await flush();setWorking(true);const r=await request('/batch/open_job',JSON.stringify({queue_id:id}));acceptState(r);resetPageView();$('pageNo').focus();notify('Đã mở hồ sơ trong hàng đợi','info')}catch(e){status(e.message,true);notify(formatErrorToast(e),'err')}finally{setWorking(false)}}
 async function loadBatchQc(){if(!queueId||!data)return;const id=queueId,job=data.job_id,revision=data.revision;try{const r=await fetch('/batch/qc?queue_id='+id+'&revision='+revision);const qc=await r.json();if(queueId!==id||!data||data.job_id!==job||data.revision!==revision)return;if(!r.ok)throw Error(qc.error);batchIssues=qc.issues;renderIssues();$('download').classList.remove('hide');$('download').href='/batch/pdf?queue_id='+id+'&revision='+revision;$('download').download=qc.filename||'CASE_'+id.slice(0,16)+'_DRAFT.pdf'}catch(e){if(queueId===id){batchIssues=[];renderIssues();$('qcStatus').textContent=e.message;$('download').classList.add('hide')}}}
-function renderIssues(){const box=$('qcIssues');if(!box)return;box.replaceChildren();$('batchReview').classList.toggle('hide',!queueId||workspaceMode!=='batch');$('qcStatus').textContent=batchIssues.filter(f=>!f.resolved).length+' cảnh báo chưa xử lý. Kiểm toàn bộ trang, kể cả trang không có cờ.';batchIssues.forEach(f=>{const row=document.createElement('div');row.className='item';const t=document.createElement('span');t.textContent='Trang '+f.page+' · '+f.kind+' · '+f.text+(f.resolved?' · Đã xác nhận':'');row.append(t,batchButton('Đến trang',()=>navigate(f.page-1)));if(!f.resolved)row.append(batchButton('Xác nhận giữ',async()=>{await flush();const reason=$('qcReason').value,reviewer=$('qcReviewer').value;const r=await batchAction('/batch/resolve_finding',{queue_id:queueId,revision:data.revision,finding_id:f.id,reason,reviewer});if(r)await loadBatchQc()}));box.append(row)})}
+function renderIssues(){const box=$('qcIssues');if(!box)return;box.replaceChildren();$('batchReview').classList.toggle('hide',!queueId||workspaceMode!=='batch');$('qcStatus').textContent=batchIssues.filter(f=>!f.resolved).length+' cảnh báo chưa xử lý. Kiểm toàn bộ trang, kể cả trang không có cờ.';batchIssues.forEach(f=>{const row=document.createElement('div');row.className='item';const t=document.createElement('span');t.textContent='Trang '+f.page+' · '+kindLabel(f.kind)+' · '+f.text+(f.resolved?' · Đã xác nhận':'');row.append(t,batchButton('Đến trang',()=>navigate(f.page-1)));if(!f.resolved)row.append(batchButton('Xác nhận giữ',async()=>{await flush();const reason=$('qcReason').value,reviewer=$('qcReviewer').value;const r=await batchAction('/batch/resolve_finding',{queue_id:queueId,revision:data.revision,finding_id:f.id,reason,reviewer});if(r)await loadBatchQc()}));box.append(row)})}
 async function batchReprocess(){try{await flush();const r=await batchAction('/batch/reprocess',{queue_id:queueId,revision:data.revision});if(r){$('download').classList.add('hide');const msg='Đã xếp hàng xuất lại và kiểm PDF. Có thể mở file khác để duyệt.';status(msg);notify(msg,'info')}}catch(e){status(e.message,true);notify(formatErrorToast(e),'err')}}
 // Workspace warning list and the mandatory-consent dialog that approves it as a whole. Server strings go in as text only.
+// Reviewers read Vietnamese; unknown kinds fall back to the code.
+const KIND_VI={PATIENT_NAME:'Tên bệnh nhân',PATIENT_NAME_REVIEW:'Tên bệnh nhân (cần xem)',HEALTHCARE_STAFF_NAME:'Tên nhân viên y tế',PERSON_NAME:'Tên người',PERSON_NAME_UNCLASSIFIED:'Tên người (chưa rõ vai trò)',RELATIVE_NAME:'Tên người nhà',
+ ADDRESS_VN:'Địa chỉ',DATE_OF_BIRTH:'Ngày sinh',YEAR_OF_BIRTH:'Năm sinh',PATIENT_AGE:'Tuổi',PHONE_NUMBER_VN:'Số điện thoại',CONTACT_PHONE:'Số điện thoại',EMAIL:'Email',NATIONAL_ID:'Số CCCD/CMND',
+ HEALTH_INSURANCE_ID:'Mã BHYT',MEDICAL_RECORD_ID:'Mã hồ sơ/bệnh án',PATIENT_ID:'Mã người bệnh',SIGNATURE_IMAGE:'Chữ ký',SIGNATURE_REGION:'Vùng chữ ký',CODE_IMAGE:'Mã vạch/QR',BARCODE_CANDIDATE:'Mã vạch (nghi)',
+ QR_VECTOR_CANDIDATE:'Mã QR (nghi)',IMAGE_REVIEW:'Ảnh cần xem',HOSPITAL_LOGO:'Logo bệnh viện',HOSPITAL_HEADER:'Tiêu đề bệnh viện',WATERMARK_TEXT:'Chữ chìm',CONTEXT_REQUIRED:'Cần xem ngữ cảnh',OCR_UNREADABLE:'Trang OCR không đọc được'};
+function kindLabel(k){return KIND_VI[k]||k}
 function wsNode(tag,className,text){const n=document.createElement(tag);n.className=className;if(text!==undefined)n.textContent=text;return n}
 // Files with unseen scan pages are masked by hand first; the server skips them too.
 function wsOpenFiles(){return (wsIssues?.files||[]).filter(f=>['BLOCKED','NEEDS_EYE','READY_TO_APPROVE'].includes(f.category))}
@@ -1049,7 +1059,8 @@ function wsApproveBlock(){
  const running=wsIssues?.counts.RUNNING;
  if(running>0)return 'Còn '+running+' file đang xử lý; chờ xử lý xong rồi duyệt.';
  if(wsTodo().length)return '';
- return wsOpenFiles().length?'Các file còn lại có trang scan/ảnh chụp chưa xem: mở file, che tay rồi duyệt các trang đó.':'Không có file nào để duyệt.';
+ if(wsOpenFiles().length)return 'Các file còn lại có trang scan/ảnh chụp chưa xem: mở file, che tay rồi duyệt các trang đó.';
+ return wsIssues?.counts.APPROVED?'Đã duyệt '+wsIssues.counts.APPROVED+' file, chờ xuất: bấm "Xuất các PDF đã duyệt".':'Không có file nào để duyệt.';
 }
 function updateApproveButton(){$('wsApproveConfirm').disabled=working||wsApproving||!$('wsConsent').checked}
 // setWorking(false) re-enables every control, so the two approve buttons are recomputed after it.
@@ -1063,7 +1074,7 @@ function wsFileRow(f){
  const row=wsNode('div','item'),name=wsNode('span','');
  name.append(wsNode('strong','',f.source_name),wsNode('small','muted',f.folder));
  row.append(name);
- f.issues.forEach(i=>row.append(wsNode('span','ws-chip','tr.'+i.page+' '+i.kind)));
+ f.issues.forEach(i=>row.append(wsNode('span','ws-chip','tr.'+i.page+' '+kindLabel(i.kind))));
  f.scan_pages.forEach(n=>row.append(wsNode('span','ws-chip','trang scan '+n)));
  if(f.category==='NOT_EXPORTABLE'&&f.reason)row.append(wsNode('span','muted',f.reason));
  return row;
@@ -1075,8 +1086,8 @@ function renderWorkspaceIssues(){
  syncWorkspaceApproval();
  if(!wsIssues)return;
  const c=wsIssues.counts;
- $('wsIssuesSummary').textContent='Bị chặn: '+c.BLOCKED+' · Không xuất được: '+c.NOT_EXPORTABLE+' · Cần xem trang scan: '+c.NEEDS_EYE+' · Đang xử lý: '+c.RUNNING+' · Sẵn sàng duyệt: '+c.READY_TO_APPROVE+' · Đã xuất: '+c.RELEASED;
- wsIssues.patterns.filter(p=>p.files>=3).forEach(p=>patterns.append(wsNode('p','',p.kind+' · '+p.reason+' — '+p.files+' file (nhiều file cùng mẫu: có thể là lỗi nhận diện)')));
+ $('wsIssuesSummary').textContent='Bị chặn: '+c.BLOCKED+' · Không xuất được: '+c.NOT_EXPORTABLE+' · Cần xem trang scan: '+c.NEEDS_EYE+' · Đang xử lý: '+c.RUNNING+' · Sẵn sàng duyệt: '+c.READY_TO_APPROVE+' · Đã duyệt, chờ xuất: '+(c.APPROVED||0)+' · Đã xuất: '+c.RELEASED;
+ wsIssues.patterns.filter(p=>p.files>=3).forEach(p=>patterns.append(wsNode('p','',kindLabel(p.kind)+' · '+p.reason+' — '+p.files+' file (nhiều file cùng mẫu: có thể là lỗi nhận diện)')));
  wsIssues.files.forEach(f=>{
   const row=wsFileRow(f),first=f.issues[0]?.page??f.scan_pages[0];
   if(['NEEDS_REVIEW','READY'].includes(f.state))row.append(batchButton('Mở',async()=>{await openBatch(f.id);if(queueId===f.id&&first)navigate(first-1)}));
@@ -1114,14 +1125,18 @@ async function loadWorkspaceIssues(){
  // Consent covers exactly the list that was shown: a different one is redrawn unticked.
  if(wsShownDigest!==null&&!wsApproving&&wsIssues?.digest!==wsShownDigest)openWorkspaceApproval();
 }
+let wsOpener=null;
 function closeWorkspaceApproval(){
  if(wsApproving)return;
  wsShownDigest=null;
  $('wsApproveDialog').classList.add('hide');
+ if(wsOpener&&typeof wsOpener.focus==='function')wsOpener.focus();
+ wsOpener=null;
 }
 function openWorkspaceApproval(){
  if(!wsIssues||wsApproveBlock()){closeWorkspaceApproval();return}
  const todo=wsTodo(),warned=todo.filter(f=>f.issues.length).length,scans=wsOpenFiles().length-todo.length;
+ if(wsShownDigest===null&&typeof document!=='undefined')wsOpener=document.activeElement;
  wsShownDigest=wsIssues.digest;
  $('wsApproveText').textContent='Sẽ duyệt '+todo.length+' file. '+warned+' file còn cảnh báo sẽ được ghi là đã chấp nhận và vẫn được xuất dù CHƯA chắc che sạch. '+wsIssues.counts.NOT_EXPORTABLE+' file không xuất được sẽ bị bỏ qua.'+(scans?' '+scans+' file có trang scan/ảnh chụp chưa xem sẽ KHÔNG được duyệt: mở file, che tay rồi duyệt các trang đó.':'');
  $('wsApproveList').replaceChildren();
@@ -1281,7 +1296,7 @@ $('batchAdd').onclick=()=>{const dest=$('folderDestination').value.trim();batchA
 $('batchSelectAll').onclick=()=>{filteredBatchRows().forEach(r=>batchSelected.add(r.id));renderBatch()};$('batchClearSelection').onclick=()=>{batchSelected.clear();renderBatch()};
 if($('batchRetrySelected'))$('batchRetrySelected').onclick=()=>retryBatch([...batchSelected]);
 $('batchDeleteSelected').onclick=()=>deleteBatch([...batchSelected]);
-$('batchStart').onclick=()=>batchAction('/batch/resume');$('batchPause').onclick=()=>batchAction('/batch/pause');$('batchFilter').onchange=()=>{if($('batchFilter').value!=='FAILED'){retryingIds.clear();autoOpenedRetries.clear()}renderBatch()};
+$('batchStart').onclick=async()=>{if(await batchAction('/batch/resume'))notify('Đã cho hàng đợi chạy tiếp','info')};$('batchPause').onclick=async()=>{if(await batchAction('/batch/pause'))notify('Đã tạm dừng nhận file mới; file đang chạy vẫn chạy xong','info')};$('batchFilter').onchange=()=>{if($('batchFilter').value!=='FAILED'){retryingIds.clear();autoOpenedRetries.clear()}renderBatch()};
 $('refreshQc').onclick=async()=>{try{await flush();await loadBatchQc()}catch(e){status(e.message,true);notify(formatErrorToast(e),'err')}};
 $('compareOutput').onclick=async()=>{try{await flush();previewOutput=!previewOutput;show()}catch(e){status(e.message,true);notify(formatErrorToast(e),'err')}};
 const BUTTON_CONTAINERS = {
@@ -1508,6 +1523,12 @@ function handleShortcutKeydown(e) {
   const escape = e.code === 'Escape' || e.key === 'Escape';
   if (escape || ((e.ctrlKey || e.metaKey) && e.code === 'KeyS')) e.preventDefault();
   if (escape) closeWorkspaceApproval();
+  // Keep Tab inside the dialog: wrap between its first and last enabled control.
+  if (e.key === 'Tab' && typeof document.querySelectorAll === 'function') {
+   const ctrls = Array.from(document.querySelectorAll('#wsApproveDialog input, #wsApproveDialog button')).filter(c => !c.disabled);
+   const at = ctrls.indexOf(document.activeElement), next = e.shiftKey ? (at <= 0 ? ctrls.length - 1 : at - 1) : (at + 1) % ctrls.length;
+   if (ctrls.length) { e.preventDefault(); ctrls[next].focus(); }
+  }
   return;
  }
 

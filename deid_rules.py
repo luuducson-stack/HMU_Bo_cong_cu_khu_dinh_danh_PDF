@@ -298,6 +298,18 @@ _GLUED_TITLE = re.compile(r'(?i)(?:pgs|gs|ts|ths|bs|bscki+|cki+|ds|cn)(?:\.(?:pg
 _MOBILE = re.compile(r'0[35789]\d{8}|0[35789]\d{2}[.\s]\d{3}[.\s]\d{3}')
 
 
+def _mobile_run(word, rest):
+    """The words of a mobile number starting here: "(0987654321)", "0912 345 678", "+84 912 345 678"."""
+    for n in range(1, 5):
+        run = [word] + rest[:n - 1]
+        if len(run) < n:
+            return []
+        text = ''.join(w[4].strip('()[].,;:') for w in run)
+        if _MOBILE.fullmatch(re.sub(r'^\+84', '0', text)):
+            return run
+    return []
+
+
 def labelled_pii_proposals(page) -> list:
     """Values next to a fixed label that the engine's recognizers miss."""
     out = []
@@ -338,8 +350,7 @@ def labelled_pii_proposals(page) -> list:
                 name = name[:next((k for k, w in enumerate(name) if w[4].startswith('(')), len(name))]
                 if len(name) >= 2:
                     add('HEALTHCARE_STAFF_NAME', name, 'deid_staff_label')
-            if _MOBILE.fullmatch(word[4].rstrip('.,;')):
-                add('PHONE_NUMBER_VN', [word], 'deid_mobile_number')
+            add('PHONE_NUMBER_VN', _mobile_run(word, rest), 'deid_mobile_number')
     # A typed name under a signature caption: caption_ink_proposals only covers ink, not text.
     for caption in [box for words in lines for box in _caption_boxes(words)]:
         for words in lines:
@@ -348,7 +359,7 @@ def labelled_pii_proposals(page) -> list:
                     and caption.y1 < words[0][1] < caption.y1 + 95
                     and caption.x0 - 45 <= (words[0][0] + words[-1][2]) / 2 <= caption.x1 + 45):
                 add('HEALTHCARE_STAFF_NAME', name, 'deid_name_under_caption')
-    return out
+    return _unique(out)
 
 
 def _caption_boxes(words) -> list:
@@ -537,6 +548,8 @@ def folder_name_proposals(page, names) -> list:
     # A two-word folder name ("LE HOA") is too common to mask without context; the engine handles it.
     tokens = {t for name in names or () if len(name.split()) >= 3
               for t in (_folded(part).strip(_EDGE_PUNCT) for part in name.split()) if len(t) >= 2}
+    # The surname must be in the run: given names alone also read as clinical words ("hở VAN HAI lá").
+    surnames = {_folded(name.split()[0]).strip(_EDGE_PUNCT) for name in names or () if len(name.split()) >= 3}
     out = []
     for words in lines_of(page):
         # A label ("Tuổi:") is never part of the name; lower case is prose ("do điều trị").
@@ -549,8 +562,9 @@ def folder_name_proposals(page, names) -> list:
             else:
                 groups.append([k])
         for group in groups:
-            if len(group) >= 2:
-                run = words[group[0]:group[-1] + 1]
+            run = words[group[0]:group[-1] + 1]
+            if (len(group) >= 2 and any(_folded(words[k][4]).strip(_EDGE_PUNCT) in surnames for k in group)
+                    and not any(w[4].endswith(':') for w in run)):  # a label inside ("Thị lực: Bạch") is not a name
                 out.append(proposal('PATIENT_NAME', [w[:4] for w in run], ' '.join(w[4] for w in run), 'deid_folder_name',
                                     'Tiêu chí /deid: tên người bệnh theo tên folder'))
     return out
@@ -588,9 +602,12 @@ def ocr_proposals(page, chars, values: dict | None = None, names=None) -> list:
     """The text rules over OCR characters, for scans and photographed pages. Handwriting is not read reliably."""
     # Words the text layer already has were judged by page_proposals; a second, OCR-garbled reading of them
     # over-masks titles and labels.
-    native = [fitz.Rect(w[:4]) * page.rotation_matrix for w in page.get_text('words')]
-    words = [w for w in _words_of(chars)
-             if sum(abs(fitz.Rect(w[:4]) & box) for box in native) < .3 * abs(fitz.Rect(w[:4]))]
+    # Plain floats: fitz.Rect intersections here took ~20% of all batch time (2026-12-09 profile).
+    native = [tuple(fitz.Rect(w[:4]) * page.rotation_matrix) for w in page.get_text('words')]
+
+    def overlap(a, b):
+        return max(0.0, min(a[2], b[2]) - max(a[0], b[0])) * max(0.0, min(a[3], b[3]) - max(a[1], b[1]))
+    words = [w for w in _words_of(chars) if sum(overlap(w, box) for box in native) < .3 * overlap(w, w)]
     view = PageView(page, words)
     return _unique(header_proposals_text(view, ocr=True) + _text_proposals(view, values, names) + _ocr_code_proposals(view))
 

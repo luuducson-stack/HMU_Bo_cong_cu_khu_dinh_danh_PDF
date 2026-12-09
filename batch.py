@@ -24,13 +24,13 @@ STATE_REASONS = {
     'DUPLICATE': 'Trùng nội dung; duyệt và xuất bản gốc',
     'DELETING': 'Đang xóa dữ liệu làm việc',
 }
-CATEGORY_ORDER = ('BLOCKED', 'NOT_EXPORTABLE', 'NEEDS_EYE', 'RUNNING', 'READY_TO_APPROVE', 'RELEASED')
+CATEGORY_ORDER = ('BLOCKED', 'NOT_EXPORTABLE', 'NEEDS_EYE', 'RUNNING', 'READY_TO_APPROVE', 'APPROVED', 'RELEASED')
 
 
 class QueueLimits:
-    MAX_JOBS = 2
+    MAX_JOBS = 3
     OCR_BUDGET = 4
-    RENDER_BUDGET = 2
+    RENDER_BUDGET = 3
     WORKER_PEAK_BYTES = int(0.5 * GIB)
     PAGE_DISK_ESTIMATE_BYTES = 2 * 1024**2
     MIN_FREE_DISK_BYTES = 2 * GIB
@@ -390,7 +390,7 @@ def disk_reservation(rows):
 
 
 @contextmanager
-def queue_lock(db_path):
+def queue_lock(db_path, busy='Queue already has a running coordinator'):
     path = Path(db_path).resolve().with_suffix('.lock')
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open('a+b') as stream:
@@ -407,7 +407,7 @@ def queue_lock(db_path):
                 import fcntl
                 fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError as exc:
-            raise RuntimeError('Queue already has a running coordinator') from exc
+            raise RuntimeError(busy) from exc
         try:
             yield
         finally:
@@ -448,7 +448,8 @@ def _reap_active_workers(db_path: Path, active: dict, by_id: dict, timeout_secon
             mutated = True
             continue
         deadline = worker_timeout(row.get('pages', 1), timeout_seconds)
-        if time.monotonic() - work['started'] > deadline:
+        timed_out = code is None and time.monotonic() - work['started'] > deadline
+        if timed_out:
             work['process'].close()
             code = work['process'].process.poll()
         if code is None:
@@ -480,7 +481,8 @@ def _reap_active_workers(db_path: Path, active: dict, by_id: dict, timeout_secon
                             log_tail = lines[-1]
                     except Exception:
                         pass
-                err_msg = f'Worker stopped with exit {code}' + (f' (Gốc lỗi: {log_tail})' if log_tail else '')
+                err_msg = (f'Quá thời gian xử lý ({deadline:.0f} giây) nên đã dừng file này' if timed_out
+                           else f'Worker stopped with exit {code}' + (f' (Gốc lỗi: {log_tail})' if log_tail else ''))
                 err_record = record_error_event(
                     Path(db_path).resolve().parent.parent,
                     RuntimeError(err_msg),
@@ -488,7 +490,7 @@ def _reap_active_workers(db_path: Path, active: dict, by_id: dict, timeout_secon
                     source_file=row.get('source_name'),
                     job_id=ident,
                     queue_id=ident,
-                    root_cause=log_tail or f'Worker exit code {code}',
+                    root_cause=log_tail or ('' if timed_out else f'Worker exit code {code}'),
                 )
                 error = {**err_record, 'retryable': True}
             retry = bool(error.get('retryable')) and row['attempts'] < QueueLimits.MAX_ATTEMPTS
@@ -525,7 +527,8 @@ def _admit_pending_workers(
         work_root = Path(row['job_dir'])
         work_root.mkdir(parents=True, exist_ok=True)
         request = work_root / f'request_{attempt}.json'
-        engine.save_json(request, dict(job=row, ocr_workers=ocr_workers, render_workers=render_workers))
+        engine.save_json(request, dict(job=row, ocr_workers=ocr_workers, render_workers=render_workers,
+                                       ocr_fingerprint=engine.ocr_settings_fingerprint()))
         try:
             managed = ManagedProcess(
                 [sys.executable, '-X', 'utf8', str(Path(__file__).with_name('batch_worker.py')), '--request', str(request)],
@@ -652,7 +655,13 @@ def run_if_idle(db_path: Path, **options) -> dict:
         return {'already_running': True}
 
 
-def start_background(db_path: Path, *, jobs=2, ocr_workers=1, render_workers=1):
+def default_jobs():
+    """3 workers on 8+ logical cores (1.3-1.6x faster than 2 in the 2026-12-09 benchmark), else 2; RAM gates still apply."""
+    return 3 if (os.cpu_count() or 0) >= 8 else 2
+
+
+def start_background(db_path: Path, *, jobs=None, ocr_workers=1, render_workers=1):
+    jobs = jobs or default_jobs()
     import subprocess
     import sys
     root = Path(db_path).resolve().parent
@@ -670,7 +679,7 @@ def start_background(db_path: Path, *, jobs=2, ocr_workers=1, render_workers=1):
 @contextmanager
 def review_lock(db_path, job_id):
     row = get_job(db_path, job_id)
-    with queue_lock(Path(row['job_dir']) / 'review_operation'):
+    with queue_lock(Path(row['job_dir']) / 'review_operation', 'File đang có thao tác khác (duyệt/xuất); thử lại sau vài giây'):
         row = get_job(db_path, job_id)
         has_review = (Path(row['job_dir']) / 'review' / 'review.json').is_file()
         if row['state'] not in {'NEEDS_REVIEW', 'READY'} and not (row['state'] == 'FAILED' and has_review):
@@ -859,7 +868,7 @@ def delete_jobs(db_path, job_ids):
     if(not isinstance(job_ids, list) or not 1 <= len(job_ids) <= QueueLimits.MAX_BULK_ITEMS
             or any(not isinstance(i, str) or not re.fullmatch(r'[0-9a-f]{32}', i) for i in job_ids)):
         raise ValueError('Chọn từ 1 đến 2000 mục hợp lệ để xóa')
-    with queue_lock(Path(db_path).parent / 'delete_operation'):
+    with queue_lock(Path(db_path).parent / 'delete_operation', 'Đang xóa các mục khác; thử lại sau vài giây'):
         return _delete_jobs(db_path, job_ids)
 
 
@@ -886,7 +895,7 @@ def _delete_jobs(db_path, job_ids):
                     raise ValueError('Hủy xử lý và đợi dừng xong trước khi xóa')
                 _deletable_work_dirs(db_path, row)
                 root = Path(row['job_dir'])
-                locks.enter_context(queue_lock(root / 'review_operation'))
+                locks.enter_context(queue_lock(root / 'review_operation', 'File đang có thao tác khác (duyệt/xuất); thử lại sau vài giây'))
                 candidates.append(row)
             except (OSError, ValueError, RuntimeError) as exc:
                 skipped.append(dict(id=ident, source_name=row['source_name'] if row else ident, reason=vi_message(str(exc))))
@@ -965,6 +974,15 @@ def _mark_released(con, row, released):
     )
 
 
+def _unchanged_release(row, manifest):
+    """The earlier hand-over of this exact output, if it is still on disk: releasing it again adds no _Copy folder."""
+    prev = (row.get('result') or {}).get('release') or {}
+    out = Path(prev['output']) if prev.get('output') else None
+    if prev.get('revision') == manifest['revision'] and out and out.is_file() and _sha(out) == manifest['output_hash']:
+        return prev
+    return None
+
+
 def release_job(db_path: Path, job_id: str, *, expected_revision: int, destination: Path) -> dict:
     import engine
     from delivery import source_pdf_name, resolve_target_folder_with_copy
@@ -975,6 +993,9 @@ def release_job(db_path: Path, job_id: str, *, expected_revision: int, destinati
         if destination.is_relative_to((Path(row['job_dir']) / 'review').resolve()):
             raise ValueError('Không bàn giao vào cache nội bộ')
         filename = source_pdf_name(row['source_name'])
+        prev = _unchanged_release(row, manifest)
+        if prev:
+            return prev
         if row.get('target_folder'):
             target_f = Path(row['target_folder'])
             folder_name = target_f.name
@@ -1033,6 +1054,26 @@ def _blocking_issues(db_path, candidate):
     return [dict(page=i['page'], kind=i['kind'], reason=i.get('reason', 'unreadable_page')) for i in issues if not i['resolved']]
 
 
+def _merge_loose_release(staging, dest, manifests, reports):
+    """Move staged loose PDFs into dest and add them to dest's manifest/qc lists (the patient folders keep theirs)."""
+    import engine
+    for name, entries in (('manifest.json', manifests), ('qc.json', reports)):
+        try:
+            old = json.loads((dest / name).read_text(encoding='utf8'))['files']
+        except (OSError, ValueError, KeyError, TypeError):
+            old = []
+        if name == 'manifest.json':
+            new_files = {e['file'] for e in entries}
+            old = [e for e in old if e.get('file') not in new_files]
+        engine.save_json(staging / name, dict(files=old + entries))
+    for f in sorted(staging.rglob('*.pdf')):
+        out = dest / f.relative_to(staging)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        os.replace(f, out)
+    for name in ('manifest.json', 'qc.json'):
+        os.replace(staging / name, dest / name)
+
+
 def release_folder(db_path, paths, destination):
     import engine
     from collections import Counter
@@ -1066,6 +1107,14 @@ def release_folder(db_path, paths, destination):
     with ExitStack() as locks:
         for candidate in rows:
             try:
+                if candidate['state'] == 'DUPLICATE':
+                    # Say where the original is: it may sit in another patient's folder and is exported only there.
+                    try:
+                        original = Path(get_job(db_path, candidate['duplicate_of'])['source_path'])
+                        where = str(original.relative_to(original.parents[1]))
+                    except (KeyError, ValueError, TypeError, IndexError):
+                        where = 'một file khác'
+                    raise ValueError('Trùng nội dung với ' + where + '; chỉ bản gốc được xuất. Nếu cần ở cả hai folder, chép tay bản đã xuất.')
                 if candidate['state'] not in {'NEEDS_REVIEW', 'READY'}:
                     raise ValueError(STATE_REASONS.get(candidate['state'], 'Đang xử lý; chờ PDF và QC hoàn tất'))
                 row = locks.enter_context(review_lock(db_path, candidate['id']))
@@ -1082,8 +1131,12 @@ def release_folder(db_path, paths, destination):
             groups = {}
             for item in approved:
                 row, pdf, manifest, report, name = item
+                src = Path(row['source_path']).resolve()
                 if row.get('target_folder'):
                     p_name = Path(row['target_folder']).name
+                    # Keep sub-folders inside the patient folder ("<id>_<TÊN>/Phiếu/x.pdf") instead of flattening.
+                    home = next((a for a in src.parents[1:] if a.name == p_name), None)
+                    item = (*item, src.parent.relative_to(home) if home else Path())
                 else:
                     src = Path(row['source_path']).resolve()
                     p_name = None
@@ -1101,12 +1154,18 @@ def release_folder(db_path, paths, destination):
                             break
                     if not p_name:
                         p_name = src.parent.name
+                    item = (*item, Path())
                 groups.setdefault(p_name, []).append(item)
 
             for group_name, group_items in groups.items():
-                expected_names = [name for _, _, _, _, name in group_items]
-                name_counts = Counter(name.casefold() for _, _, _, _, name in group_items)
-                target_folder, copied, copied_from = resolve_target_folder_with_copy(dest, group_name, expected_names)
+                expected_names = [name for _, _, _, _, name, _ in group_items]
+                name_counts = Counter((sub / name).as_posix().casefold() for _, _, _, _, name, sub in group_items)
+                # PDFs lying directly in Data_Root go straight into Data_Deidentified, beside the patient folders.
+                loose = group_name == dest.name
+                if loose:
+                    target_folder, copied, copied_from = dest, False, None
+                else:
+                    target_folder, copied, copied_from = resolve_target_folder_with_copy(dest, group_name, expected_names)
                 if copied:
                     comparisons.append({
                         "source_folder": group_name,
@@ -1122,9 +1181,15 @@ def release_folder(db_path, paths, destination):
                     group_manifests = []
                     group_reports = []
                     group_exported = []
-                    for row, pdf, manifest, report, name in group_items:
-                        rel_path = Path(row['id'], name) if name_counts[name.casefold()] > 1 else Path(name)
+                    for row, pdf, manifest, report, name, sub in group_items:
+                        rel_path = sub / name
+                        if name_counts[rel_path.as_posix().casefold()] > 1 or (loose and (dest / rel_path).exists()):
+                            rel_path = sub / row['id'] / name
                         target_file = staging / rel_path
+                        longest = max(len(str(target_file)), len(str(target_folder / rel_path)))
+                        if os.name == 'nt' and longest >= 250:
+                            raise ValueError(f'Đường dẫn xuất quá dài ({longest} ký tự, Windows giới hạn 260): '
+                                             'chọn thư mục nhận có đường dẫn ngắn hơn, ví dụ C:\\HMU_XUAT')
                         target_file.parent.mkdir(parents=True, exist_ok=True)
                         shutil.copyfile(pdf, target_file)
                         if _sha(target_file) != manifest['output_hash']:
@@ -1133,15 +1198,17 @@ def release_folder(db_path, paths, destination):
                         group_reports.append({**report, 'case_id': manifest['case_id']})
                         group_exported.append((row, manifest, target_folder / rel_path))
 
-                    engine.save_json(staging / 'manifest.json', dict(files=group_manifests))
-                    engine.save_json(staging / 'qc.json', dict(files=group_reports))
-
-                    if target_folder.exists():
-                        try:
-                            target_folder.rmdir()
-                        except OSError:
-                            pass
-                    staging.rename(target_folder)
+                    if loose:
+                        _merge_loose_release(staging, dest, group_manifests, group_reports)
+                    else:
+                        engine.save_json(staging / 'manifest.json', dict(files=group_manifests))
+                        engine.save_json(staging / 'qc.json', dict(files=group_reports))
+                        if target_folder.exists():
+                            try:
+                                target_folder.rmdir()
+                            except OSError:
+                                pass
+                        staging.rename(target_folder)
 
                     for row, manifest, out_p in group_exported:
                         exported.append(dict(id=row['id'], output=str(out_p)))
@@ -1151,14 +1218,14 @@ def release_folder(db_path, paths, destination):
                             revision=manifest['revision'],
                         )
                     target_folders_created.append(target_folder)
+                    # Mark each group as soon as it is on disk: a later group failing must not leave it unrecorded.
+                    with _db(db_path) as con:
+                        for row, manifest, _ in group_exported:
+                            _mark_released(con, row, released_info[row['id']])
                 finally:
                     if (staging.exists() and staging.resolve().parent == staging_parent
                             and not staging.is_symlink() and not staging.is_junction()):
                         shutil.rmtree(staging)
-
-            with _db(db_path) as con:
-                for row, _, manifest, _, _ in approved:
-                    _mark_released(con, row, released_info[row['id']])
 
     folder = target_folders_created[0] if len(target_folders_created) == 1 else (dest if target_folders_created else None)
     return dict(
@@ -1206,7 +1273,9 @@ def _warning_entry(row):
             if not qc['structural_ok'] or qc['pages_checked'] != qc['pages_expected']:
                 entry['reason'] = 'QC còn cảnh báo chưa xử lý hoặc kiểm tra thiếu trang'
             else:
-                entry['category'] = 'BLOCKED' if entry['issues'] else 'NEEDS_EYE' if entry['scan_pages'] else 'READY_TO_APPROVE'
+                # Every page approved (by hand or by the workspace approval): waiting only for export.
+                entry['category'] = ('BLOCKED' if entry['issues'] else 'APPROVED' if all(p.get('reviewed') for p in review['pages'])
+                                     else 'NEEDS_EYE' if entry['scan_pages'] else 'READY_TO_APPROVE')
         except (OSError, ValueError, RuntimeError, KeyError) as exc:
             entry['reason'] = vi_message(str(exc))
     return entry, binding

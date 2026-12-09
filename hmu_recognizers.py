@@ -1,4 +1,5 @@
 import base64
+import functools
 import pathlib
 import re
 import unicodedata
@@ -108,6 +109,7 @@ def _protected(span_text: str) -> bool:
 def _fold(s: str) -> str:
     return re.sub(r"\s+", " ", s.strip().lower())
 
+@functools.lru_cache(maxsize=65536)  # called 60k-300k times per file on the same few words
 def _strip_accents(s: str) -> str:
     s = s.replace("đ", "d").replace("Đ", "D").replace("ø", "o").replace("Ø", "O").replace("å", "a").replace("Å", "A").replace("ä", "a").replace("Ä", "A").replace("ö", "o").replace("Ö", "O").replace("ü", "u").replace("Ü", "U")
     return "".join(c for c in unicodedata.normalize("NFD", s) if not unicodedata.combining(c))

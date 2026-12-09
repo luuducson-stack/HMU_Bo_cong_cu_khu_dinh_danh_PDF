@@ -62,7 +62,7 @@ class WorkspaceIssuesTests(WorkspaceFixture):
         rev = engine.approve_all_pages(self.review_dir(self.ids['b']))['revision']
         batch.resolve_finding(self.db, self.ids['b'], expected_revision=rev, finding_id='f1', reason='Đã xem vùng', reviewer='BS A')
         self.assertNotEqual(batch.workspace_issues(self.db, self.data_root)['digest'], before)
-        self.assertEqual(self.entry(self.ids['b'])['category'], 'READY_TO_APPROVE')
+        self.assertEqual(self.entry(self.ids['b'])['category'], 'APPROVED')
 
     def test_digest_changes_when_the_exported_pdf_is_replaced(self):
         before = batch.workspace_issues(self.db, self.data_root)
@@ -282,7 +282,10 @@ class ApproveWorkspaceTests(WorkspaceFixture):
 
     def test_second_approval_does_not_forget_accepted_warnings(self):
         self.approve(self.ready())
-        self.approve(batch.workspace_issues(self.db, self.data_root))
+        info = batch.workspace_issues(self.db, self.data_root)
+        self.assertEqual(info['counts']['APPROVED'], 3)  # approved files wait for export, not for a second approval
+        with self.assertRaisesRegex(ValueError, 'Không có file nào để duyệt'):
+            self.approve(info)
         self.assertEqual(self.labels()['b.pdf'], 'ACCEPTED_WARNINGS')
 
     def test_note_only_revision_bump_keeps_the_bulk_label(self):
@@ -369,7 +372,7 @@ class ApproveWorkspaceTests(WorkspaceFixture):
         marker = self.review_dir(self.ids['b']).parent / 'workspace_approval_private.json'
         before = marker.read_bytes()
         info = batch.workspace_issues(self.db, self.data_root)
-        with self.failing_commit(self.ids['b']):
+        with self.failing_commit(self.ids['b']), self.assertRaisesRegex(ValueError, 'Không có file nào để duyệt'):
             self.approve(info)
         self.assertEqual(json.loads(marker.read_bytes()), json.loads(before))
         self.assertEqual(self.labels()['b.pdf'], 'ACCEPTED_WARNINGS')
@@ -448,6 +451,72 @@ class ApproveWorkspaceTests(WorkspaceFixture):
         out = self.approve(batch.workspace_issues(self.db, self.data_root))
         self.assertEqual([s['id'] for s in out['skipped']], [self.ids['a']])
         self.assertIn('## Không duyệt', Path(out['report']).read_text(encoding='utf8'))
+
+
+class ReleaseRobustnessTests(WorkspaceFixture):
+    """Export edge cases found by the 2026-12-09 functional test (synthetic PDFs only)."""
+    approve = ApproveWorkspaceTests.approve
+
+    def approved(self):
+        while (row := batch.claim_next(self.db)):
+            batch.finish_worker(self.db, row['id'], self.process(row))
+        info = batch.workspace_issues(self.db, self.data_root)
+        return self.approve(info)
+
+    def dest(self):
+        return Path(self.ws['data_deidentified'])
+
+    def test_loose_pdf_in_data_root_goes_beside_the_patient_folders(self):
+        from delivery import preclone_patient_folders
+        loose = make_pdf(self.data_root / 'loose.pdf', 'Phieu le')
+        pre = preclone_patient_folders([self.data_root], self.dest(), data_root=self.data_root)
+        batch.enqueue(self.db, [loose], target_folders=pre['mappings'])
+        self.approved()
+        res = batch.release_folder(self.db, [str(self.data_root)], self.dest())
+        self.assertEqual((len(res['exported']), res['pending']), (4, []))
+        self.assertTrue((self.dest() / 'loose.pdf').is_file())
+        self.assertTrue((self.dest() / '9900000001_NGUYEN_VAN_A' / 'a.pdf').is_file())
+        files = json.loads((self.dest() / 'manifest.json').read_text(encoding='utf8'))['files']
+        self.assertEqual([f['file'] for f in files], ['loose.pdf'])
+        self.assertFalse(list(self.dest().glob('.pending_*')))
+
+    def test_a_failing_group_keeps_earlier_groups_recorded(self):
+        self.approved()
+        other = self.data_root / '9900000002_TRAN_THI_B'
+        self.add_processed(make_pdf(other / 'x.pdf', 'Phieu x'))
+        self.approve(batch.workspace_issues(self.db, self.data_root))
+        out, real = self.root / 'out', batch.shutil.copyfile
+        def flaky(src, dst, *a, **k):
+            if '.pending_9900000002' in str(dst):
+                raise OSError(13, 'simulated lock')
+            return real(src, dst, *a, **k)
+        with patch('shutil.copyfile', flaky), self.assertRaises(OSError):
+            batch.release_folder(self.db, [str(self.data_root)], out)
+        self.assertTrue(batch.get_job(self.db, self.ids['a'])['result'].get('release'))
+        self.assertEqual(sorted(p.name for p in out.iterdir()), ['9900000001_NGUYEN_VAN_A'])  # no .pending_ left
+
+    def test_releasing_the_same_file_twice_reuses_the_hand_over(self):
+        self.approved()
+        with batch._db(self.db) as con:
+            con.execute('UPDATE jobs SET target_folder=? WHERE id=?', (str(self.dest() / '9900000001_NGUYEN_VAN_A'), self.ids['a']))
+        rev = json.loads((self.review_dir(self.ids['a']) / 'review.json').read_text(encoding='utf8'))['revision']
+        first = batch.release_job(self.db, self.ids['a'], expected_revision=rev, destination=self.root / 'delivered')
+        again = batch.release_job(self.db, self.ids['a'], expected_revision=rev, destination=self.root / 'delivered')
+        self.assertEqual(first, again)
+        self.assertEqual([p.name for p in (self.root / 'delivered').iterdir()], ['9900000001_NGUYEN_VAN_A'])
+
+    def test_sub_folders_inside_a_patient_folder_are_kept(self):
+        from delivery import preclone_patient_folders
+        nested = make_pdf(self.folder / 'Phieu' / 'a.pdf', 'Phieu long')
+        pre = preclone_patient_folders([self.data_root], self.dest(), data_root=self.data_root)
+        batch.enqueue(self.db, [nested], target_folders=pre['mappings'])
+        with batch._db(self.db) as con:
+            con.execute('UPDATE jobs SET target_folder=?', (str(self.dest() / '9900000001_NGUYEN_VAN_A'),))
+        self.approved()
+        batch.release_folder(self.db, [str(self.data_root)], self.dest())
+        home = self.dest() / '9900000001_NGUYEN_VAN_A'
+        self.assertTrue((home / 'Phieu' / 'a.pdf').is_file())
+        self.assertTrue((home / 'a.pdf').is_file())
 
 
 class WorkspaceHttpTests(unittest.TestCase):

@@ -698,6 +698,13 @@ class EngineIntegrationTests(unittest.TestCase):
         row = {'source_path': str(save_source(folder / 'a.pdf', [(40, 200, 'Phieu')]))}
         self.assertIn('XN2603-0815', batch_worker.folder_deid_values(row)['MEDICAL_RECORD_ID'])
 
+    def test_file_in_a_sub_folder_keeps_its_patient_folder(self):
+        folder = self.root / 'Data_Root' / '9900000001_NGUYEN_VAN_A'
+        save_source(folder / 'b.pdf', [(40, 200, 'Ma so benh pham: XN2603-0815')])
+        row = {'source_path': str(save_source(folder / 'Phieu' / 'a.pdf', [(40, 200, 'Phieu')]))}
+        self.assertIn('XN2603-0815', batch_worker.folder_deid_values(row)['MEDICAL_RECORD_ID'])
+        self.assertTrue(batch_worker.folder_seeds(row))
+
     def test_non_patient_folder_gets_no_folder_values(self):
         row = {'source_path': str(save_source(self.root / 'input' / 'a.pdf', [(40, 200, 'Ma NB: 9900000001')]))}
         self.assertIsNone(batch_worker.folder_deid_values(row))
@@ -1006,7 +1013,10 @@ class LabelledPiiTests(unittest.TestCase):
                                ('09:36 30/03/2026, Nguyen Phuc Minh', ['Nguyen', 'Phuc', 'Minh']),
                                ('Y kien lanh dao khoa Ths.BS Le Minh Hang', ['Le', 'Minh', 'Hang']),
                                ('lien he SDT BS Van 0912345678 gio hanh chinh', ['0912345678']),
-                               ('DT: 0912.345.678', ['0912.345.678'])):
+                               ('DT: 0912.345.678', ['0912.345.678']),
+                               ('Lien he nguoi nha (0987654321) khi can', ['(0987654321)']),
+                               ('Hotline +84 912 345 678', ['+84', '912', '345', '678']),
+                               ('Goi 0912 345 678 de hen', ['0912', '345', '678'])):
             self.assertEqual(self.masked((40, 300, text)), expected, text)
 
     def test_role_labels_leave_captions_and_clinical_text(self):
@@ -1077,6 +1087,11 @@ class FolderNameAndPhotoTests(unittest.TestCase):
         self.assertEqual(found, ['KIM VAN NGHIEM', 'NGUYEN TUOI', 'Kim Van Nghiem'])
         self.assertEqual(d.folder_name_proposals(p, ['KIM NGHIÊM']), [])  # two words need context
 
+    def test_given_names_alone_and_labels_are_not_the_folder_name(self):
+        """2026-12-09: "hở VAN HAI lá" and "Thị lực: Bạch" were masked for folders NGUYỄN VĂN HẢI / ... THỊ BẠCH."""
+        doc, p = page_with([(40, 100, 'Ho VAN HAI La nhe'), (40, 130, 'Thi luc: Bach noi')])
+        self.assertEqual(d.folder_name_proposals(p, ['NGUYỄN VĂN HẢI', 'TRẦN THỊ BẠCH']), [])
+
     def test_garbled_ocr_header_and_name_on_a_photo(self):
         doc, p = page_with()
         chars = ocr_chars((40, 20, 'So Y TE TINH NINH'), (40, 40, 'BCNH VIC.N DA KHOA'), (40, 200, 'ten benh: NGUYEN TUOI'),
@@ -1086,6 +1101,15 @@ class FolderNameAndPhotoTests(unittest.TestCase):
 
 
 class ConfirmedNameRepeatTests(unittest.TestCase):
+    def test_validated_rules_are_selected_except_risky_shapes(self):
+        from types import SimpleNamespace as F
+        ok = lambda rule, text: engine.validated_name_rule(F(rule=rule, text=text, review_status='CONTEXT_REQUIRED'))
+        self.assertTrue(ok('memorized_staff_mid_given:x', 'Thị Lan'))
+        self.assertFalse(ok('memorized_staff_mid_given:x', 'Van Hai'))  # also "hở van hai lá"
+        self.assertTrue(ok('v20_title_name', 'Nguyen Van An'))
+        self.assertFalse(ok('v20_title_name:FIELD_GEOMETRY_REQUIRED_REVIEW', 'Nguyen Van An'))
+        self.assertFalse(ok('memorized_patient_given_signature', 'Thị Lan'))  # 75% in dot16: stays for review
+
     def test_a_name_selected_once_is_selected_where_it_was_only_proposed(self):
         def q(kind, text, selected, **extra):
             return dict(kind=kind, text=text, selected=selected, rule='r', **extra)
@@ -1096,6 +1120,13 @@ class ConfirmedNameRepeatTests(unittest.TestCase):
         pages[1]['proposals'].append(q('PERSON_NAME_UNCLASSIFIED', 'Lê văn an', False))  # prose, not a name
         engine.select_confirmed_name_repeats(pages)
         self.assertEqual([p['selected'] for p in pages[1]['proposals']], [True, False, False, False, False])
+
+    def test_names_joined_by_nbsp_still_match(self):
+        """Engine proposal text puts U+00A0 between words; dropping it made every name one word."""
+        pages = [{'proposals': [dict(kind='HEALTHCARE_STAFF_NAME', text='Lê Văn An', selected=True, rule='r')]},
+                 {'proposals': [dict(kind='HEALTHCARE_STAFF_NAME', text='Lê Văn An', selected=False, rule='r')]}]
+        engine.select_confirmed_name_repeats(pages)
+        self.assertTrue(pages[1]['proposals'][0]['selected'])
 
 
 class ScanAndRotatedTests(unittest.TestCase):
