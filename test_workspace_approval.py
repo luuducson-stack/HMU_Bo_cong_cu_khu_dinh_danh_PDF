@@ -110,7 +110,7 @@ class WorkspaceIssuesTests(WorkspaceFixture):
             self.assertEqual(self.entry(ident)['category'], 'NOT_EXPORTABLE')
             self.assertTrue(self.entry(ident)['reason'])
 
-    def test_rotated_page_needs_eye_and_crop_shows_the_box(self):
+    def test_rotated_page_with_text_needs_no_eye_and_crop_shows_the_box(self):
         batch.cancel_job(self.db, self.ids['c'])  # claim_next is FIFO
         source = make_pdf(self.folder / 'r.pdf', 'Phieu xoay')
         with fitz.open(source) as doc:
@@ -118,7 +118,8 @@ class WorkspaceIssuesTests(WorkspaceFixture):
             doc.saveIncr()
         ident = self.add_processed(source)
         self.block(ident, findings=[])
-        self.assertEqual((self.entry(ident)['category'], self.entry(ident)['scan_pages']), ('NEEDS_EYE', [1]))
+        # dot18: the /deid rules read rotated text layers, so such a page is no scan.
+        self.assertEqual((self.entry(ident)['category'], self.entry(ident)['scan_pages']), ('READY_TO_APPROVE', []))
         self.block(ident)
         pix = fitz.Pixmap(batch.issue_crop_png(self.db, ident, 'f1'))
         red = [(x, y) for y in range(pix.height) for x in range(pix.width)
@@ -147,13 +148,25 @@ class WorkspaceIssuesTests(WorkspaceFixture):
         self.block(ident, findings=[])
         return ident
 
-    def test_page_without_native_text_needs_eye(self):
-        entry = self.entry(self.add_scan('s'))
-        self.assertEqual((entry['category'], entry['scan_pages']), ('NEEDS_EYE', [1]))
+    def forget_scan_rules(self, ident):
+        """As if prepared before the scan rules (dot18): the page has no scan_mode; QC still matches the review."""
+        from output_qc import content_digest
+        review = engine.ensure_job(self.review_dir(ident))
+        for page in review['pages']:
+            page.pop('scan_mode', None)
+        engine.save_json(self.review_dir(ident) / 'review.json', review)
+        self.block(ident, findings=[], content_sha256=content_digest(review))
 
-    def test_scan_with_a_thin_text_layer_needs_eye(self):
-        entry = self.entry(self.add_scan('s', image=(0, 0, 375, 225), text='Trang 1'))  # exactly 75% x 75%
-        self.assertEqual((entry['category'], entry['scan_pages']), ('NEEDS_EYE', [1]))
+    def test_page_without_native_text_needs_eye_unless_the_scan_rules_ran(self):
+        ident = self.add_scan('s')
+        self.assertEqual((self.entry(ident)['category'], self.entry(ident)['scan_pages']), ('READY_TO_APPROVE', []))
+        self.forget_scan_rules(ident)
+        self.assertEqual((self.entry(ident)['category'], self.entry(ident)['scan_pages']), ('NEEDS_EYE', [1]))
+
+    def test_scan_with_a_thin_text_layer_needs_eye_unless_the_scan_rules_ran(self):
+        ident = self.add_scan('s', image=(0, 0, 375, 225), text='Trang 1')  # exactly 75% x 75%
+        self.forget_scan_rules(ident)
+        self.assertEqual((self.entry(ident)['category'], self.entry(ident)['scan_pages']), ('NEEDS_EYE', [1]))
 
     def test_image_narrower_than_a_scan_needs_no_eye(self):
         entry = self.entry(self.add_scan('s', image=(0, 0, 500, 200), text='Trang 1'))  # full width, 67% high
@@ -232,6 +245,7 @@ class ApproveWorkspaceTests(WorkspaceFixture):
         with patch.object(engine, 'ocr_pdf_pages', return_value={1: ('', [])}):
             ident = self.add_processed(source)
         self.block(ident, findings=[])
+        WorkspaceIssuesTests.forget_scan_rules(self, ident)
         out = self.approve(batch.workspace_issues(self.db, self.data_root))
         self.assertIn((ident, batch.SCAN_PAGES_REASON), [(s['id'], s['reason']) for s in out['skipped']])
         self.assertIn(batch.SCAN_PAGES_REASON, Path(out['report']).read_text(encoding='utf8'))

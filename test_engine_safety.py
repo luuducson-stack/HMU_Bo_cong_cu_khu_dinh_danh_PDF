@@ -738,7 +738,8 @@ class EngineSafetyTests(unittest.TestCase):
     def test_mixed_page_ocr_finds_scanned_name(self):
         d=fitz.open();p=d.new_page(width=600,height=400);p.insert_text((50,80),'Ho ten: TRAN THI BAN',fontsize=16);pix=p.get_pixmap(dpi=200);d.close()
         src=self.root/'mixed.pdf';d=fitz.open();p=d.new_page(width=600,height=500);p.insert_text((20,20),'Header');p.insert_image(fitz.Rect(0,50,600,450),stream=pix.tobytes('png'));d.save(src);d.close()
-        data=e.prepare(src,self.root/'mixedjob');self.assertTrue(data['pages'][0]['ocr_used']);self.assertTrue(any('TRAN THI BAN' in q['text'].upper() for q in data['pages'][0]['proposals']))
+        with patch.object(e.deid_rules,'scan_mode',return_value='OCR_RULES'):data=e.prepare(src,self.root/'mixedjob')  # a readable scan
+        self.assertTrue(data['pages'][0]['ocr_used']);self.assertTrue(any('TRAN THI BAN' in q['text'].upper() for q in data['pages'][0]['proposals']))
     def test_safe_watermark_does_not_hide_unsafe_second_stream(self):
         src=self.pdf(watermark=True)
         with fitz.open(src) as doc:

@@ -342,5 +342,13 @@ const sent=[];vm.runInContext('loadBatchQcOriginal=loadBatchQc',ctx);ctx.fetch=a
  assert.ok(openPathPayload, 'testFailedBatchFile must call /open_path when can_open is false');
  assert.equal(openPathPayload.path, 'E:/HoSo/loi_mo_file_1.pdf');
 
+ // dot18: an edited, not yet re-exported file says what to do instead of failing the request.
+ ctx.fetch=async()=>({ok:true,json:async()=>({stale:true,issues:[],message:'Cần xuất lại. Bấm X (Xuất PDF thử) để xuất và kiểm lại.'})});
+ vm.runInContext("queueId='edited';data={job_id:'e',revision:3,pages:[]};batchIssues=[{id:'old'}]",ctx);
+ await vm.runInContext('loadBatchQc()',ctx);
+ assert.equal(vm.runInContext('batchIssues.length',ctx),0);
+ assert.match(ctx.document.getElementById('qcStatus').textContent,/Xuất PDF thử/);
+ assert.ok(ctx.document.getElementById('download').classList.contains('hide'));
+
  console.log('Batch UI save-before-switch and stale-QC guards: PASS');
 })().catch(e=>{console.error(e);process.exitCode=1});

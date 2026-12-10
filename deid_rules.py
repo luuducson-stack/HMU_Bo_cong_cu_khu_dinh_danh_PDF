@@ -620,3 +620,82 @@ def page_proposals(page, values: dict | None = None, names=None) -> list:
     # The header rules come first, so a logo that is also barcode-shaped stays HOSPITAL_LOGO.
     return _unique(header_proposals(page) + code_image_proposals(page) + _text_proposals(page, values, names)
                    + caption_ink_proposals(page))
+
+
+# Scan and photo pages (dot18). The text rules can vouch only for what OCR reads off a flat printed scan.
+SCAN_MIN_TEXT = 150  # letters and digits OCR must read: handwriting and photographed ECG strips give a few dozen
+SCAN_MIN_PAPER = .6  # paper-white share of a flat scan; dot18 photos (desk, screen, shadow) had 0.12-0.49
+_ID_DOCUMENT = re.compile(r'can cuoc|chung minh nhan dan|identity card|citizen identity|\bidentity\b[\s\S]*\bcitizen\b'
+                          r'|\bcitizen\b[\s\S]*\bidentity\b')
+# On a flat scan the rules cannot tell a name from a heading by layout alone: every person candidate is masked.
+SCAN_AUTO_KINDS = {'PATIENT_NAME', 'RELATIVE_NAME', 'HEALTHCARE_STAFF_NAME', 'PERSON_NAME', 'PERSON_NAME_UNCLASSIFIED',
+                   'DATE_OF_BIRTH', 'YEAR_OF_BIRTH', 'ADDRESS_VN', 'PHONE_NUMBER_VN', 'CONTACT_PHONE', 'NATIONAL_ID',
+                   'HEALTH_INSURANCE_ID', 'EMAIL'}
+
+
+def is_scan_page(page, native_length) -> bool:
+    """No text layer, or a page-sized image under a thin one. A rotated page with text is not one: the rules read it."""
+    if native_length == 0:
+        return True
+    return any(r.width >= .75 * page.rect.width and r.height >= .75 * page.rect.height
+               for r in (fitz.Rect(i['bbox']) * page.rotation_matrix & page.rect for i in page.get_image_info()))
+
+
+def _paper_share(page) -> float:
+    pix = page.get_pixmap(dpi=30, colorspace=fitz.csRGB, alpha=False)
+    s = pix.samples
+    return sum(min(px) >= 200 for px in zip(s[0::3], s[1::3], s[2::3])) / max(1, len(s) // 3)
+
+
+def scan_mode(page, text) -> str:
+    """'FULL_MASK' for a scan page the rules cannot vouch for: OCR reads little (handwriting, strips), it is a photo
+    rather than a flat scan, or it shows an identity card. 'OCR_RULES' for a flat printed scan."""
+    if sum(c.isalnum() for c in text) < SCAN_MIN_TEXT or _ID_DOCUMENT.search(_folded(text)):
+        return 'FULL_MASK'
+    return 'OCR_RULES' if _paper_share(page) >= SCAN_MIN_PAPER else 'FULL_MASK'
+
+
+def full_page_proposal(page) -> dict:
+    r = page.rect
+    return proposal('SCAN_PAGE', [(r.x0 + .01, r.y0 + .01, r.x1 - .01, r.y1 - .01)],
+                    'Trang ảnh chụp/viết tay/giấy tờ tùy thân: che toàn trang', 'scan_full_page',
+                    'Quy tắc trang scan: OCR không đọc đủ hoặc là ảnh chụp, không xác nhận được đã che sạch')
+
+
+def scan_color_ink_proposals(page) -> list:
+    """Stamps and pen signatures on a flat scan: blobs of saturated colour, where printed forms are black."""
+    dpi, cell = 40, 4  # a cell is 4 px = 7.2 pt
+    pix = page.get_pixmap(dpi=dpi, colorspace=fitz.csRGB, alpha=False)  # display coordinates
+    width, height, s = pix.width, pix.height, pix.samples
+    cols, rows = -(-width // cell), -(-height // cell)
+    counts = [0] * (cols * rows)
+    for k, px in enumerate(zip(s[0::3], s[1::3], s[2::3])):
+        if max(px) - min(px) >= 70:
+            y, x = divmod(k, width)
+            counts[y // cell * cols + x // cell] += 1
+    marked = {i for i, n in enumerate(counts) if n >= 2}
+    scale, out, seen = 72 / dpi, [], set()
+    for start in sorted(marked):
+        if start in seen:
+            continue
+        stack, cells = [start], []
+        seen.add(start)
+        while stack:
+            i = stack.pop()
+            cells.append(i)
+            r, c = divmod(i, cols)
+            for dr in (-1, 0, 1):
+                for dc in (-1, 0, 1):
+                    j = (r + dr) * cols + c + dc
+                    if 0 <= r + dr < rows and 0 <= c + dc < cols and j in marked and j not in seen:
+                        seen.add(j)
+                        stack.append(j)
+        ys, xs = zip(*(divmod(i, cols) for i in cells))
+        box = fitz.Rect(min(xs) * cell * scale - 3, min(ys) * cell * scale - 3,
+                        (max(xs) + 1) * cell * scale + 3, (max(ys) + 1) * cell * scale + 3) & page.rect
+        # Specks are noise; a colour picture both sides >= 200pt is clinical (the /deid image criterion).
+        if min(box.width, box.height) < 10 or min(box.width, box.height) >= 200:
+            continue
+        out.append(proposal('SIGNATURE_IMAGE', [box], 'Dấu/chữ ký màu trên trang scan', 'deid_scan_color_ink',
+                            'Quy tắc trang scan: mực màu (dấu đỏ, chữ ký bút xanh)'))
+    return out

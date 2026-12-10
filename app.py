@@ -549,7 +549,11 @@ def create_server(root: Path, active: Path | None = None, port: int = 0, repo_di
                     if path in {'/batch/qc','/batch/pdf','/batch/preview'}:
                         row=batch.get_job(batch_db,q.get('queue_id',[''])[0])
                         with batch.review_lock(batch_db,row['id']):
-                            review,qc,pdf=batch.current_verification(row,int(q.get('revision',['-1'])[0]))
+                            try:review,qc,pdf=batch.current_verification(row,int(q.get('revision',['-1'])[0]))
+                            except batch.StaleOutput as exc:
+                                if path!='/batch/qc':raise
+                                # Expected after a hand edit: say what to do, not an HTTP error.
+                                self.send(200,dict(stale=True,issues=[],message=str(exc)+'. Bấm X (Xuất PDF thử) để xuất và kiểm lại.'));return
                             if path=='/batch/qc':
                                 issues,_,_=batch.review_issues(row,qc)
                                 released=row['result'].get('release',{}) if row['state']=='READY' else {}

@@ -189,6 +189,21 @@ class AppTests(unittest.TestCase):
   self.assertEqual(batch.get_job(db,ids[0])['state'],'READY')
   code,qc=self.req('GET',f"/batch/qc?queue_id={ids[0]}&revision={saved['revision']}")
   self.assertEqual(code,200,qc);self.assertEqual(qc['filename'],Path(released['output']).name)
+ def test_batch_qc_after_unexported_edits_is_stale_not_an_error(self):
+  """dot18: a file masked by hand and saved returned HTTP 400 until re-exported."""
+  import batch,batch_worker
+  from unittest.mock import patch
+  source=self.root/'case.pdf'
+  with fitz.open() as doc:
+   doc.new_page(width=300,height=250).insert_text((20,50),'Clinical stable');doc.save(source)
+  db=self.root/'jobs'/'batch'/'queue.sqlite3';ident=batch.enqueue(db,[source])[0];row=batch.claim_next(db)
+  with patch('output_qc.ocr_pdf_pages',return_value={1:('Clinical stable',[])}):result=batch_worker.process_job(row,ocr_workers=1,render_workers=1)
+  batch.set_stage_result(db,ident,expected_state='PREPARING',result=result)
+  code,state=self.req('POST','/batch/open_job',{'queue_id':ident});self.assertEqual(code,200,state)
+  d=state['review'];d['pages'][0]['manual_rects']=[[10,10,60,30]]
+  code,saved=self.req('POST','/save',d);self.assertEqual(code,200,saved)
+  code,qc=self.req('GET',f"/batch/qc?queue_id={ident}&revision={saved['revision']}")
+  self.assertEqual(code,200,qc);self.assertTrue(qc['stale']);self.assertEqual(qc['issues'],[]);self.assertIn('Xuất PDF thử',qc['message'])
  def setUp(self):
   self.tmp=tempfile.TemporaryDirectory(); self.root=Path(self.tmp.name)
   self.server=app.create_server(self.root/'jobs',None,0);self.thread=threading.Thread(target=self.server.serve_forever,daemon=True);self.thread.start()
