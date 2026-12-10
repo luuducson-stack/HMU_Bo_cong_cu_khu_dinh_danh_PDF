@@ -119,6 +119,17 @@ class QueueDeletionTests(QueueFixture):
             with self.subTest(ids=ids),self.assertRaises(ValueError):batch.delete_jobs(self.db,ids)
         self.assertTrue(work.exists());self.assertEqual(batch.get_job(self.db,ident)['state'],'QUEUED')
 
+    def test_work_of_another_tool_folder_is_kept_and_the_reason_says_where(self):
+        """dot18: the tool folder was copied; its queue still pointed at the old folder's work, so every delete was
+        refused with a reason nobody understood."""
+        ident,_,_=self.enqueue('a.pdf')
+        other=self.root/'ban_khac'/'batch'/'jobs'/ident;other.mkdir(parents=True)
+        with batch._db(self.db) as con:con.execute('UPDATE jobs SET job_dir=? WHERE id=?',(str(other),ident))
+        out=batch.delete_jobs(self.db,[ident])
+        self.assertEqual(out['deleted'],[]);self.assertTrue(other.exists())
+        self.assertIn('thư mục công cụ khác',out['skipped'][0]['reason'])
+        self.assertIn(str(other.parent.parent.parent),out['skipped'][0]['reason'])
+
     def test_delete_cleans_old_generations_of_same_job_only(self):
         ident,source,original=self.enqueue('a.pdf')
         current=original.with_name(ident+'_0123456789abcdef');current.mkdir();(current/'cache.txt').write_bytes(b'new cache')

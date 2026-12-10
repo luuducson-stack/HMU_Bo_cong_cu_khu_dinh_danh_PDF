@@ -687,6 +687,10 @@ def review_lock(db_path, job_id):
         yield row
 
 
+class StaleOutput(ValueError):
+    """The exported PDF no longer matches the review (edited, or new code): export and check again."""
+
+
 def current_verification(row, expected_revision):
     import engine
     from output_qc import content_digest, verifier_fingerprint
@@ -700,7 +704,7 @@ def current_verification(row, expected_revision):
             or qc.get('pdf_sha256') != _sha(pdf) or qc.get('job_id') != review['job_id']
             or qc.get('content_sha256') != content_digest(review) or qc.get('policy') != review['policy']
             or qc.get('verifier_fingerprint') != verifier_fingerprint()):
-        raise ValueError('Vùng khử hoặc phiên bản QC thay đổi; cần xuất và kiểm lại')
+        raise StaleOutput('Vùng khử hoặc phiên bản QC thay đổi; cần xuất và kiểm lại')
     return review, qc, pdf
 
 
@@ -833,7 +837,13 @@ def retry_jobs(db_path, job_ids) -> dict:
 def _deletable_work_dir(db_path, row):
     root = Path(os.path.abspath(row['job_dir']))
     jobs = Path(os.path.abspath(db_path)).parent / 'jobs'
-    if root.parent != jobs or not re.fullmatch(re.escape(row['id']) + r'(?:_[0-9a-f]{16})?', root.name):
+    if not re.fullmatch(re.escape(row['id']) + r'(?:_[0-9a-f]{16})?', root.name):
+        raise ValueError('Thư mục công việc không thuộc hàng đợi; không xóa')
+    if root.parent != jobs:
+        # A copied tool folder keeps pointing at the original's work; that folder's own queue may still use it.
+        if root.parent.name == 'jobs' and root.parent.parent.name == 'batch':
+            raise ValueError(f'Dữ liệu làm việc thuộc thư mục công cụ khác ({root.parent.parent.parent}); '
+                             'mở công cụ từ thư mục đó để xóa')
         raise ValueError('Thư mục công việc không thuộc hàng đợi; không xóa')
     for p in (root, *root.parents):
         if p.is_symlink() or p.is_junction():
@@ -1256,15 +1266,16 @@ def _warning_entry(row):
                 review = engine.ensure_job(job)
                 entry['revision'] = review['revision']
                 _, qc, _ = current_verification(row, review['revision'])
-                # Pages the text rules cannot vouch for: no native text, rotated (/deid rules skip those), or a
-                # scan-sized image, which may sit under a thin text layer.
-                # A page a person has approved in the review screen no longer waits for an eye.
+                # Scan pages (no native text, or a scan-sized image under a thin text layer) wait for an eye unless
+                # the scan rules masked the whole page at prepare time. A flat printed scan keeps waiting: the text
+                # rules miss card numbers, record numbers and pen signatures there (dot18). A page a person has
+                # approved in the review screen no longer waits either.
+                import deid_rules
                 with fitz.open(job / 'working_private.pdf') as doc:
                     entry['scan_pages'] = [
                         pn for pn, page in enumerate(doc, 1)
-                        if not review['pages'][pn - 1].get('reviewed') and (page.rotation or json.loads((job / 'analysis_private' / f'{pn}.json').read_text(encoding='utf8'))['native_length'] == 0
-                        or any(r.width >= .75 * page.rect.width and r.height >= .75 * page.rect.height
-                               for r in (fitz.Rect(i['bbox']) & page.rect for i in page.get_image_info())))
+                        if not review['pages'][pn - 1].get('reviewed') and review['pages'][pn - 1].get('scan_mode') != 'FULL_MASK'
+                        and deid_rules.is_scan_page(page, json.loads((job / 'analysis_private' / f'{pn}.json').read_text(encoding='utf8'))['native_length'])
                     ]
             issues, binding, _ = review_issues(row, qc)
             entry['issues'] = [dict(id=i['id'], page=i['page'], kind=i['kind'], reason=i.get('reason', 'unreadable_page'))

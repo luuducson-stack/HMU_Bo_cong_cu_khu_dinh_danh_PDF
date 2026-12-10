@@ -1833,6 +1833,22 @@ def prepare(source, job, study_id='HMU_CASE_0001', external_seeds=None, progress
             # Subsume smaller overlapping proposals (e.g. inner names) into larger outer proposals
             proposals = merge_and_subsume_proposals(proposals)
 
+            # Scans and photos (dot18): mask the whole page when OCR cannot vouch for it, else mask every candidate.
+            page_scan_mode=None
+            if deid_rules.is_scan_page(p, native_lengths[pn-1]):
+                page_scan_mode=deid_rules.scan_mode(p, text)
+                if page_scan_mode=='FULL_MASK':
+                    # Clinical text there cannot be told from identity text, so nothing on the page is protected.
+                    proposals=[dict(deid_rules.full_page_proposal(p),id=f'p{pn}-scanpage')];protected_rects=[]
+                else:
+                    for q in deid_rules.scan_color_ink_proposals(p):
+                        q['id']=f'p{pn}-scanink{len(proposals)}';proposals.append(q)
+                    for q in proposals:
+                        if q['kind'] in deid_rules.SCAN_AUTO_KINDS and not q['selected'] and not q['clinical_overlap']:
+                            q['selected']=True;q['rule']=q.get('rule','')+':scan_auto_selected'
+                        if q['selected'] and any(fitz.Rect(r).intersects(pr) for r in q['rects'] for pr in protected_rects):
+                            q['selected']=False;q['clinical_overlap']=True
+
             # Clamp all proposal rects strictly inside p.rect (avoid float round-up past page edge)
             for q in proposals:
                 clamped_rects = []
@@ -1866,6 +1882,7 @@ def prepare(source, job, study_id='HMU_CASE_0001', external_seeds=None, progress
                 'text_sha256': hashlib.sha256(raw_page_text.encode()).hexdigest(),
                 'ocr_used': pn in ocr_maps or pn in retry_pages,
                 'reviewed': False,
+                'scan_mode': page_scan_mode,
                 'proposals': proposals,
                 'manual_rects': [],
                 'protected_rects': analysis['protected_rects'],

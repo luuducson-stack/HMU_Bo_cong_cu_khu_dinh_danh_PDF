@@ -580,7 +580,8 @@ class EngineIntegrationTests(unittest.TestCase):
         for kind, frame in (('CODE_IMAGE', (400, 500, 460, 560)), ('HOSPITAL_LOGO', (30, 25, 100, 95))):
             doc, _ = page_with(images=[(0, 0, 595, 842), frame])  # removing the stamp would show the dark scan
             doc.save(self.root / f'{kind}.pdf')
-            data = self.prepare(self.root / f'{kind}.pdf', kind)
+            with patch.object(d, 'scan_mode', return_value='OCR_RULES'):  # a readable flat scan, not masked whole
+                data = self.prepare(self.root / f'{kind}.pdf', kind)
             self.assertEqual([q['kind'] for q in data['pages'][0]['proposals'] if q['selected']], [kind])
             inside, beside = self.exported_ink([frame, (200, 300, 250, 350)], kind)
             self.assertEqual(inside, 255, kind)
