@@ -1,6 +1,6 @@
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
 const elements=new Map();
-function element(){const classes=new Set();return {children:[],classList:{add(x){classes.add(x)},remove(x){classes.delete(x)},toggle(x,on){if(on===undefined?!classes.has(x):on)classes.add(x);else classes.delete(x)},contains(x){return classes.has(x)}},getContext(){return {}},replaceChildren(){this.children=[]},append(...children){this.children.push(...children)},setAttribute(k,v){this[k]=v},value:'',disabled:false,focus(){}}}
+function element(){const classes=new Set();return {children:[],classList:{add(x){classes.add(x)},remove(x){classes.delete(x)},toggle(x,on){if(on===undefined?!classes.has(x):on)classes.add(x);else classes.delete(x)},contains(x){return classes.has(x)}},getContext(){return {}},replaceChildren(...nodes){this.children=nodes},append(...children){this.children.push(...children)},setAttribute(k,v){this[k]=v},value:'',disabled:false,dataset:{},focus(){}}}
 const ctx=vm.createContext({console,structuredClone,Image:class {},window:{addEventListener(){}},
  document:{getElementById(id){if(!elements.has(id))elements.set(id,element());return elements.get(id)},querySelectorAll(){return []},createElement:element,createTextNode:t=>t},
  setTimeout(){return 1},clearTimeout(){},requestAnimationFrame(){},fetch:async()=>{throw Error('unexpected request')}});
@@ -342,6 +342,33 @@ const sent=[];vm.runInContext('loadBatchQcOriginal=loadBatchQc',ctx);ctx.fetch=a
  assert.ok(openPathPayload, 'testFailedBatchFile must call /open_path when can_open is false');
  assert.equal(openPathPayload.path, 'E:/HoSo/loi_mo_file_1.pdf');
 
+ // The 2-second poll must not rebuild an unchanged queue list: the rebuild dropped keyboard focus and swallowed clicks.
+ const pollJobs=[{id:'k1',state:'NEEDS_REVIEW',source_name:'a.pdf',pages:1,reviewed_pages:0},{id:'k2',state:'NEEDS_REVIEW',source_name:'b.pdf',pages:2,reviewed_pages:0}];
+ const realCreate=ctx.document.createElement;let focusedNow=null;
+ ctx.document.createElement=()=>{const e=realCreate();e.focus=function(){focusedNow=this};return e};
+ ctx.fetch=async()=>({ok:true,json:async()=>({jobs:JSON.parse(JSON.stringify(pollJobs)),coordinator:{}})});
+ vm.runInContext("$('batchFilter').value='';batchSelected.clear();retryingIds.clear();working=false",ctx);
+ await vm.runInContext('refreshBatch()',ctx);
+ const listRows=()=>[...elements.get('batchList').children];
+ const firstRows=listRows();
+ assert.equal(firstRows.length,2);
+ await vm.runInContext('refreshBatch()',ctx);
+ assert.ok(listRows().every((row,i)=>row===firstRows[i]),'an unchanged poll must keep the same rows on the page');
+ // ticking a row redraws it, but the keyboard focus goes back to the same checkbox of the same file
+ const tick=firstRows[0].children[0];ctx.document.activeElement=tick;focusedNow=null;
+ tick.checked=true;tick.onchange();
+ assert.deepEqual([...vm.runInContext('batchSelected',ctx)],['k1']);
+ assert.equal(focusedNow,listRows()[0].children[0],'focus must return to the ticked checkbox after the redraw');
+ assert.match(elements.get('batchSelectedCount').textContent,/^1 /);
+ // a real change (the reviewer approved the pages) still redraws the row, and focus stays on that file's checkbox
+ const beforeChange=listRows();ctx.document.activeElement=beforeChange[1].children[0];focusedNow=null;
+ pollJobs[1].reviewed_pages=2;
+ await vm.runInContext('refreshBatch()',ctx);
+ assert.notEqual(listRows()[1],beforeChange[1],'a changed row must be redrawn');
+ assert.equal(listRows()[0],beforeChange[0],'rows that did not change stay as they are');
+ assert.equal(focusedNow,listRows()[1].children[0],'focus follows the redrawn row');
+ vm.runInContext("batchSelected.clear()",ctx);ctx.document.createElement=realCreate;ctx.document.activeElement=null;
+
  // dot18: an edited, not yet re-exported file says what to do instead of failing the request.
  ctx.fetch=async()=>({ok:true,json:async()=>({stale:true,issues:[],message:'Cần xuất lại. Bấm X (Xuất PDF thử) để xuất và kiểm lại.'})});
  vm.runInContext("queueId='edited';data={job_id:'e',revision:3,pages:[]};batchIssues=[{id:'old'}]",ctx);
@@ -349,6 +376,38 @@ const sent=[];vm.runInContext('loadBatchQcOriginal=loadBatchQc',ctx);ctx.fetch=a
  assert.equal(vm.runInContext('batchIssues.length',ctx),0);
  assert.match(ctx.document.getElementById('qcStatus').textContent,/Xuất PDF thử/);
  assert.ok(ctx.document.getElementById('download').classList.contains('hide'));
+
+ // Background work (workspace approval, QC feedback) bumped the open file's revision: a page save gets 409.
+ // The UI reloads the file, keeps the reviewer's drawn boxes and note, takes the server's selections and reviewed flag, saves once more.
+ const conflictCalls=[];
+ const serverReview={job_id:'j',revision:5,pages:[{page:1,reviewed:false,manual_rects:[],note:'',proposals:[{id:'p1-a',selected:true},{id:'p1-qcfb1',selected:true}]}]};
+ ctx.fetch=async(path,opts)=>{
+  const body=opts&&opts.body?JSON.parse(opts.body):null;conflictCalls.push([path,body]);
+  if(path==='/save_page'&&body.revision===3)return {ok:false,status:409,json:async()=>({error:'Công việc hoặc phiên duyệt đã thay đổi.',code:'CONFLICT'})};
+  if(path==='/batch/open_job')return {ok:true,json:async()=>({review:JSON.parse(JSON.stringify(serverReview)),queue_id:'q',files:[]})};
+  return {ok:true,json:async()=>({saved:true,revision:6})};
+ };
+ vm.runInContext("batchRows=[];queueId='q';pn=0;dirty=false;saveQueue=Promise.resolve();show=()=>{};renderBatch=()=>{};updateBatchSummary=()=>{};"+
+  "data={job_id:'j',revision:3,pages:[{page:1,reviewed:true,manual_rects:[[1,2,30,40]],note:'ghi chú',proposals:[{id:'p1-a',selected:false}]}]};dirty=true;editVersion=1;conflictSave=save()",ctx);
+ await vm.runInContext('conflictSave',ctx);
+ assert.deepEqual(conflictCalls.map(c=>c[0]),['/save_page','/batch/open_job','/save_page']);
+ const resaved=conflictCalls[2][1];
+ assert.equal(resaved.revision,5);
+ assert.deepEqual(resaved.manual_rects,[[1,2,30,40]]);assert.equal(resaved.note,'ghi chú');
+ assert.equal(resaved.reviewed,false,'a page the server changed under the reviewer must be reviewed again');
+ assert.deepEqual(resaved.selections,[{id:'p1-a',selected:true},{id:'p1-qcfb1',selected:true}]);
+ assert.equal(vm.runInContext('data.revision',ctx),6);assert.equal(vm.runInContext('dirty',ctx),false);
+ assert.deepEqual(vm.runInContext('data.pages[0].manual_rects',ctx),[[1,2,30,40]],'the reviewer\'s box stays on screen');
+
+ // "Duyệt trang" after a 409: the server reset the reviewed flag, so the page must not be reported as reviewed nor skipped.
+ conflictCalls.length=0;
+ vm.runInContext("flush=async()=>{do{await save()}while(dirty)};notices=[];notify=(m,t)=>notices.push([m,t]);pn=0;dirty=false;saveQueue=Promise.resolve();queueId='q';"+
+  "data={job_id:'j',revision:3,pages:[{page:1,reviewed:false,manual_rects:[],note:'',proposals:[{id:'p1-a',selected:false}]},{page:2,reviewed:false,manual_rects:[],note:'',proposals:[]}]}",ctx);
+ await vm.runInContext("$('done').onclick()",ctx);
+ assert.equal(vm.runInContext('pn',ctx),0,'a page that is not reviewed must not be skipped');
+ assert.equal(vm.runInContext('data.pages[0].reviewed',ctx),false);
+ assert.ok(vm.runInContext('notices',ctx).every(n=>!/^Đã duyệt trang/.test(n[0])),'no "reviewed" toast for an unreviewed page');
+ assert.ok(vm.runInContext('notices',ctx).some(n=>/duyệt lại/.test(n[0])),'tell the reviewer to review the page again');
 
  console.log('Batch UI save-before-switch and stale-QC guards: PASS');
 })().catch(e=>{console.error(e);process.exitCode=1});

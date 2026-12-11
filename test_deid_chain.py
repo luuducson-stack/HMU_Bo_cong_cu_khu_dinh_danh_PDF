@@ -853,7 +853,9 @@ class QcTests(unittest.TestCase):
         self.assertEqual([g['kind'] for g in got], ['PATIENT_ID', 'PATIENT_NAME', 'HEALTH_INSURANCE_ID'])
 
     def exported_job(self, lines, **kw):
-        src = save_source(Path(self.enterContext(tempfile.TemporaryDirectory())) / 'a.pdf', lines)
+        temp = tempfile.TemporaryDirectory()  # TestCase.enterContext needs Python 3.11
+        self.addCleanup(temp.cleanup)
+        src = save_source(Path(temp.name) / 'a.pdf', lines)
         job = src.parent / 'job'
         with patch.object(engine, 'ocr_pdf_pages', return_value={1: ('', [])}):
             data = engine.prepare(src, job, case_xml_index=[], **kw)

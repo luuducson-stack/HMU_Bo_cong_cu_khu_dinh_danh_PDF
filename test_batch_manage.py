@@ -1,11 +1,36 @@
+import hashlib
+import inspect
 import json
+import os
 from pathlib import Path
+import shutil
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
 import fitz
 import batch
+
+
+def simulate_python_310(case):
+    """Take away what Python 3.10/3.11 lack: hashlib.file_digest (3.11), Path.is_junction and shutil.rmtree(onexc=) (3.12)."""
+    for owner, name in ((hashlib, 'file_digest'), (Path, 'is_junction')):
+        if name in vars(owner):
+            saved = getattr(owner, name)
+            delattr(owner, name)
+            case.addCleanup(setattr, owner, name, saved)
+    real = shutil.rmtree
+    if 'onexc' not in inspect.signature(real).parameters:
+        return  # already running on Python 3.10/3.11: nothing left to take away
+
+    def rmtree_310(path, ignore_errors=False, onerror=None):  # the 3.10 signature: no onexc
+        real(path, ignore_errors, onexc=None if onerror is None else lambda f, p, e: onerror(f, p, (type(e), e, e.__traceback__)))
+
+    # Only the tool's own helper sees the old shutil: the standard library itself still calls rmtree(onexc=) on 3.12.
+    patcher = patch('batch_runtime.shutil', SimpleNamespace(rmtree=rmtree_310, disk_usage=shutil.disk_usage))
+    patcher.start()
+    case.addCleanup(patcher.stop)
 
 
 class QueueFixture(unittest.TestCase):
@@ -24,6 +49,66 @@ class QueueFixture(unittest.TestCase):
         row=batch.get_job(self.db,ident);work=Path(row['job_dir']);work.mkdir(parents=True)
         (work/'private.txt').write_text('private working data',encoding='utf8')
         return ident,path,work
+
+
+class QueuePathLengthTests(QueueFixture):
+    @unittest.skipUnless(os.name == 'nt', 'the path limit is a Windows rule')
+    def test_queue_folder_too_deep_for_job_data_is_refused_up_front_and_says_where_to_move_the_tool(self):
+        deep = self.root / ('D' * 140) / 'batch' / 'queue.sqlite3'  # job data would reach past 259 characters
+        source = self.source('a.pdf')
+        with self.assertRaises(ValueError) as ctx:
+            batch.enqueue(deep, [source])
+        self.assertIn('quá dài', str(ctx.exception))
+        self.assertIn('C:\\HMU', str(ctx.exception))
+        self.assertFalse(deep.exists(), 'no queue file is created in a folder that cannot hold the work')
+
+    def test_normal_queue_folder_is_not_refused(self):
+        self.assertEqual(len(batch.enqueue(self.db, [self.source('a.pdf')])), 1)
+
+
+class OldPythonTests(QueueFixture):
+    """README promises Python 3.10+: the queue must work when the 3.11/3.12-only calls do not exist."""
+    def setUp(self):
+        super().setUp()
+        simulate_python_310(self)
+
+    def test_hash_of_a_file_bigger_than_one_read_chunk(self):
+        data = os.urandom(3 * 1024 * 1024 + 7)
+        big = self.root / 'big.bin'
+        big.write_bytes(data)
+        self.assertEqual(batch._sha(big), hashlib.sha256(data).hexdigest())
+
+    def test_enqueue_hashes_the_source_without_hashlib_file_digest(self):
+        path = self.source('a.pdf')
+        ident = batch.enqueue(self.db, [path])[0]
+        self.assertEqual(batch.get_job(self.db, ident)['source_sha256'], hashlib.sha256(path.read_bytes()).hexdigest())
+
+    def test_delete_clears_readonly_work_folders_with_the_old_rmtree_signature(self):
+        ident, src, work = self.enqueue('a.pdf')
+        deep = work / 'review' / 'exports' / 'abc'
+        deep.mkdir(parents=True)
+        (deep / 'out.pdf').write_bytes(b'draft')
+        for p in (deep / 'out.pdf', deep, deep.parent, work / 'review', work):
+            p.chmod(0o500 if p.is_dir() else 0o400)
+        self.assertEqual(batch.delete_jobs(self.db, [ident]), {'deleted': [ident], 'skipped': []})
+        self.assertFalse(work.exists())
+        self.assertTrue(src.exists())
+
+    @unittest.skipUnless(os.name == 'nt', 'junctions are a Windows feature')
+    def test_delete_still_refuses_a_junction_when_pathlib_cannot_tell(self):
+        import subprocess
+        ident, _, work = self.enqueue('a.pdf')
+        outside = self.root / 'outside'
+        outside.mkdir()
+        keep = outside / 'keep.txt'
+        keep.write_bytes(b'keep')
+        link = work / 'linked'
+        subprocess.run(['cmd', '/c', 'mklink', '/J', str(link), str(outside)], check=True, capture_output=True)
+        self.addCleanup(lambda: link.rmdir() if link.exists() else None)
+        result = batch.delete_jobs(self.db, [ident])
+        self.assertEqual(result['deleted'], [])
+        self.assertEqual(keep.read_bytes(), b'keep')
+        self.assertTrue(work.exists())
 
 
 class QueueDeletionTests(QueueFixture):

@@ -1,5 +1,5 @@
 """Single-user localhost review application v2.0; no cloud services."""
-import argparse, json, os, re, secrets, subprocess, threading, time, unicodedata, urllib.parse, urllib.request, webbrowser
+import argparse, json, os, re, secrets, subprocess, sys, threading, time, unicodedata, urllib.parse, urllib.request, webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from delivery import (
@@ -951,8 +951,16 @@ def _is_hmu_server_running(port: int) -> bool:
         return False
 
 
+def _use_utf8_output() -> None:
+    # Redirected output (`python app.py > log`, Task Scheduler, IDE) gets the ANSI code page, which cannot print the Vietnamese messages.
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, 'reconfigure'):
+            stream.reconfigure(encoding='utf-8', errors='replace')
+
+
 def main():
     import atexit, signal
+    _use_utf8_output()
     _configure_windows_console()
     ap=argparse.ArgumentParser();ap.add_argument('--job');ap.add_argument('--port',type=int,default=8765)
     ap.add_argument('--root',default='HMU_JOBS');ap.add_argument('--no-browser',action='store_true');args=ap.parse_args()

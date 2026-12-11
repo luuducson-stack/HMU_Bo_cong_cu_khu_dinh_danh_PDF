@@ -78,6 +78,13 @@ class Catalogue(unittest.TestCase):
     def test_unknown_english_text_still_comes_out_in_vietnamese(self):
         self.assertTrue(vi_message('Something odd happened').startswith('Lỗi hệ thống: '))
 
+    def test_english_system_message_is_translated_even_when_the_file_name_has_vietnamese_letters(self):
+        locked = "[Errno 13] Permission denied: 'C:\\\\Hồ sơ\\\\Phiếu khám.pdf'"
+        empty = "Cannot open empty file: filename='C:\\\\Hồ sơ\\\\Phiếu khám.pdf'."
+        self.assertIn('đóng file', vi_message(locked))
+        self.assertNotIn('Permission denied', vi_message(locked))
+        self.assertIn('PDF trống', vi_message(empty))
+
     def test_vietnamese_text_is_left_alone(self):
         self.assertEqual(vi_message('Cần duyệt tất cả trang trước khi xuất'), 'Cần duyệt tất cả trang trước khi xuất')
 
@@ -88,6 +95,27 @@ class RecordedErrors(unittest.TestCase):
         self.assertEqual(record['message'], 'PDF trống (không có trang nào).')
         self.assertEqual(record['message_original'], 'Empty PDF')
         self.assertIn('PDF trống', record['root_cause'])
+
+    def test_file_locked_by_another_program_says_to_close_it_and_is_not_a_code_bug(self):
+        locked = PermissionError(13, 'Permission denied', r'C:\data\Phieu.pdf')  # what open() raises for a sharing violation
+        record = record_error_event(None, locked, stage='BATCH_WORKER', source_file='Phieu.pdf')
+        self.assertEqual(record['category'], 'FILE_ERROR')
+        for text in (record['message'], record['root_cause']):
+            self.assertIn('đang được chương trình khác', text)
+            self.assertIn('đóng file', text)
+            self.assertNotIn('Permission denied', text)
+
+    def test_zero_byte_pdf_message_is_in_vietnamese(self):
+        with tempfile.TemporaryDirectory() as folder:
+            empty = Path(folder) / 'zero.pdf'
+            empty.write_bytes(b'')
+            with self.assertRaises(Exception) as caught:
+                fitz.open(empty)  # the real library error, not a copy of its text
+        record = record_error_event(None, caught.exception, stage='BATCH_ENQUEUE', category='FILE_ERROR')
+        for text in (record['message'], record['root_cause']):
+            self.assertIn('PDF trống', text)
+            self.assertNotIn('Cannot open', text)
+            self.assertNotIn('Lỗi hệ thống', text)
 
     def test_error_with_a_location_is_a_file_error_named_after_its_file(self):
         error = engine.ReviewError('Review all pages, or export a draft for review', pages=[1, 2], file='a.pdf')

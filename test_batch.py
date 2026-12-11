@@ -379,6 +379,15 @@ class BatchTests(unittest.TestCase):
         summary = self.batch.list_jobs(self.db, details=False)[0]
         self.assertEqual(summary['result'].get('error_detail'), err_detail)
 
+    def test_summary_fields_carry_the_reviewed_page_count_for_the_queue_list(self):
+        ident = self.batch.enqueue(self.db, [self.pdf()])[0]
+        self.batch.claim_next(self.db)
+        self.batch.set_stage_result(self.db, ident, expected_state='PREPARING', result={'state': 'NEEDS_REVIEW', 'reviewed_pages': 2})
+        other = self.batch.enqueue(self.db, [self.pdf('other.pdf', 'Other clinical')])[0]  # nobody has approved a page of this one
+        summaries = {r['id']: r for r in self.batch.list_jobs(self.db, details=False)}
+        self.assertEqual(summaries[ident]['result'].get('reviewed_pages'), 2)
+        self.assertEqual(summaries[other]['result'].get('reviewed_pages'), 0)
+
     def test_enqueue_batches_multiple_files_in_single_db_transaction(self):
         from unittest.mock import patch
         p1 = self.pdf('batch1.pdf', 'Patient 1')
@@ -422,6 +431,16 @@ class BatchTests(unittest.TestCase):
         self.assertIn('mật khẩu', summaries[ids[2]]['error'])
         self.assertTrue((self.root / 'jobs' / 'error_report.json').is_file())
 
+    def test_zero_byte_pdf_is_listed_in_vietnamese_like_any_other_broken_file(self):
+        self.db = self.root / 'jobs' / 'batch' / 'queue.sqlite3'
+        zero = self.root / 'zero.pdf'
+        zero.write_bytes(b'')
+        ident = self.batch.enqueue(self.db, [zero])[0]
+        job = self.batch.get_job(self.db, ident)
+        self.assertEqual(job['state'], 'FAILED')
+        self.assertIn('PDF trống', job['error'])
+        self.assertNotIn('Cannot open', job['error'])
+
     def test_reap_active_workers_extracts_worker_log_tail_when_error_json_missing(self):
         from unittest.mock import MagicMock
         self.db = self.root / 'jobs' / 'batch' / 'queue.sqlite3'
@@ -447,6 +466,28 @@ class BatchTests(unittest.TestCase):
         self.assertEqual(updated['state'], 'FAILED')
         self.assertIn('MemoryError: Unable to allocate 512 MiB for pixmap buffer', updated['error'])
         self.assertIn('MemoryError', updated['result']['error_detail'].get('root_cause', ''))
+
+    def test_source_locked_by_another_program_is_reported_once_in_vietnamese(self):
+        from unittest.mock import MagicMock
+        from error_pipeline import record_error_event
+        self.db = self.root / 'jobs' / 'batch' / 'queue.sqlite3'
+        source = self.pdf()
+        ident = self.batch.enqueue(self.db, [source])[0]
+        self.batch.claim_next(self.db)
+        row = self.batch.get_job(self.db, ident)
+        work_dir = Path(row['job_dir'])
+        work_dir.mkdir(parents=True, exist_ok=True)
+        locked = record_error_event(None, PermissionError(13, 'Permission denied', str(source)), stage='BATCH_WORKER',
+                                    source_file=source.name, job_id=ident, queue_id=ident)  # as batch_worker records it
+        (work_dir / 'error_locked1.json').write_text(json.dumps({**locked, 'retryable': False}, ensure_ascii=False), encoding='utf8')
+        fake_proc = MagicMock()
+        fake_proc.process.poll.return_value = 1
+        active = {ident: {'process': fake_proc, 'attempt_id': 'locked1', 'started': 0.0}}
+        self.batch._reap_active_workers(self.db, active, {ident: row}, timeout_seconds=900)
+        updated = self.batch.get_job(self.db, ident)
+        self.assertEqual(updated['state'], 'FAILED')
+        self.assertEqual(updated['error'].count('Hãy đóng file rồi thử lại'), 1, updated['error'])
+        self.assertNotIn('Permission denied', updated['error'])
 
     def test_reap_active_workers_says_a_killed_worker_ran_out_of_time(self):
         from unittest.mock import MagicMock

@@ -1,5 +1,6 @@
 import http.client
 import json
+import os
 from pathlib import Path
 import sqlite3
 import tempfile
@@ -14,6 +15,7 @@ import batch
 import batch_worker
 import engine
 from delivery import init_desktop_workspace
+from test_batch_manage import simulate_python_310
 from test_queue_qc_improvements import Fixture, make_pdf
 
 SECRET_FINDINGS = [dict(id='f1', page=1, kind='PATIENT_NAME', text='SECRET NAME', rects=[[30, 40, 200, 55]], reason='visible_output_candidate')]
@@ -492,19 +494,79 @@ class ReleaseRobustnessTests(WorkspaceFixture):
         self.assertFalse(list(self.dest().glob('.pending_*')))
 
     def test_a_failing_group_keeps_earlier_groups_recorded(self):
+        self.failing_group_release()
+
+    def test_a_failing_group_is_cleaned_up_on_python_310_too(self):
+        simulate_python_310(self)  # no Path.is_junction, old shutil.rmtree signature
+        self.failing_group_release()
+
+    def failing_group_release(self):
         self.approved()
         other = self.data_root / '9900000002_TRAN_THI_B'
         self.add_processed(make_pdf(other / 'x.pdf', 'Phieu x'))
         self.approve(batch.workspace_issues(self.db, self.data_root))
         out, real = self.root / 'out', batch.shutil.copyfile
         def flaky(src, dst, *a, **k):
-            if '.pending_9900000002' in str(dst):
+            if '.pending_' in str(dst) and Path(dst).name == 'x.pdf':  # second patient's file
                 raise OSError(13, 'simulated lock')
             return real(src, dst, *a, **k)
         with patch('shutil.copyfile', flaky), self.assertRaises(OSError):
             batch.release_folder(self.db, [str(self.data_root)], out)
         self.assertTrue(batch.get_job(self.db, self.ids['a'])['result'].get('release'))
         self.assertEqual(sorted(p.name for p in out.iterdir()), ['9900000001_NGUYEN_VAN_A'])  # no .pending_ left
+
+    def long_dest(self, file_len):
+        """A destination so deep that <dest>/<patient folder>/a.pdf is exactly file_len characters."""
+        base = self.root / 'out'
+        pad = file_len - len(str(base / 'D' / '9900000001_NGUYEN_VAN_A' / 'a.pdf')) + 1
+        return base / ('D' * pad)
+
+    @unittest.skipUnless(os.name == 'nt', 'the path limit is a Windows rule')
+    def test_path_that_fits_windows_is_not_rejected_for_the_temporary_folder_name(self):
+        self.approved()
+        dest = self.long_dest(245)  # real file path 245 < 259; the old temp folder name pushed it past the 250 check
+        res = batch.release_folder(self.db, [str(self.data_root)], dest)
+        self.assertEqual((len(res['exported']), res['pending']), (3, []))
+        self.assertEqual(max(len(x['output']) for x in res['exported']), 245)
+
+    @unittest.skipUnless(os.name == 'nt', 'the path limit is a Windows rule')
+    def test_overlong_path_is_refused_before_creating_folders_and_says_how_much_to_cut(self):
+        import re
+        self.approved()
+        dest = self.long_dest(270)
+        with self.assertRaises(ValueError) as ctx:
+            batch.release_folder(self.db, [str(self.data_root)], dest)
+        message = str(ctx.exception)
+        self.assertIn('quá dài', message)
+        self.assertFalse((self.root / 'out').exists())  # nothing created, no raw WinError 206
+        cut = int(re.search(r'ít nhất (\d+) ký tự', message).group(1))
+        res = batch.release_folder(self.db, [str(self.data_root)], self.long_dest(270 - cut))
+        self.assertEqual(len(res['exported']), 3)
+
+    @unittest.skipUnless(os.name == 'nt', 'the path limit is a Windows rule')
+    def test_one_overlong_patient_folder_stops_the_whole_export_before_any_file_is_released(self):
+        self.approved()
+        long_folder = self.data_root / ('9900000002_' + 'N' * 100)
+        self.add_processed(make_pdf(long_folder / 'x.pdf', 'Phieu x'))
+        self.approve(batch.workspace_issues(self.db, self.data_root))
+        dest = self.root / 'out' / ('D' * 85)  # the first patient's folder fits, the second one's does not
+        with self.assertRaises(ValueError) as ctx:
+            batch.release_folder(self.db, [str(self.data_root)], dest)
+        self.assertIn('quá dài', str(ctx.exception))
+        self.assertFalse((self.root / 'out').exists(), 'nothing may be written for the patients that did fit')
+        self.assertEqual({batch.get_job(self.db, i)['state'] for i in self.ids.values()}, {'NEEDS_REVIEW'})
+
+    @unittest.skipUnless(os.name == 'nt', 'the path limit is a Windows rule')
+    def test_collision_copy_name_that_overflows_is_refused_without_touching_the_first_export(self):
+        self.approved()
+        first = batch.release_folder(self.db, [str(self.data_root)], self.long_dest(251))  # folder 245 characters: just fits
+        folder = Path(first['directory'])
+        before = sorted(p.name for p in folder.iterdir())
+        with self.assertRaises(ValueError) as ctx:
+            batch.release_folder(self.db, [str(self.data_root)], self.long_dest(251))  # "_Copy1" adds 6
+        self.assertIn('ít nhất 6 ký tự', str(ctx.exception))
+        self.assertEqual(sorted(p.name for p in folder.iterdir()), before)
+        self.assertEqual([p.name for p in folder.parent.iterdir()], [folder.name])
 
     def test_releasing_the_same_file_twice_reuses_the_hand_over(self):
         self.approved()
@@ -532,7 +594,9 @@ class ReleaseRobustnessTests(WorkspaceFixture):
 
 class WorkspaceHttpTests(unittest.TestCase):
     def setUp(self):
-        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        temp = tempfile.TemporaryDirectory()  # TestCase.enterContext needs Python 3.11
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
         server = app.create_server(self.root / 'jobs', None, 0)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         self.addCleanup(server.server_close)

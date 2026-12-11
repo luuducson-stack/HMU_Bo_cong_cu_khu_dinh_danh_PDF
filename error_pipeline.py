@@ -87,7 +87,7 @@ def classify_error(exc: BaseException | str, stage: str | None = None, message: 
     if 'xung đột' in msg_str or 'đang xử lý tác vụ' in msg_str or 'đang chạy hàng đợi' in msg_str:
         return CATEGORY_CONFLICT_ERROR
 
-    if isinstance(exc, FileNotFoundError) or exc_type in {'FileNotFoundError', 'FileDataError', 'EmptyFileError'}:
+    if isinstance(exc, (FileNotFoundError, PermissionError)) or exc_type in {'FileNotFoundError', 'FileDataError', 'EmptyFileError'}:
         return CATEGORY_FILE_ERROR
 
     file_err_keywords = (
@@ -216,7 +216,9 @@ _CATALOGUE = [
     # Library / operating-system messages seen in the field.
     (r'(?i)cannot open broken document|FileDataError.*', 'Không mở được PDF: file bị hỏng.'),
     (r'.*\[WinError 32\].*', 'File đang được chương trình khác sử dụng; hãy đóng rồi thử lại.'),
-    (r'.*\[WinError 5\].*|.*Permission denied.*', 'Không có quyền truy cập file hoặc thư mục này.'),
+    (r'.*\[WinError 5\].*|.*Permission denied.*',
+     'Không truy cập được file: file đang được chương trình khác mở hoặc khóa (diệt virus, Acrobat…), hoặc không có quyền. Hãy đóng file rồi thử lại.'),
+    (r'Cannot open empty file.*', 'PDF trống (file 0 byte, không có nội dung).'),
     (r'.*\[WinError 2\].*|.*No such file or directory.*', 'Không tìm thấy file hoặc thư mục.'),
 ]
 _CATALOGUE = [(re.compile(rx, re.S), template) for rx, template in _CATALOGUE]
@@ -238,11 +240,11 @@ def vi_message(text, where=None):
     if text.startswith('Review all files before exporting the case'):
         name = where.get('file')
         return 'Chưa duyệt hết các file trong ca' + (f' (còn file «{name}»)' if name else '') + '. Hãy duyệt hết hoặc xuất PDF thử (bản nháp).'
-    if _VIETNAMESE.search(text):
-        return text
-    for rx, template in _CATALOGUE:
+    for rx, template in _CATALOGUE:  # first: a Vietnamese file name inside an English system message must not hide it
         if rx.fullmatch(text):
             return rx.sub(template, text)
+    if _VIETNAMESE.search(text):
+        return text
     return 'Lỗi hệ thống: ' + text
 
 

@@ -1,6 +1,6 @@
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
 const elements=new Map(),alerts=[];
-function element(){const classes=new Set();return {children:[],classList:{add(x){classes.add(x)},remove(x){classes.delete(x)},toggle(x,on){if(on===undefined? !classes.has(x):on)classes.add(x);else classes.delete(x)},contains(x){return classes.has(x)}},getContext(){return {}},replaceChildren(){this.children=[]},append(...x){this.children.push(...x)},setAttribute(){},value:'',disabled:false,focus(){}}}
+function element(){const classes=new Set();return {children:[],classList:{add(x){classes.add(x)},remove(x){classes.delete(x)},toggle(x,on){if(on===undefined? !classes.has(x):on)classes.add(x);else classes.delete(x)},contains(x){return classes.has(x)}},getContext(){return {}},dataset:{},replaceChildren(...nodes){this.children=nodes},append(...x){this.children.push(...x)},setAttribute(){},value:'',disabled:false,focus(){}}}
 const calls=[],timeouts=[];
 const ctx=vm.createContext({console,structuredClone,Image:class {},window:{addEventListener(){},alert(t){alerts.push(t)}},
  document:{getElementById(id){if(!elements.has(id))elements.set(id,element());return elements.get(id)},querySelectorAll(){return [...elements.values()]},createElement:element,createTextNode:t=>t},

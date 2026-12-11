@@ -3,9 +3,11 @@ from contextlib import contextmanager
 import ctypes
 from ctypes import wintypes as w
 import functools
+import inspect
 import os
 from pathlib import Path
 import shutil
+import stat
 import subprocess
 
 PROCESS_SYNCHRONIZE = 0x100000
@@ -91,6 +93,25 @@ def _psapi():
     psapi = ctypes.WinDLL('psapi', use_last_error=True)
     psapi.GetProcessMemoryInfo.argtypes = [w.HANDLE, ctypes.POINTER(_ProcessMemoryCounters), w.DWORD]
     return psapi
+
+
+def is_junction(path):
+    """Path.is_junction() only exists from Python 3.12; older versions read the Windows reparse tag themselves."""
+    p = Path(path)
+    if hasattr(p, 'is_junction'):
+        return p.is_junction()
+    try:
+        return getattr(os.lstat(p), 'st_reparse_tag', 0) == stat.IO_REPARSE_TAG_MOUNT_POINT
+    except OSError:
+        return False
+
+
+def rmtree(path, handler):
+    """shutil.rmtree with handler(func, path, exception): `onexc` exists from Python 3.12, `onerror` (exc_info) before."""
+    if 'onexc' in inspect.signature(shutil.rmtree).parameters:
+        shutil.rmtree(path, onexc=handler)
+    else:
+        shutil.rmtree(path, onerror=lambda func, p, info: handler(func, p, info[1]))
 
 
 def process_alive(pid):

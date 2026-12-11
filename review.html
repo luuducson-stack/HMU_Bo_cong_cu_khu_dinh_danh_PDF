@@ -445,7 +445,7 @@ async function request(path,body,headers={}){
  try{
   const r=await fetch(path,{method:'POST',headers:{'X-HMU-Token':token,...headers},body});
   const d=await r.json();
-  if(!r.ok){const err=Error(d.error||'Không thực hiện được');err.detail=d.error_detail;throw err}
+  if(!r.ok){const err=Error(d.error||'Không thực hiện được');err.detail=d.error_detail;err.status=r.status;throw err}
   return d;
  }catch(e){
   if(e instanceof TypeError||e.message==='Failed to fetch'||(e.message&&e.message.includes('fetch'))){
@@ -829,8 +829,26 @@ function show(){if(!data)return;files=files.map(f=>f.job_id===data.job_id?{...f,
 // Editing a handed-over file silently makes the delivered copy stale: say so once per file.
 let warnedReleased=null;
 function warnIfReleased(){const row=queueId&&batchRows.find(x=>x.id===queueId);if(row&&row.state==='READY'&&warnedReleased!==queueId){warnedReleased=queueId;notify('File này đã bàn giao. Sửa ở đây làm bản đã giao thành cũ: duyệt lại và xuất lại.','err')}}
+// Background work (workspace approval, QC feedback) can raise the open file's revision: a page save then gets 409.
+// Reload the file, keep the reviewer's boxes and note, take the server's selections and reviewed flag (the page changed
+// under them, so it needs another look) and save once more.
+async function savePageResyncing(patch){
+ try{return await request('/save_page',JSON.stringify({...identity(),...patch}))}
+ catch(e){
+  if(e.status!==409||!queueId)throw e;
+  const fresh=await request('/batch/open_job',JSON.stringify({queue_id:queueId}));
+  const server=fresh.review.pages.find(x=>x.page===patch.page);
+  if(!server||fresh.review.job_id!==data.job_id)throw e;
+  data=fresh.review;server.manual_rects=patch.manual_rects;server.note=patch.note;
+  notify('Dữ liệu file đã thay đổi ở nền: đã tải lại. Giữ vùng che tay và ghi chú; hãy kiểm tra lại các vùng chọn rồi duyệt lại trang này.','info');
+  const saved=await request('/save_page',JSON.stringify({...identity(),page:patch.page,reviewed:server.reviewed,manual_rects:patch.manual_rects,note:patch.note,
+   selections:server.proposals.map(q=>({id:q.id,selected:q.selected}))}));
+  data.revision=saved.revision;show();
+  return saved;
+ }
+}
 let timer;function saveSoon(){warnIfReleased();dirty=true;editVersion++;clearTimeout(timer);timer=setTimeout(()=>save().catch(e=>{status(e.message,true);notify(formatErrorToast(e),'err')}),400)}
-function save(force=false){clearTimeout(timer);if(!data||(!dirty&&!force))return saveQueue;const job=data.job_id,version=editVersion,p=page();const patch={page:p.page,reviewed:p.reviewed,manual_rects:structuredClone(p.manual_rects),note:p.note||'',selections:p.proposals.map(q=>({id:q.id,selected:q.selected}))};saveQueue=saveQueue.catch(()=>{}).then(async()=>{if(!data||data.job_id!==job)throw Error('Công việc đã thay đổi');const r=await request('/save_page',JSON.stringify({...identity(),...patch}));data.revision=r.revision;if(queueId){const br=batchRows.find(x=>x.id===queueId);if(br){br.reviewed_pages=data.pages.filter(x=>x.reviewed).length;br.revision=r.revision;renderBatch();updateBatchSummary()}}if(editVersion===version)dirty=false;const msg='Đã lưu · Đã duyệt '+data.pages.filter(p=>p.reviewed).length+'/'+data.pages.length+' trang';status(msg);if(force)notify(msg,'success')});return saveQueue}
+function save(force=false){clearTimeout(timer);if(!data||(!dirty&&!force))return saveQueue;const job=data.job_id,version=editVersion,p=page();const patch={page:p.page,reviewed:p.reviewed,manual_rects:structuredClone(p.manual_rects),note:p.note||'',selections:p.proposals.map(q=>({id:q.id,selected:q.selected}))};saveQueue=saveQueue.catch(()=>{}).then(async()=>{if(!data||data.job_id!==job)throw Error('Công việc đã thay đổi');const r=await savePageResyncing(patch);data.revision=r.revision;if(queueId){const br=batchRows.find(x=>x.id===queueId);if(br){br.reviewed_pages=data.pages.filter(x=>x.reviewed).length;br.revision=r.revision;renderBatch();updateBatchSummary()}}if(editVersion===version)dirty=false;const msg='Đã lưu · Đã duyệt '+data.pages.filter(p=>p.reviewed).length+'/'+data.pages.length+' trang';status(msg);if(force)notify(msg,'success')});return saveQueue}
 async function flush(){setWorking(true);try{do{await save()}while(dirty)}finally{setWorking(false)}}
 // A new page or file starts at its top, outside draw mode (a click would otherwise add a tiny box).
 function resetPageView(){if(manual)$('mode').onclick();if(typeof canvas.scrollIntoView==='function'&&canvas.getBoundingClientRect().top<0)canvas.scrollIntoView({block:'start'})}
@@ -886,7 +904,7 @@ canvas.onpointerup=e=>{
 };
 $('mode').onclick=()=>{manual=!manual;$('mode').textContent=manual?'Đang khoanh — nhấp để dừng':'Khoanh thêm vùng xóa';if(typeof syncShortcutHints==='function')syncShortcutHints()};
 $('prev').onclick=()=>navigate(pn-1);$('next').onclick=()=>navigate(pn+1);$('pageNo').onchange=()=>navigate(Number($('pageNo').value)-1);
-$('note').onchange=()=>{page().note=$('note').value;saveSoon()};$('done').onclick=async()=>{const donePage=pn+1;page().reviewed=true;saveSoon();await flush();pn=Math.min(data.pages.length-1,pn+1);show();notify('Đã duyệt trang '+donePage,'success')};$('save').onclick=()=>save(true).catch(e=>{status(e.message,true);notify(formatErrorToast(e),'err')});
+$('note').onchange=()=>{page().note=$('note').value;saveSoon()};$('done').onclick=async()=>{const donePage=pn+1;page().reviewed=true;saveSoon();await flush();if(!page().reviewed){notify('Trang '+donePage+' chưa được duyệt: dữ liệu file vừa đổi ở nền. Kiểm tra lại các vùng chọn rồi hãy duyệt lại trang này.','err');return}pn=Math.min(data.pages.length-1,pn+1);show();notify('Đã duyệt trang '+donePage,'success')};$('save').onclick=()=>save(true).catch(e=>{status(e.message,true);notify(formatErrorToast(e),'err')});
 $('approveAll').onclick=async()=>{if(typeof window.confirm==='function'&&!window.confirm('Duyệt toàn bộ '+data.pages.length+' trang mà không xem từng trang? Trang scan/ảnh chụp cần che tay trước.'))return;try{await flush();setWorking(true);const r=await request('/approve_all',JSON.stringify(identity()));data=r.review;show();const msg='Đã duyệt toàn bộ '+data.pages.length+'/'+data.pages.length+' trang! Bạn có thể bấm Xuất PDF chính thức.';status(msg);notify(msg,'success')}catch(e){status(e.message,true);notify(formatErrorToast(e),'err')}finally{setWorking(false)}};
 $('viewAudit').onclick=async()=>{const box=$('auditModal');if(!box.classList.contains('hide')){box.classList.add('hide');return}try{await flush();const job=data.job_id,revision=data.revision;const r=await fetch('/audit?job_id='+encodeURIComponent(job)+'&revision='+revision);if(!r.ok)throw Error('Trạng thái đã đổi; tải lại trang');const d=await r.json();if(!data||data.job_id!==job||data.revision!==revision)throw Error('Trạng thái đã đổi; mở lại báo cáo');box.textContent=d.markdown||'Chưa có báo cáo Markdown';box.classList.remove('hide')}catch(e){status(e.message,true);notify(formatErrorToast(e),'err')}};
 $('newCase').onclick=async()=>{try{await flush()}catch(e){status(e.message,true);notify(formatErrorToast(e),'err');return}clearFileIssues();$('uploadInputs').classList.remove('hide');setMode('local');status('Chọn tệp PDF mới hoặc nhập đường dẫn ca bệnh bên trên')};
@@ -922,10 +940,15 @@ function updateBatchSummary(coord){
 }
 let lastCoordinator={};
 function filteredBatchRows(){const filter=$('batchFilter').value;return batchRows.filter(r=>!filter||(filter==='HAND_REVIEWED'?isHandReviewed(r):r.state===filter&&!(filter==='NEEDS_REVIEW'&&isHandReviewed(r)))||(filter==='RUNNING'&&['PREPARING','EXPORTING','VERIFYING'].includes(r.state))||(filter==='FAILED'&&retryingIds.has(r.id)))}
-function renderBatch(){
- const box=$('batchList');box.replaceChildren();
- filteredBatchRows().forEach(r=>{
-  const row=document.createElement('div');row.className='item';
+// The list is polled every 2 s: rows whose data did not change are kept, so keyboard focus and clicks are not lost.
+function activeBatchControl(box){const el=document.activeElement;for(const row of box.children){const col=Array.from(row.children).indexOf(el);if(col>=0)return {id:row.dataset.id,col}}return null}
+function restoreBatchFocus(box,active){
+ if(!active)return;
+ const row=Array.from(box.children).find(x=>x.dataset.id===active.id),control=row&&row.children[active.col];
+ if(control&&!control.disabled&&typeof control.focus==='function')control.focus();
+}
+function batchRow(r){
+  const row=document.createElement('div');row.className='item';row.dataset.id=r.id;
   const check=document.createElement('input');check.type='checkbox';check.checked=batchSelected.has(r.id);check.disabled=working;check.setAttribute('aria-label','Chọn '+r.source_name);
   check.onchange=()=>{if(check.checked)batchSelected.add(r.id);else batchSelected.delete(r.id);renderBatch()};
   const errText=formatBatchRowError(r);
@@ -937,8 +960,16 @@ function renderBatch(){
   }
   if(['QUEUED','PREPARING','EXPORTING','VERIFYING'].includes(r.state))row.append(batchButton('Hủy xử lý',()=>batchAction('/batch/cancel',{queue_id:r.id})));
   if(r.state==='DUPLICATE')row.append(batchButton('Mở bản gốc',()=>openBatch(r.duplicate_of)));
-  row.append(batchButton('Xóa',()=>deleteBatch([r.id])));box.append(row);
+  row.append(batchButton('Xóa',()=>deleteBatch([r.id])));return row;
+}
+function renderBatch(){
+ const box=$('batchList'),shown=new Map(Array.from(box.children).map(n=>[n.dataset.id,n])),active=activeBatchControl(box);
+ const rows=filteredBatchRows().map(r=>{
+  const sig=JSON.stringify([r,batchSelected.has(r.id),working]),old=shown.get(r.id);
+  if(old&&old.dataset.sig===sig)return old;
+  const row=batchRow(r);row.dataset.sig=sig;return row;
  });
+ if(rows.length!==box.children.length||rows.some((n,i)=>n!==box.children[i])){box.replaceChildren(...rows);restoreBatchFocus(box,active)}
  const hasRetryableSelected=[...batchSelected].some(id=>{const row=batchRows.find(x=>x.id===id);return row&&['FAILED','CANCELLED'].includes(row.state)});
  $('batchSelectedCount').textContent=batchSelected.size+' đã chọn';
  if($('batchRetrySelected'))$('batchRetrySelected').disabled=working||!hasRetryableSelected;

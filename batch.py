@@ -11,6 +11,7 @@ import shutil
 import sqlite3
 import threading
 import time
+import batch_runtime
 from error_pipeline import record_error_event, vi_message
 
 
@@ -111,8 +112,11 @@ def _record(row):
 
 
 def _sha(path):
+    digest = hashlib.sha256()  # hashlib.file_digest would be shorter but needs Python 3.11
     with Path(path).open('rb') as stream:
-        return hashlib.file_digest(stream, 'sha256').hexdigest()
+        for chunk in iter(lambda: stream.read(1 << 20), b''):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
 def worker_timeout(pages: int, override: float | None = None) -> float:
@@ -138,9 +142,23 @@ def discover_sources(root):
     return result
 
 
+JOB_INNER_PATH = 80  # longest path below a job folder, e.g. review/exports/<id>/CASE_<id>_DRAFT.qc.json (~76)
+
+
+def _check_job_path(job_dir):
+    """Refuse queue data Windows cannot hold: a too-deep tool folder otherwise fails later with a raw WinError."""
+    over = len(str(job_dir)) + JOB_INNER_PATH - 259
+    if os.name == 'nt' and over > 0:
+        raise ValueError(f'Thư mục công cụ HMU nằm ở đường dẫn quá dài nên Windows không lưu nổi dữ liệu làm việc '
+                         f'(cần rút ngắn ít nhất {over} ký tự): chuyển cả thư mục công cụ sang đường dẫn ngắn hơn, '
+                         'ví dụ C:\\HMU, rồi mở lại.')
+
+
 def enqueue(db_path: Path, sources: list[Path], *, target_folders: dict | list | None = None) -> list[str]:
     import fitz
     root = Path(db_path).resolve().parent
+    if sources:
+        _check_job_path(root / 'jobs' / secrets.token_hex(16))
     prepared = []
     for i, value in enumerate(sources):
         source = Path(value).resolve(strict=True)
@@ -227,6 +245,7 @@ _SUMMARY_FIELDS = '''id,source_path,source_name,source_sha256,pages,state,job_di
     revision,attempts,error,created,updated,target_folder,
     json_object('output',json_extract(result_json,'$.output'),
       'machine_seconds',json_extract(result_json,'$.machine_seconds'),
+      'reviewed_pages',coalesce(json_extract(result_json,'$.reviewed_pages'),0),
       'error_detail',json_extract(result_json,'$.error_detail'),
       'verification',json_object('status',json_extract(result_json,'$.verification.status'),
         'finding_count',coalesce(json_array_length(result_json,'$.verification.findings'),0),
@@ -496,7 +515,7 @@ def _reap_active_workers(db_path: Path, active: dict, by_id: dict, timeout_secon
             retry = bool(error.get('retryable')) and row['attempts'] < QueueLimits.MAX_ATTEMPTS
             msg_out = error.get('message', '')
             rc_out = error.get('root_cause', '')
-            if rc_out and rc_out not in msg_out:
+            if rc_out and rc_out not in msg_out and (not msg_out or msg_out not in rc_out):  # never "X (Gốc lỗi: Type: X)"
                 msg_out = f"{msg_out} (Gốc lỗi: {rc_out})" if msg_out else rc_out
             finish_worker(db_path, ident, {'state': 'QUEUED' if retry else 'FAILED', 'error': msg_out, 'error_detail': error})
     return mutated
@@ -794,6 +813,7 @@ def retry_job(db_path, job_id):
         not checkpoint.exists() or json.loads(checkpoint.read_text(encoding='utf8')) == processing_fingerprint(row)
     )
     new_dir = Path(row['job_dir']) if compatible else Path(db_path).resolve().parent / 'jobs' / f"{job_id}_{secrets.token_hex(8)}"
+    _check_job_path(new_dir)
     with _db(db_path) as con:
         conflict = con.execute(
             'SELECT id FROM jobs WHERE source_path=? AND source_sha256=? AND id!=?',
@@ -846,7 +866,7 @@ def _deletable_work_dir(db_path, row):
                              'mở công cụ từ thư mục đó để xóa')
         raise ValueError('Thư mục công việc không thuộc hàng đợi; không xóa')
     for p in (root, *root.parents):
-        if p.is_symlink() or p.is_junction():
+        if p.is_symlink() or batch_runtime.is_junction(p):
             raise ValueError('Không xóa qua liên kết/junction')
     release = row['result'].get('release', {})
     protected = [row['source_path']] + [release[k] for k in ('directory', 'output') if release.get(k)]
@@ -861,7 +881,7 @@ def _deletable_work_dir(db_path, row):
     for directory, children, files in os.walk(root, followlinks=False, onerror=scan_error):
         for name in children + files:
             p = Path(directory, name)
-            if p.is_symlink() or p.is_junction():
+            if p.is_symlink() or batch_runtime.is_junction(p):
                 raise ValueError('Dữ liệu làm việc chứa liên kết/junction; không xóa')
     return root
 
@@ -933,7 +953,7 @@ def _delete_jobs(db_path, job_ids):
         try:
             for root in _deletable_work_dirs(db_path, row):
                 if root.exists():
-                    shutil.rmtree(root, onexc=_clear_readonly)
+                    batch_runtime.rmtree(root, _clear_readonly)
             with _db(db_path) as con:
                 con.execute("DELETE FROM jobs WHERE id=? AND state='DELETING'", (row['id'],))
             deleted.append(row['id'])
@@ -1087,7 +1107,7 @@ def _merge_loose_release(staging, dest, manifests, reports):
 def release_folder(db_path, paths, destination):
     import engine
     from collections import Counter
-    from delivery import source_pdf_name, resolve_target_folder_with_copy
+    from delivery import source_pdf_name, resolve_target_folder_with_copy, staging_folder_for, check_export_path_length
     if (not isinstance(paths, list) or not 1 <= len(paths) <= QueueLimits.MAX_BULK_ITEMS
             or any(not isinstance(p, str) or not p.strip().strip('"') for p in paths)):
         raise ValueError('Nhập đường dẫn PDF/thư mục cần xuất')
@@ -1167,39 +1187,47 @@ def release_folder(db_path, paths, destination):
                     item = (*item, Path())
                 groups.setdefault(p_name, []).append(item)
 
+            # Plan and check every group first: a path Windows cannot hold must stop the export before any group is released.
+            plans = []
             for group_name, group_items in groups.items():
-                expected_names = [name for _, _, _, _, name, _ in group_items]
                 name_counts = Counter((sub / name).as_posix().casefold() for _, _, _, _, name, sub in group_items)
                 # PDFs lying directly in Data_Root go straight into Data_Deidentified, beside the patient folders.
                 loose = group_name == dest.name
+                rel_paths = []
+                for row, _, _, _, name, sub in group_items:
+                    rel_path = sub / name
+                    if name_counts[rel_path.as_posix().casefold()] > 1 or (loose and (dest / rel_path).exists()):
+                        rel_path = sub / row['id'] / name
+                    rel_paths.append(rel_path)
+                staging_parent = dest.parent if loose else dest
+                staging = staging_folder_for(staging_parent)
+                check_export_path_length([dest if loose else dest / group_name, staging], rel_paths)
+                plans.append((group_name, group_items, loose, rel_paths, staging_parent, staging))
+            planned = []
+            for group_name, group_items, loose, rel_paths, staging_parent, staging in plans:
                 if loose:
                     target_folder, copied, copied_from = dest, False, None
                 else:
+                    expected_names = [name for _, _, _, _, name, _ in group_items]
                     target_folder, copied, copied_from = resolve_target_folder_with_copy(dest, group_name, expected_names)
+                check_export_path_length([target_folder], rel_paths)  # a "_CopyN" folder name is a little longer
                 if copied:
                     comparisons.append({
                         "source_folder": group_name,
                         "target_folder": str(target_folder),
                         "copied_from": copied_from,
                     })
+                planned.append((group_items, loose, rel_paths, staging_parent, staging, target_folder))
 
-                staging_parent = target_folder.parent
+            for group_items, loose, rel_paths, staging_parent, staging, target_folder in planned:
                 staging_parent.mkdir(parents=True, exist_ok=True)
-                staging = staging_parent / f".pending_{target_folder.name}_{secrets.token_hex(6)}"
                 staging.mkdir(parents=True, exist_ok=True)
                 try:
                     group_manifests = []
                     group_reports = []
                     group_exported = []
-                    for row, pdf, manifest, report, name, sub in group_items:
-                        rel_path = sub / name
-                        if name_counts[rel_path.as_posix().casefold()] > 1 or (loose and (dest / rel_path).exists()):
-                            rel_path = sub / row['id'] / name
+                    for (row, pdf, manifest, report, name, sub), rel_path in zip(group_items, rel_paths):
                         target_file = staging / rel_path
-                        longest = max(len(str(target_file)), len(str(target_folder / rel_path)))
-                        if os.name == 'nt' and longest >= 250:
-                            raise ValueError(f'Đường dẫn xuất quá dài ({longest} ký tự, Windows giới hạn 260): '
-                                             'chọn thư mục nhận có đường dẫn ngắn hơn, ví dụ C:\\HMU_XUAT')
                         target_file.parent.mkdir(parents=True, exist_ok=True)
                         shutil.copyfile(pdf, target_file)
                         if _sha(target_file) != manifest['output_hash']:
@@ -1234,7 +1262,7 @@ def release_folder(db_path, paths, destination):
                             _mark_released(con, row, released_info[row['id']])
                 finally:
                     if (staging.exists() and staging.resolve().parent == staging_parent
-                            and not staging.is_symlink() and not staging.is_junction()):
+                            and not staging.is_symlink() and not batch_runtime.is_junction(staging)):
                         shutil.rmtree(staging)
 
     folder = target_folders_created[0] if len(target_folders_created) == 1 else (dest if target_folders_created else None)

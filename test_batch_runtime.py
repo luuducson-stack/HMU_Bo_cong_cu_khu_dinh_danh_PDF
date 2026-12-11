@@ -23,7 +23,7 @@ class RuntimeTests(unittest.TestCase):
         managed=self.runtime.ManagedProcess([sys.executable,str(script),str(pidfile)],self.root/'log.txt')
         self.addCleanup(managed.close)
         deadline=time.monotonic()+10
-        while not pidfile.exists() and time.monotonic()<deadline:time.sleep(.05)
+        while not (pidfile.exists() and pidfile.read_text().strip()) and time.monotonic()<deadline:time.sleep(.05)  # created is not yet written
         self.assertTrue(pidfile.exists())
         child=int(pidfile.read_text())
         self.assertTrue(self.runtime.process_alive(child))

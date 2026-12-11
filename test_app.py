@@ -1,4 +1,4 @@
-import unittest,tempfile,json,threading,http.client
+import unittest,tempfile,json,threading,http.client,os
 from pathlib import Path
 import fitz
 import app
@@ -60,6 +60,14 @@ class AppTests(unittest.TestCase):
   code,result=self.req('POST','/export_folder',{**ident,'destination':str(self.root/'delivery')})
   self.assertEqual(code,200,result);self.assertEqual(result['count'],1);self.assertEqual(result['pending'],[]);self.assertTrue(source.exists())
   self.assertEqual(Path(result['outputs'][0]).name,source.name)
+ @unittest.skipUnless(os.name=='nt','the path limit is a Windows rule')
+ def test_local_folder_export_overlong_destination_says_how_much_to_cut_and_creates_nothing(self):
+  source=self.root/'single_long.pdf'
+  with fitz.open() as doc:doc.new_page(width=240,height=180).insert_text((20,40),'Clinical stable');doc.save(source)
+  code,state=self.req('POST','/open_path',{'path':str(source),'study_id':'SINGLE'});self.assertEqual(code,200,state)
+  code,state=self.req('POST','/approve_all',self.ident(state['review']));self.assertEqual(code,200,state)
+  dest=self.root/'long_out'/('D'*(300-len(str(self.root))));code,result=self.req('POST','/export_folder',{**self.ident(state['review']),'destination':str(dest)})
+  self.assertEqual(code,400,result);self.assertIn('quá dài',result['error']);self.assertIn('ít nhất',result['error']);self.assertFalse((self.root/'long_out').exists())
  def test_local_folder_export_failure_does_not_publish_partial_output(self):
   from unittest.mock import patch
   _,state=self.open_local_case();self.req('POST','/approve_all',self.ident(state['review']))
@@ -690,6 +698,18 @@ class AppTests(unittest.TestCase):
   self.assertIsInstance(item['updated'], (int, float))
   self.assertEqual(item.get('error_detail'), err_detail)
 
+ def test_batch_status_reports_how_many_pages_a_reviewer_has_approved(self):
+  import batch
+  source = self.root / 'reviewed_case.pdf'
+  source.write_bytes(self.pdf())
+  db = self.root / 'jobs' / 'batch' / 'queue.sqlite3'
+  ident = batch.enqueue(db, [source])[0]
+  batch.claim_next(db)
+  batch.set_stage_result(db, ident, expected_state='PREPARING', result={'state': 'NEEDS_REVIEW', 'reviewed_pages': 1})
+  code, status = self.req('GET', '/batch/status')
+  self.assertEqual(code, 200, status)
+  self.assertEqual(status['jobs'][0]['reviewed_pages'], 1)  # the queue list says "đã duyệt trang" from this number
+
  def test_create_server_recovers_stuck_batch_queue_when_unlocked(self):
   import batch
   custom_root = self.root / 'recover_jobs'
@@ -1275,4 +1295,14 @@ class AppTests(unittest.TestCase):
    with patch.object(sys, 'argv', ['app.py', '--root', str(test_root), '--no-browser']):
     app.main()
 
+class ConsoleEncodingTests(unittest.TestCase):
+ def test_vietnamese_messages_survive_a_redirected_non_utf8_console(self):
+  # `python app.py > log`, Task Scheduler or an IDE give stdout the ANSI code page; the banner must not crash on it.
+  import socket,subprocess,sys
+  with tempfile.TemporaryDirectory() as root,socket.socket() as busy:
+   busy.bind(('127.0.0.1',0));busy.listen();port=busy.getsockname()[1]  # port taken -> the Vietnamese "cannot open port" text
+   env={**os.environ,'PYTHONIOENCODING':'cp1252','PYTHONUTF8':'0'}
+   run=subprocess.run([sys.executable,str(Path(app.__file__)),'--port',str(port),'--root',root,'--no-browser'],capture_output=True,env=env,timeout=60)
+  self.assertNotIn(b'UnicodeEncodeError',run.stderr)
+  self.assertIn('Không mở được cổng',run.stdout.decode('utf8'))
 if __name__=='__main__':unittest.main()

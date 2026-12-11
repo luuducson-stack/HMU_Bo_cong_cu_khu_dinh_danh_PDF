@@ -10,6 +10,7 @@ import sys
 import time
 
 import engine
+from batch_runtime import is_junction
 from error_pipeline import vi_message
 from engine import export, save_json
 
@@ -258,7 +259,7 @@ def publish_folder(destination):
         staging.rename(folder)
     finally:
         if (staging.exists() and staging.resolve().parent == destination
-                and not staging.is_symlink() and not staging.is_junction()):
+                and not staging.is_symlink() and not is_junction(staging)):
             shutil.rmtree(staging)
 
 
@@ -305,6 +306,30 @@ def resolve_target_folder_with_copy(
         if not _has_exported_contents(candidate):
             return candidate, True, orig_str
         idx += 1
+
+
+def staging_folder_for(parent):
+    """Short temporary sibling folder: its name counts toward Windows' path limit while files are copied into it."""
+    return Path(parent) / ('.pending_' + secrets.token_hex(6))
+
+
+def check_export_path_length(folders, rel_paths):
+    """Refuse, before anything is created, exports Windows cannot hold: 259 characters for a file, 247 for its folder.
+
+    `folders` are the real and temporary folders that will receive `rel_paths` and the group's manifest.json.
+    Skipped off Windows.
+    """
+    if os.name != 'nt':
+        return
+    longest = over = 0
+    for folder in folders:
+        for rel in [*rel_paths, Path('manifest.json')]:
+            target = Path(folder) / rel
+            longest = max(longest, len(str(target)))
+            over = max(over, len(str(target)) - 259, len(str(target.parent)) - 247)
+    if over > 0:
+        raise ValueError(f'Đường dẫn xuất quá dài ({longest} ký tự; Windows chỉ cho khoảng 259): rút gọn thư mục nhận '
+                         f'ít nhất {over} ký tự, ví dụ chọn C:\\HMU_XUAT')
 
 
 def source_pdf_name(name):
@@ -373,11 +398,15 @@ def export_reviewed_folder(owner, destination, *, internal_root, progress_cb=Non
                 folder_name = Path(folder_name).stem
 
     expected_names = [name for _, name in approved]
+    rel_paths = [Path(n) for n in expected_names] + [Path(n).with_suffix('.qc.json') for n in expected_names]
+    final = dest if not folder_name or dest.name == folder_name else dest / folder_name
+    staging = staging_folder_for(final.parent)
+    check_export_path_length([final, staging], rel_paths)  # before any folder exists
     target_folder, copied, copied_from = resolve_target_folder_with_copy(dest, folder_name, expected_names)
+    check_export_path_length([target_folder], rel_paths)  # a "_CopyN" folder name is a little longer
 
     staging_parent = target_folder.parent
     staging_parent.mkdir(parents=True, exist_ok=True)
-    staging = staging_parent / ('.pending_' + target_folder.name + '_' + secrets.token_hex(6))
     staging.mkdir(parents=True, exist_ok=True)
 
     records = []
@@ -405,7 +434,7 @@ def export_reviewed_folder(owner, destination, *, internal_root, progress_cb=Non
         staging.rename(target_folder)
     finally:
         if (staging.exists() and staging.resolve().parent == staging_parent
-                and not staging.is_symlink() and not staging.is_junction()):
+                and not staging.is_symlink() and not is_junction(staging)):
             shutil.rmtree(staging)
 
     return dict(
