@@ -13,7 +13,8 @@ HOSP = re.compile(r'(?i)b[ệe]nh\s*vi[ệe]n|hanoi medical|university hospital|
 _HOSP_FOLDED = re.compile(_strip_accents(HOSP.pattern))
 _HOSP_OCR = re.compile(r'(?i)b[ce]nh\s*vi[ce]\W?n|\bso\s*y\s*te\b|truong\s*dai\s*hoc|hanoi medical|university hospital')
 # One of these right before the keyword means clinical narrative ("chuyen tu benh vien ..."), not a letterhead.
-_NARRATIVE_LEAD = re.compile(r'\b(?:dieu tri tai|nhap vien tai|vao vien tai|ra vien tai|chuyen den|chuyen tu|den tu|chuyen vien tu|chuyen tuyen tu)[\W_]*$')
+_NARRATIVE_LEAD = re.compile(r'\b(?:dieu tri tai|nhap vien tai|vao vien tai|ra vien tai|chuyen den|chuyen tu|den tu|chuyen vien tu|chuyen tuyen tu'
+                              r'|kinh chuyen|kinh gui|chuyen|gioi thieu den)[\W_]*$')
 
 LABEL = re.compile(r'(?i)(m[ãa]\s*s[ốo]\s*m[ẫa]u|m[ãa]\s*k[ếe]t\s*n[ốo]i|s[ốo]\s*h[ồo]\s*s[ơo]\s*/\s*s[ốo]\s*ba|(m[ãa]|s[ốo])\s*(s[ốo]\s*)?(b[ệe]nh\s*ph[ẩa]m|h[ồo]\s*s[ơo]|hs|bp))\s*[:/]?$')
 VAL = re.compile(r'^(?=.*\d)[A-Za-z0-9][A-Za-z0-9\-/.]{3,}$')
@@ -90,11 +91,36 @@ def header_proposals_text(page, ocr=False) -> list:
         # Not for accented lines: folding turns "máu thường" (a blood test) into "mẫu thường".
         # OCR of photographs garbles accents and letters ("Sö Y TÉ", "BCNH VIC.N"): match those folded and loosely.
         match = _HOSP_OCR.search(folded) if ocr else (_HOSP_FOLDED if nfc == folded else HOSP).search(nfc)
-        # Form codes and unit names also sit top-right; only lines over 8 words must start in the left half.
-        if (box[1] < .14 * height and (len(words) <= 8 or box[0] < .5 * width) and match and not folded.lower().startswith('phieu')
+        # Form codes and unit names also sit top-right; only lines over 8 words must start in the left half. The band
+        # stops at 120pt: a body sentence lower on a tall page is not a letterhead. No word cap: OCR and some forms put
+        # the hospital and the national motto on one line.
+        if (box[1] < min(.14 * height, 120) and (len(words) <= 8 or box[0] < .5 * width) and match
+                and not folded.lower().startswith('phieu')
                 and not _NARRATIVE_LEAD.search(_strip_accents(nfc[:match.start()]).lower())):
             out.append(proposal('HOSPITAL_HEADER', [box], text, 'deid_hospital_header', 'Tiêu chí /deid: tên bệnh viện ở đầu trang'))
     return out
+
+
+def _qr_like(page, bbox) -> bool:
+    """A black-and-white module grid: mostly dark and light pixels, about half of them dark, many flips along a row.
+    Photos (colour), ramps (mid tones), text (little ink) and solid boxes (all dark) fail one of these. Real QRs
+    (dot18/19, ~88pt, 37 found) have 0.82-0.87 dark + light: a logo and soft edges are mid tones."""
+    pix = page.get_pixmap(dpi=100, clip=fitz.Rect(bbox), colorspace=fitz.csRGB, alpha=False)
+    width, count, s = pix.width, pix.width * pix.height, pix.samples
+    if not count:  # the image lies outside the page
+        return False
+    pixels = list(zip(s[0::3], s[1::3], s[2::3]))
+    states = [1 if max(px) < 100 else 0 if min(px) > 180 else None for px in pixels]
+    dark, light = states.count(1), states.count(0)
+    if (dark + light < .75 * count or not .25 * count <= dark <= .70 * count
+            or sum(max(px) - min(px) > 60 for px in pixels) > .10 * count):
+        return False
+    rows = range(0, pix.height, 3)
+    flips = 0
+    for y in rows:
+        row = [v for v in states[y * width:(y + 1) * width] if v is not None]
+        flips += sum(a != b for a, b in zip(row, row[1:]))
+    return flips >= 8 * len(rows)
 
 
 def code_image_proposals(page) -> list:
@@ -106,9 +132,13 @@ def code_image_proposals(page) -> list:
         # Below the letterhead, a wide flat image may be a strip of the scan itself; masking it blanks content.
         barcode = w >= 2.5 * h and h <= 70 and w >= 25 and (w <= .6 * width or y1 < .15 * height)
         small = min(w, h) < 80 and max(w, h) < 240 and w > 12 and h > 12  # QR codes, stamps, handwritten signatures
-        if not (w >= .9 * width and h >= .9 * height) and (barcode or small):
-            out.append(proposal('CODE_IMAGE', [image['bbox']], 'Ảnh mã vạch/QR', 'deid_code_image',
-                                'Tiêu chí /deid: ảnh cỡ mã vạch/QR, chữ ký/con dấu'))
+        # A bank, payment or invoice-lookup QR is shown big; only a near-square image that looks like a QR is checked.
+        qr = not (barcode or small) and .8 * h <= w <= 1.25 * h and min(w, h) >= 80 and max(w, h) <= 320 and _qr_like(page, image['bbox'])
+        if not (w >= .9 * width and h >= .9 * height) and (barcode or small or qr):
+            out.append(proposal('CODE_IMAGE', [image['bbox']], 'Ảnh mã QR' if qr else 'Ảnh mã vạch/QR',
+                                'deid_qr_image' if qr else 'deid_code_image',
+                                'Tiêu chí /deid: mã QR (thanh toán/ngân hàng/tra cứu) che dù lớn' if qr
+                                else 'Tiêu chí /deid: ảnh cỡ mã vạch/QR, chữ ký/con dấu'))
     return out
 
 
@@ -622,12 +652,11 @@ def page_proposals(page, values: dict | None = None, names=None) -> list:
                    + caption_ink_proposals(page))
 
 
-# Scan and photo pages (dot18). The text rules can vouch only for what OCR reads off a flat printed scan.
+# Scan and photo pages (dot18). The text rules can vouch only for what OCR reads; a page it cannot read is masked whole.
 SCAN_MIN_TEXT = 150  # letters and digits OCR must read: handwriting and photographed ECG strips give a few dozen
-SCAN_MIN_PAPER = .6  # paper-white share of a flat scan; dot18 photos (desk, screen, shadow) had 0.12-0.49
 _ID_DOCUMENT = re.compile(r'can cuoc|chung minh nhan dan|identity card|citizen identity|\bidentity\b[\s\S]*\bcitizen\b'
                           r'|\bcitizen\b[\s\S]*\bidentity\b')
-# On a flat scan the rules cannot tell a name from a heading by layout alone: every person candidate is masked.
+# On a scan the rules cannot tell a name from a heading by layout alone: every person candidate is masked.
 SCAN_AUTO_KINDS = {'PATIENT_NAME', 'RELATIVE_NAME', 'HEALTHCARE_STAFF_NAME', 'PERSON_NAME', 'PERSON_NAME_UNCLASSIFIED',
                    'DATE_OF_BIRTH', 'YEAR_OF_BIRTH', 'ADDRESS_VN', 'PHONE_NUMBER_VN', 'CONTACT_PHONE', 'NATIONAL_ID',
                    'HEALTH_INSURANCE_ID', 'EMAIL'}
@@ -641,25 +670,19 @@ def is_scan_page(page, native_length) -> bool:
                for r in (fitz.Rect(i['bbox']) * page.rotation_matrix & page.rect for i in page.get_image_info()))
 
 
-def _paper_share(page) -> float:
-    pix = page.get_pixmap(dpi=30, colorspace=fitz.csRGB, alpha=False)
-    s = pix.samples
-    return sum(min(px) >= 200 for px in zip(s[0::3], s[1::3], s[2::3])) / max(1, len(s) // 3)
-
-
 def scan_mode(page, text) -> str:
-    """'FULL_MASK' for a scan page the rules cannot vouch for: OCR reads little (handwriting, strips), it is a photo
-    rather than a flat scan, or it shows an identity card. 'OCR_RULES' for a flat printed scan."""
+    """'FULL_MASK' for a scan page the rules cannot vouch for: OCR reads little (handwriting, strips) or it shows an
+    identity card. 'OCR_RULES' for every page OCR can read, flat or photographed: the text rules redact it."""
     if sum(c.isalnum() for c in text) < SCAN_MIN_TEXT or _ID_DOCUMENT.search(_folded(text)):
         return 'FULL_MASK'
-    return 'OCR_RULES' if _paper_share(page) >= SCAN_MIN_PAPER else 'FULL_MASK'
+    return 'OCR_RULES'
 
 
 def full_page_proposal(page) -> dict:
     r = page.rect
     return proposal('SCAN_PAGE', [(r.x0 + .01, r.y0 + .01, r.x1 - .01, r.y1 - .01)],
-                    'Trang ảnh chụp/viết tay/giấy tờ tùy thân: che toàn trang', 'scan_full_page',
-                    'Quy tắc trang scan: OCR không đọc đủ hoặc là ảnh chụp, không xác nhận được đã che sạch')
+                    'Trang viết tay/giấy tờ tùy thân: che toàn trang', 'scan_full_page',
+                    'Quy tắc trang scan: OCR không đọc đủ hoặc là giấy tờ tùy thân, không xác nhận được đã che sạch')
 
 
 def scan_color_ink_proposals(page) -> list:

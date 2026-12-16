@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 REPO = 'luuducson-stack/HMU_Bo_cong_cu_khu_dinh_danh_PDF'
-BRANCH = 'dev'
+BRANCH = 'dev-2.0'
 REFS_URL = f'https://github.com/{REPO}.git/info/refs?service=git-upload-pack'
 ZIP_URL = f'https://codeload.github.com/{REPO}/zip/refs/heads/{BRANCH}'
 USER_AGENT = {'User-Agent': 'hmu-updater'}

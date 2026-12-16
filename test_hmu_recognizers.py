@@ -500,5 +500,33 @@ class RecognizerTests(unittest.TestCase):
                 self.assertEqual(len(parsed),1)
                 self.assertIn('0912345678',extract_case_seeds(case,xml_index=parsed)['PHONE_NUMBER_VN'])
 
+    def patients(self, text):
+        return [f.text for f in analyze_hmu_text(text) if f.entity_type == 'PATIENT_NAME']
+
+    def test_patient_label_after_a_form_title_on_the_same_line(self):
+        # 2026-12-16 evidence: "Họ tên " + uppercase "BN" was taken as a label-less name, hiding the real label.
+        self.assertEqual(self.patients('GIẤY THỬ PHẢN ỨNG THUỐC Họ tên BN: NGUYỄN VĂN AN Tuổi: 67 Giới tính: Nam'), ['NGUYỄN VĂN AN'])
+        self.assertEqual(self.patients('Họ tên NGUYỄN VĂN AN'), ['NGUYỄN VĂN AN'])
+
+    def test_nguoi_benh_benh_nhan_and_ten_bn_labels_name_the_patient(self):
+        for text in ('Người bệnh: NGUYỄN VĂN AN', 'Bệnh nhân: Nguyễn Văn An', 'Tên BN: NGUYỄN VĂN AN',
+                     'PHIẾU SỬ DỤNG THUỐC Người bệnh: NGUYỄN VĂN AN Tuổi: 67'):
+            with self.subTest(text=text):
+                self.assertEqual([n.upper() for n in self.patients(text)], ['NGUYỄN VĂN AN'])
+        for text in ('Tình trạng người bệnh: Ổn định', 'Bệnh nhân: nữ 72 tuổi', 'Người bệnh: Không', 'Chữ ký người bệnh:'):
+            with self.subTest(text=text):
+                self.assertEqual(self.patients(text), [])
+
+    def test_a_descriptive_file_name_is_not_a_patient_seed(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            loose = pathlib.Path(tmp) / 'input'; loose.mkdir()
+            for stem in ('3_thu_phan_ung', 'Phieu kham benh', 'GIẤY THỬ PHẢN ỨNG'):
+                with self.subTest(stem=stem):
+                    self.assertNotIn('PATIENT_NAME', extract_case_seeds(loose / (stem + '.pdf'), xml_index=[], source_name=stem + '.pdf'))
+            self.assertEqual(extract_case_seeds(loose / 'x.pdf', xml_index=[], source_name='NGUYEN_VAN_AN.pdf')['PATIENT_NAME'], ['NGUYEN VAN AN'])
+            folder = pathlib.Path(tmp) / '1234567890_NGUYỄN VĂN AN'; folder.mkdir()
+            self.assertEqual(extract_case_seeds(folder, xml_index=[])['PATIENT_NAME'], ['NGUYỄN VĂN AN'])
+
 if __name__ == '__main__':
     unittest.main()

@@ -241,8 +241,11 @@ _INLINE_PATIENT_LABEL = re.compile(
     r"(?i)(?:^|\s|(?<=:))(?:"
     r"h[oọq]\s*(?:v[aàåä]\s*)?b[eệéèê]nh\s*nh[aâåä]n\s*[:：]|"
     r"t[eê]n\s+(?:b[eệéèê]nh\s*nh[aâåä]n|ng[uư][oờö]i\s*b[eệ]nh)\s*[:：]|"
-    r"(?:[0-9I]{1,2}[.,_\-\s]*)?h[oọqp.]*\s*(?:v[aàåä]\s*)?t[eêéèio]n[ \t]+(?=(?-i:[A-ZÀ-ỸĐ]))|"
+    # Capitalised only: a label starts its field; "Chẩn đoán bệnh nhân:" / "Tình trạng người bệnh:" are not names.
+    r"(?:(?-i:N)g[uư][oờö]i\s*b[eệ]nh|(?-i:B)[eệ]nh\s*nh[aâ]n|(?-i:T)[eê]n\s*bn)\s*[:：]|"
+    # The labelled form comes before the label-less one: "Họ tên BN:" must not be read as "Họ tên" + a name "BN".
     r"(?:[0-9I]{1,2}[.,_\-\s]*)?h[oọqp.]*\s*(?:v[aàåä]\s*)?t[eêéèio]n(?:\s*(?:ng[uưrờiö&a-z•,]*\s*)?b[eệ$?a-zÀ-ỹ]+(?:\s*nh[aâåä]n)?)?(?:\s*[\(\[f][^\)\]:\n]{0,20}[\)\]])?\s*[:：]|"
+    r"(?:[0-9I]{1,2}[.,_\-\s]*)?h[oọqp.]*\s*(?:v[aàåä]\s*)?t[eêéèio]n[ \t]+(?=(?-i:[A-ZÀ-ỸĐ]))|"
     r"(?:[0-9I]{1,2}[.,_\-\s]*)?h[oọqp.]+\s*(?:v[aàåä]\s*)?t[eêéèio]n(?:\s+(?:ng[uưrờiö&a-z•,]*\s*)?b[eệ$?a-zÀ-ỹ]+(?:\s*nh[aâåä]n)?)(?:\s*[\(\[f][^\)\]:\n]{0,20}[\)\]])?\s*[:：]?|"
     r"\(\s*1\s*\)\s*(?:h[oọqp.]*\s*(?:v[aàåä]\s*)?t[eêéèio]n\s*)?(?:ng[uưrờiö&a-z•,]*\s*)?b[eệ$?a-zÀ-ỹ]+\s*[:：]|"
     r"(?:t[eê]n\s+t[oôö]i\s+l[aàåä]|l[aàåä]\s+ng[uưtrờiö]+\s*b[eệ]nh(?:\s*/\s*[dđ][aạ]i\s*di[eệ]n\s*gia\s*[dđ][iì]nh\s*ng[uưtrờiö]+\s*b[eệ]nh)?)\s*[:：]"
@@ -479,6 +482,9 @@ def _staff_findings(text: str) -> List[Finding]:
                     continue
                 if _SIG_HEADING.match(cand):
                     break
+                # Another role heading of the same table ("Người thử", "Người lấy mẫu") is a label, not a name.
+                if _strip_accents(cand.lower()).startswith('nguoi '):
+                    continue
                 # Strip optional "Họ và tên:" or title prefix
                 cand_clean = re.sub(r"(?i)^(?:h[oọ]\s*(?:v[aà]\s*)?t[eêi]n\s*:\s*)", "", cand)
                 cand_clean = _NAME_START.sub("", cand_clean).strip()
@@ -1011,6 +1017,10 @@ def extract_case_seeds(source_path, *, xml_index=None, source_name=None) -> Dict
             case_id = m_id.group(1)
         # Strip numeric/BA prefixes and underscores/hyphens
         cleaned = re.sub(r"^(?:BA\d+|\d+)[\s_\-]+", "", cand_nfc).replace("_", " ").strip()
+        # A file is usually named after the form ("3_thu_phan_ung"); only a surname-first stem names the patient.
+        from_file = cand is not case_dir.name
+        if from_file and _strip_accents(cleaned.split()[0].lower() if cleaned else '') not in SURNAMES:
+            continue
         if 2 <= len(cleaned.split()) <= 6 and re.fullmatch(PERSON_NAME, cleaned) and _valid("PATIENT_NAME", cleaned):
             seeds["PATIENT_NAME"].add(cleaned)
 

@@ -1,10 +1,25 @@
-import json, tempfile, unicodedata, unittest
+import json, random, tempfile, unicodedata, unittest
 from pathlib import Path
 from unittest.mock import patch
 import fitz
 import deid_rules as d
 
 GRAY = fitz.Pixmap(fitz.csRGB, fitz.IRect(0, 0, 8, 8), 0); GRAY.clear_with(90)
+
+def qr_pixmap(seed=7, n=29, module=6, quiet=2):
+    """A QR-like gray image: random modules, three finder patterns with their light ring, a light quiet zone."""
+    rng = random.Random(seed)
+    grid = [[rng.random() < .5 for _ in range(n)] for _ in range(n)]
+    for ox, oy in ((0, 0), (n - 7, 0), (0, n - 7)):
+        for y in range(-1, 8):
+            for x in range(-1, 8):
+                if 0 <= ox + x < n and 0 <= oy + y < n:
+                    grid[oy + y][ox + x] = 0 <= x < 7 and 0 <= y < 7 and (x in (0, 6) or y in (0, 6) or 2 <= x <= 4 and 2 <= y <= 4)
+    side = (n + 2 * quiet) * module
+    def dark(px, py):
+        gx, gy = px // module - quiet, py // module - quiet
+        return 0 <= gx < n and 0 <= gy < n and grid[gy][gx]
+    return fitz.Pixmap(fitz.csGRAY, side, side, bytes(0 if dark(x, y) else 255 for y in range(side) for x in range(side)), False)
 
 def page_with(lines=(), images=(), size=(595, 842)):
     doc = fitz.open(); p = doc.new_page(width=size[0], height=size[1])
@@ -70,6 +85,21 @@ class HeaderTests(unittest.TestCase):
             found += [q['text'] for q in d.header_proposals(p)]
         self.assertEqual(found, masked)
 
+    def test_body_sentence_mentioning_another_hospital_is_not_a_header(self):
+        doc, p = page_with([(40, 40, 'BENH VIEN DAI HOC Y HA NOI'),
+                            (40, 100, 'sinh, corticoid, loi tieu, chong dong >> Giai thich cho gia dinh tinh trang benh >> Kinh chuyen benh vien Bach Mai xet lam'),
+                            (40, 70, 'Kinh chuyen Benh vien Bach Mai')])
+        self.assertEqual([q['text'] for q in d.header_proposals(p)], ['BENH VIEN DAI HOC Y HA NOI'])
+
+    def test_left_right_header_on_one_line_is_still_masked(self):
+        # OCR and some forms put the hospital and the national motto on one line: 15 words.
+        doc, p = page_with([(40, 70, 'BENH VIEN DAI HOC Y HA NOI        CONG HOA XA HOI CHU NGHIA VIET NAM')])
+        self.assertEqual([q['text'] for q in d.header_proposals(p)], ['BENH VIEN DAI HOC Y HA NOI CONG HOA XA HOI CHU NGHIA VIET NAM'])
+
+    def test_header_band_is_capped_on_tall_pages(self):
+        doc, p = page_with([(40, 40, 'BENH VIEN DAI HOC Y HA NOI'), (40, 250, 'BENH VIEN DAI HOC Y HA NOI')], size=(595, 2000))
+        self.assertEqual([q['rects'][0][1] < 100 for q in d.header_proposals(p)], [True])
+
     def test_short_header_lines_masked_anywhere_across_long_ones_only_on_the_left(self):
         masked = ['BM.01/XN', 'Khoa Noi tong hop', 'Ghi chu cua Benh vien ve ket qua',  # the last has 8 words
                   'Ghi chu ben trai cua Benh vien ve ket qua']  # long, but starts on the left
@@ -100,6 +130,42 @@ class CodeImageTests(unittest.TestCase):
         qs = d.code_image_proposals(p)
         self.assertEqual([q['rects'][0] for q in qs], [list(r) for r in signatures])
         self.assertTrue(all(q['kind'] == 'CODE_IMAGE' and 'chữ ký/con dấu' in q['provenance'] for q in qs))
+
+    def test_large_qr_image_is_masked(self):
+        # A bank or invoice-lookup QR is shown big (150-220pt): too large for the small-image rule.
+        doc, p = page_with()
+        for r in ((60, 500, 210, 650), (300, 500, 520, 720)): p.insert_image(fitz.Rect(r), pixmap=qr_pixmap(), keep_proportion=False)
+        qs = d.code_image_proposals(p)
+        self.assertEqual([(q['kind'], q['rule'], q['selected']) for q in qs], [('CODE_IMAGE', 'deid_qr_image', True)] * 2)
+        self.assertEqual([q['rects'][0] for q in qs], [[60, 500, 210, 650], [300, 500, 520, 720]])
+
+    def test_qr_with_a_mid_grey_logo_is_masked(self):
+        # Real payment QRs are ~88pt and about 15% mid tones (logo, soft edges): dark + light pixels reach only 0.82-0.87.
+        pix = qr_pixmap(); side = pix.width
+        pix.set_rect(fitz.IRect(side * 33 // 100, side * 33 // 100, side * 67 // 100, side * 67 // 100), (140,))
+        doc, p = page_with()
+        p.insert_image(fitz.Rect(60, 500, 148, 588), pixmap=pix, keep_proportion=False)
+        self.assertEqual([q['rule'] for q in d.code_image_proposals(p)], ['deid_qr_image'])
+
+    def test_image_clipped_away_by_the_page_is_not_a_qr(self):
+        doc, p = page_with()
+        self.assertFalse(d._qr_like(p, (-50, -50, -5, -5)))  # outside the page on both axes: an empty pixmap
+
+    def test_large_clinical_pictures_are_not_qr(self):
+        rng = random.Random(3)
+        text_doc, text_page = page_with([(10, 20 + 14 * i, 'Ket luan: benh nhan tinh, an uong tot') for i in range(12)], size=(200, 200))
+        pictures = [fitz.Pixmap(fitz.csRGB, 200, 200, bytes(rng.randrange(256) for _ in range(200 * 200 * 3)), False),  # colour photo
+                    fitz.Pixmap(fitz.csGRAY, 200, 200, bytes(x * 255 // 199 for _ in range(200) for x in range(200)), False),  # smooth ramp
+                    text_page.get_pixmap(dpi=72, colorspace=fitz.csGRAY, alpha=False),  # sparse black text on white
+                    fitz.Pixmap(fitz.csGRAY, 150, 150, bytes(150 * 150), False)]  # solid black
+        for i, pix in enumerate(pictures):
+            doc, p = page_with()
+            p.insert_image(fitz.Rect(100, 300, 100 + pix.width, 300 + pix.height), pixmap=pix, keep_proportion=False)
+            self.assertEqual(d.code_image_proposals(p), [], i)
+
+    def test_top_center_barcode_image_is_masked_whole(self):
+        doc, p = page_with(images=[(220, 20, 380, 60)])
+        self.assertEqual([q['rects'][0] for q in d.code_image_proposals(p)], [[220, 20, 380, 60]])
 
     def test_signature_sized_top_image_stays_hospital_logo(self):
         doc, p = page_with(images=[(30, 20, 138, 65)])
@@ -667,6 +733,24 @@ class EngineIntegrationTests(unittest.TestCase):
         self.assertEqual({q['kind'] for q in qs}, {'HOSPITAL_LOGO', 'BARCODE_CANDIDATE'})
         self.assertTrue(all(not q['selected'] and q['clinical_overlap'] for q in qs), qs)
         self.export()
+
+    def test_engine_marks_large_qr_red_without_a_yellow_duplicate(self):
+        rect = (60, 500, 210, 650)
+        doc, p = page_with([(60, 490, 'Quet QR Code de thanh toan'), (40, 400, 'Glucose 5.2 mmol/L')])
+        p.insert_image(fitz.Rect(rect), pixmap=qr_pixmap(), keep_proportion=False)
+        doc.save(self.root / 'a.pdf')
+        data = self.prepare(self.root / 'a.pdf')
+        found = [(q['kind'], q['selected']) for q in data['pages'][0]['proposals'] if q['kind'] in {'CODE_IMAGE', 'IMAGE_REVIEW'}]
+        self.assertEqual(found, [('CODE_IMAGE', True)])
+        self.assertEqual(self.exported_ink([rect]), [255])
+
+    def test_qr_like_picture_under_a_clinical_heading_is_left_for_a_human(self):
+        rect = [60, 320, 210, 470]
+        doc, p = page_with([(40, 300, 'HINH ANH NOI SOI'), (40, 700, 'KET LUAN: binh thuong')])
+        p.insert_image(fitz.Rect(rect), pixmap=qr_pixmap(), keep_proportion=False)
+        doc.save(self.root / 'a.pdf')
+        found = {(q['kind'], q['selected']) for q in self.prepare(self.root / 'a.pdf')['pages'][0]['proposals'] if q['rects'] == [rect]}
+        self.assertEqual(found, {('IMAGE_REVIEW', False), ('CODE_IMAGE', False)})
 
     def test_vector_barcode_is_selected(self):
         doc, p = page_with([(40, 400, 'Glucose 5.2 mmol/L')])

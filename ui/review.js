@@ -1,5 +1,6 @@
 let workspaceMode='local';
 const folderDestinations={local:'',batch:''};
+let exportStatusText='';
 let queueId=null,batchRows=[],batchIssues=[],previewOutput=false;
 const batchSelected=new Set(),retryingIds=new Set(),autoOpenedRetries=new Set();
 const batchLabels={QUEUED:'Chờ xử lý',PREPARING:'Đang phân tích',EXPORTING:'Đang khử / xuất',VERIFYING:'Đang kiểm PDF',NEEDS_REVIEW:'Chờ duyệt',READY:'Đã bàn giao',FAILED:'Lỗi',CANCELLING:'Đang dừng tiến trình',CANCELLED:'Đã hủy',DUPLICATE:'Trùng nội dung',DELETING:'Xóa chưa xong — thử Xóa lại'};
@@ -17,7 +18,8 @@ function acceptState(r,preservePage){
  setMode(queueId?'batch':'local');
  if(r.session){
   if($('localPath')&&r.session.selected_path)$('localPath').value=r.session.selected_path;
-  if($('folderDestination')&&r.session.destination)$('folderDestination').value=r.session.destination;
+  // Phiên chỉ lưu một thư mục đích; file hàng đợi không được ghi đè thư mục đã có của chế độ Hàng đợi (vd. Data_Deidentified).
+  if($('folderDestination')&&r.session.destination&&(!queueId||!$('folderDestination').value))$('folderDestination').value=r.session.destination;
   if($('sid')&&r.session.study_id)$('sid').value=r.session.study_id;
   if($('wholeCase')&&r.session.whole_case!==undefined)$('wholeCase').checked=!!r.session.whole_case;
  }
@@ -45,6 +47,9 @@ function setMode(mode){
   const destination=$('folderDestination');
   folderDestinations[workspaceMode]=destination.value;
   destination.value=folderDestinations[mode];
+  // The export result of one tab is meaningless on the other (the result list below is cleared too).
+  if(exportStatusText&&$('status').textContent===exportStatusText)status('');
+  exportStatusText='';
   $('folderResult').replaceChildren();
   $('auditModal').classList.add('hide');
  }
@@ -80,6 +85,7 @@ function updateWorkspace(){
  $('folderScope').textContent=batch
   ? 'Phạm vi theo đường dẫn hàng đợi ở trên. Chỉ xuất PDF đủ điều kiện QC.'
   : 'Xuất từ công việc đang mở ('+(files.length||1)+' PDF), giữ tên file gốc.';
+ if(typeof syncCaseApproval==='function')syncCaseApproval();
  updateFileNav();
  if(typeof syncShortcutHints==='function')syncShortcutHints();
 }
@@ -88,6 +94,8 @@ const $=id=>document.getElementById(id),canvas=$('canvas'),ctx=canvas.getContext
 let currentWorkspace=null;
 function applyWorkspace(ws){
  if(!ws)return;
+ // The queue paths are the export scope: left on the previous Data_Root they would export that workspace into this one.
+ if(ws.data_root&&ws.data_root!==(currentWorkspace&&currentWorkspace.data_root)&&$('batchPaths'))$('batchPaths').value=ws.data_root;
  currentWorkspace=ws;
  if($('workspaceName')&&ws.workspace_name)$('workspaceName').value=ws.workspace_name;
  if($('workspaceDataRoot'))$('workspaceDataRoot').textContent=ws.data_root||'Chưa kết nối';
@@ -111,16 +119,27 @@ $('initWorkspace').onclick=async()=>{
   notify(msg,'success');
  }catch(e){status('Lỗi: '+e.message,true);notify(formatErrorToast(e),'err')}finally{setWorking(false)}
 };
-$('scanWorkspaceRoot').onclick=()=>{
+$('scanWorkspaceRoot').onclick=async()=>{
  if(!currentWorkspace||!currentWorkspace.data_root){
   status('Chưa khởi tạo Workspace. Vui lòng bấm Tạo / Kết nối Workspace trước.',true);
   notify('Chưa khởi tạo Workspace. Vui lòng bấm Tạo / Kết nối Workspace trước.','err');
   return;
  }
+ if(working)return;
  setMode('batch');
  $('batchPaths').value=currentWorkspace.data_root;
- notify('Đã nạp đường dẫn Data_Root vào hàng đợi: '+currentWorkspace.data_root,'info');
+ let r=null;
+ try{
+  setWorking(true);
+  $('busy').textContent='⏳ Đang quét Data_Root và đối chiếu Data_Deidentified…';
+  r=await request('/batch/scan_root','{}',{'Content-Type':'application/json'});
+  if(!r||!r.counts||!Array.isArray(r.folders)){r=null;throw Error('Phản hồi quét Data_Root không hợp lệ; thử quét lại')}
+ }catch(e){status('Lỗi: '+e.message,true);notify(formatErrorToast(e),'err')}
+ finally{$('busy').textContent='';setWorking(false)}
+ if(r)openRootScan(r);
 };
+$('rootScanCancel').onclick=()=>closeRootScan();
+$('rootScanConfirm').onclick=()=>confirmRootScan();
 $('localMode').onclick=()=>setMode('local');
 $('wsRefresh').onclick=()=>loadWorkspaceIssues();
 // Refresh first: consent must cover the list as it is now, not as it was when last drawn.
@@ -158,6 +177,15 @@ function notify(msg,type='info',duration=10000){
  box.append(t);
  setTimeout(close,duration);
 }
+// Error text for the reviewer. The PDF library prints Windows paths with every backslash doubled and names the private working
+// copy (…\source_private.pdf); class names (FileDataError:) are for developers, so a code error alone keeps them.
+function cleanErrorText(text,name,category){
+ let out=String(text||'');
+ if(/[A-Za-z]:\\\\/.test(out))out=out.replace(/\\\\/g,'\\');
+ out=out.replace(/'?[A-Za-z]:[\\/][^'"\n]*?source_private\.(?:pdf|pending)'?/gi,name?'«'+name+'»':'file nguồn');
+ if(category!=='CODE_ERROR')out=out.replace(/\b[A-Z][A-Za-z]*(?:Error|Exception)[A-Za-z]*: /g,'');
+ return out;
+}
 function formatErrorToast(errOrDetail,fallbackFile){
  if(!errOrDetail)return 'Đã xảy ra lỗi không xác định';
  const detail=(errOrDetail&&typeof errOrDetail==='object'&&errOrDetail.category)?errOrDetail:(errOrDetail?.detail||null);
@@ -165,9 +193,14 @@ function formatErrorToast(errOrDetail,fallbackFile){
  if(typeof msg==='string'){
   if(msg.startsWith('Error: '))msg=msg.slice(7);
   if(msg.startsWith('Lỗi: '))msg=msg.slice(5).trim();
-  if(msg.startsWith('[Lỗi File:')||msg.startsWith('[Lỗi Code:')||msg.startsWith('[Lỗi Xung đột]'))return msg;
+  if(msg.startsWith('[Lỗi File:')||msg.startsWith('[Lỗi Code:')||msg.startsWith('[Lỗi Xung đột]'))return cleanErrorText(msg,fallbackFile,detail&&detail.category);
  }
- const src=(detail&&detail.source_file)||fallbackFile||null;
+ // The engine reports its working copy ("source_private.pdf"): show the real name of the open file instead, or none.
+ const internalName=n=>/^source_private\.(pdf|pending)$/i.test(n||'');
+ const openName=data&&(files.find(f=>f.job_id===data.job_id)||{}).name;
+ let src=detail&&detail.source_file;
+ if(internalName(src))src=openName||null;
+ src=src||fallbackFile||null;
  const loc=detail&&detail.code_location;
  let out=msg;
  // A ValueError is a rule refusal written for the user: no code location in front of it.
@@ -179,13 +212,15 @@ function formatErrorToast(errOrDetail,fallbackFile){
  }else if(detail&&detail.category==='CONFLICT_ERROR'){
   out='[Lỗi Xung đột] '+msg;
  }
- const repeatsMessage=!!(detail&&detail.root_cause&&detail.root_cause.endsWith(msg));
- if(detail&&detail.root_cause&&!repeatsMessage&&!out.includes(detail.root_cause)){
-  out+=' · Gốc lỗi: '+detail.root_cause;
+ // "Message <- deeper cause": the message is already shown, so only what lies below it is added.
+ const cause=detail&&detail.root_cause?(detail.root_cause.startsWith(msg+' <- ')?detail.root_cause.slice(msg.length+4):detail.root_cause):'';
+ const repeatsMessage=!!(cause&&cause.endsWith(msg));
+ if(cause&&!repeatsMessage&&!out.includes(cause)){
+  out+=' · Gốc lỗi: '+cause;
  }else if(!repeatsMessage&&detail&&detail.error_type&&detail.error_type!=='Error'&&!out.includes(detail.error_type)){
   out+=' ('+detail.error_type+')';
  }
- return out;
+ return cleanErrorText(out,src,detail&&detail.category);
 }
 // Files that could not be exported / reviewed, listed under the toolbar: which file, which page, what exactly.
 const fileIssues=new Map();
@@ -246,11 +281,24 @@ function formatBatchRowError(r){
  if(d&&d.error_type&&d.error_type!=='Error'&&!msg.includes(d.error_type)){
   msg+=' ['+d.error_type+']';
  }
- if(d&&d.code_location&&d.code_location.file&&!msg.includes(d.code_location.file)){
+ // The place in the code is for a bug report: a problem of the file itself (corrupt, locked…) is not one.
+ if(d&&d.category==='CODE_ERROR'&&d.code_location&&d.code_location.file&&!msg.includes(d.code_location.file)){
   msg+=' @ '+d.code_location.file+':'+d.code_location.line;
  }
- return msg;
+ return cleanErrorText(msg,r.source_name,d&&d.category);
 }
+// The patient folder a queue row belongs to: its path under Data_Root, or just the parent folder for any other place.
+// A PDF straight in Data_Root has none. Every patient folder holds files with the same names (to_1.pdf), so the name alone says nothing.
+function batchFolder(r){
+ const slashes=s=>String(s||'').replace(/\\/g,'/').replace(/\/+$/,'');
+ const path=slashes(r.source_path),dir=path.slice(0,Math.max(0,path.lastIndexOf('/')));
+ if(!dir)return '';
+ const root=slashes(currentWorkspace&&currentWorkspace.data_root),low=dir.toLowerCase(),lowRoot=root.toLowerCase();
+ if(root&&low===lowRoot)return '';
+ if(root&&low.startsWith(lowRoot+'/'))return dir.slice(root.length+1);
+ return dir.split('/').pop();
+}
+function batchRowName(r){const folder=batchFolder(r);return r.source_name+(folder?' ('+folder+')':'')}
 const seenFailedJobs=new Map();
 let serverOffline=false;
 function getStorage(){
@@ -613,8 +661,8 @@ $('loadPath').onclick=async()=>{
   const r=await requestAsync('/open_path',JSON.stringify(payload),{'Content-Type':'application/json'},'Đang xử lý tự động bất đồng bộ (kèm OCR & XML seeds)…');
   $('folderResult').replaceChildren();
   acceptState(r);
-  if(r.cloned_folders&&r.cloned_folders.length){
-   notify('Đã tạo sẵn '+r.cloned_folders.length+' thư mục bệnh án trống trong Data_Deidentified','info');
+  if(r.created_folders&&r.created_folders.length){
+   notify('Đã tạo sẵn '+r.created_folders.length+' thư mục bệnh án trống trong Data_Deidentified','info');
   }
   if(r.batch_case){$('busy').textContent='Đã chuẩn bị '+r.files.length+' file PDF. Chọn từng file để duyệt rồi bấm Xuất thư mục các PDF đã duyệt tại khối phía trên.'}
   else if(r.resolved_path){$('busy').textContent='Đã mở ca bệnh (kèm XML seeds): '+r.resolved_path}
@@ -628,6 +676,8 @@ function updateBatchSummary(coord){
  $('batchStatus').textContent=batchRows.length+' file · '+(coord.active||0)+' đang chạy · '+pending+' chờ duyệt'+(handReviewed?' · '+handReviewed+' đã duyệt trang, chờ xử lý cảnh báo/bàn giao':'')+' · '+ready+' đã bàn giao. '+(coord.paused?'⏸ Hàng đợi đang TẠM DỪNG: bấm "Chạy/tiếp tục" để xử lý tiếp. ':'')+(coord.message||'');
 }
 let lastCoordinator={};
+// batchLoaded: the queue answered at least once. issuesStateSig: the file states the workspace counters were last read for.
+let batchLoaded=false,issuesStateSig=null;
 function filteredBatchRows(){const filter=$('batchFilter').value;return batchRows.filter(r=>!filter||(filter==='HAND_REVIEWED'?isHandReviewed(r):r.state===filter&&!(filter==='NEEDS_REVIEW'&&isHandReviewed(r)))||(filter==='RUNNING'&&['PREPARING','EXPORTING','VERIFYING'].includes(r.state))||(filter==='FAILED'&&retryingIds.has(r.id)))}
 // The list is polled every 2 s: rows whose data did not change are kept, so keyboard focus and clicks are not lost.
 function activeBatchControl(box){const el=document.activeElement;for(const row of box.children){const col=Array.from(row.children).indexOf(el);if(col>=0)return {id:row.dataset.id,col}}return null}
@@ -638,10 +688,10 @@ function restoreBatchFocus(box,active){
 }
 function batchRow(r){
   const row=document.createElement('div');row.className='item';row.dataset.id=r.id;
-  const check=document.createElement('input');check.type='checkbox';check.checked=batchSelected.has(r.id);check.disabled=working;check.setAttribute('aria-label','Chọn '+r.source_name);
+  const check=document.createElement('input');check.type='checkbox';check.checked=batchSelected.has(r.id);check.disabled=working;check.setAttribute('aria-label','Chọn '+batchRowName(r));
   check.onchange=()=>{if(check.checked)batchSelected.add(r.id);else batchSelected.delete(r.id);renderBatch()};
   const errText=formatBatchRowError(r);
-  const t=document.createElement('span');t.textContent=r.source_name+' · '+r.pages+' trang · '+batchLabels[r.state]+(r.qc_status?' · QC: '+r.qc_status+' ('+r.warnings+' cảnh báo)':'')+issueSuffix(r.issues,r.unreadable_pages)+(errText?' · '+errText:'');row.append(check,t);
+  const t=document.createElement('span');if(r.source_path)t.title=r.source_path;t.textContent=batchRowName(r)+' · '+r.pages+' trang · '+batchLabels[r.state]+(r.qc_status?' · QC: '+r.qc_status+' ('+r.warnings+' cảnh báo)':'')+issueSuffix(r.issues,r.unreadable_pages)+(errText?' · '+errText:'');row.append(check,t);
   if(['NEEDS_REVIEW','READY'].includes(r.state))row.append(batchButton('Mở / duyệt',()=>openBatch(r.id)));
   if(['FAILED','CANCELLED'].includes(r.state)){
    row.append(batchButton('Thử lại',()=>retryBatch([r.id])));
@@ -654,11 +704,17 @@ function batchRow(r){
 function renderBatch(){
  const box=$('batchList'),shown=new Map(Array.from(box.children).map(n=>[n.dataset.id,n])),active=activeBatchControl(box);
  const rows=filteredBatchRows().map(r=>{
-  const sig=JSON.stringify([r,batchSelected.has(r.id),working]),old=shown.get(r.id);
+  const sig=JSON.stringify([r,batchFolder(r),batchSelected.has(r.id),working]),old=shown.get(r.id);
   if(old&&old.dataset.sig===sig)return old;
   const row=batchRow(r);row.dataset.sig=sig;return row;
  });
  if(rows.length!==box.children.length||rows.some((n,i)=>n!==box.children[i])){box.replaceChildren(...rows);restoreBatchFocus(box,active)}
+ // An empty list must say why: a filter without matches, or a queue that really is empty (not before its first load).
+ const empty=$('batchEmpty'),filter=$('batchFilter'),chosen=filter.selectedOptions&&filter.selectedOptions[0];
+ let emptyText='';
+ if(!rows.length&&batchRows.length)emptyText='Không có file nào ở trạng thái "'+(chosen?chosen.textContent:(batchLabels[filter.value]||filter.value))+'". Chọn "Tất cả" ở ô Lọc để xem cả hàng đợi.';
+ else if(!rows.length&&batchLoaded)emptyText='Hàng đợi đang trống: nhập đường dẫn rồi bấm "Thêm vào hàng đợi"'+(currentWorkspace?' hoặc bấm "Quét Data_Root (chỉ ca chưa xuất)".':'.');
+ empty.textContent=emptyText;empty.classList.toggle('hide',!emptyText);
  const hasRetryableSelected=[...batchSelected].some(id=>{const row=batchRows.find(x=>x.id===id);return row&&['FAILED','CANCELLED'].includes(row.state)});
  $('batchSelectedCount').textContent=batchSelected.size+' đã chọn';
  if($('batchRetrySelected'))$('batchRetrySelected').disabled=working||!hasRetryableSelected;
@@ -675,6 +731,7 @@ async function refreshBatch(){
    serverOffline=false;
    const offlineModal=$('offlineModal');
    if(offlineModal)offlineModal.classList.add('hide');
+   const tab=workspaceMode;
    try{
     const sr=await fetch('/state');
     if(sr.ok){
@@ -683,12 +740,14 @@ async function refreshBatch(){
      if(s.workspace)applyWorkspace(s.workspace);
      await syncOfflineSnapshotIfNeeded(s);
      acceptState(s,true);
+     // Without an open queue file the session says nothing about the tab: stay where the user was.
+     if(!s.queue_id)setMode(tab);
     }
    }catch(_){}
    status('Đã kết nối lại máy chủ HMU thành công');
    notify('Đã kết nối lại máy chủ HMU thành công!','success');
   }
-  batchRows=r.jobs||[];
+  batchRows=r.jobs||[];batchLoaded=true;
   const ids=new Set(batchRows.map(x=>x.id));
   for(const id of batchSelected)if(!ids.has(id))batchSelected.delete(id);
   for(const id of retryingIds)if(!ids.has(id))retryingIds.delete(id);
@@ -711,7 +770,11 @@ async function refreshBatch(){
   renderBatch();
   const wasActive=lastCoordinator.active;
   updateBatchSummary(r.coordinator);
-  if(currentWorkspace&&wasActive>0&&!lastCoordinator.active)loadWorkspaceIssues();
+  // The workspace counters follow the queue: when the file states change while nothing runs (an export, an error found while
+  // adding, a delete) they are read again, once. While files run they wait for the run to stop.
+  const stateSig=batchRows.map(x=>x.id+':'+x.state).join('|'),statesChanged=issuesStateSig!==null&&stateSig!==issuesStateSig;
+  issuesStateSig=stateSig;
+  if(currentWorkspace&&!lastCoordinator.active&&(wasActive>0||(statesChanged&&workspaceMode==='batch')))loadWorkspaceIssues();
   if(autoOpenId&&!dirty&&!working){
    await openBatch(autoOpenId);
   }
@@ -725,7 +788,10 @@ async function refreshBatch(){
  }
 }
 async function pollBatch(){await refreshBatch();setTimeout(pollBatch,2000)}
-async function batchAction(path,body={}){try{const r=await request(path,JSON.stringify(body));await refreshBatch();if(r&&r.cloned_folders&&r.cloned_folders.length){notify('Đã tạo sẵn '+r.cloned_folders.length+' thư mục bệnh án trống trong Data_Deidentified','info')}return r}catch(e){status(e.message,true);notify(formatErrorToast(e),'err');return null}}
+async function batchAction(path,body={}){try{const r=await request(path,JSON.stringify(body));
+// Files just added must be in view: after an export the filter sits on "Đã bàn giao" and would hide them.
+if(path==='/batch/enqueue'&&r&&r.ids&&r.ids.length)$('batchFilter').value='';
+await refreshBatch();if(r&&r.cloned_folders&&r.cloned_folders.length){notify('Đã tạo sẵn '+r.cloned_folders.length+' thư mục bệnh án trống trong Data_Deidentified','info')}return r}catch(e){status(e.message,true);notify(formatErrorToast(e),'err');return null}}
 async function retryBatch(ids){
  const retryable=ids.filter(id=>{const r=batchRows.find(x=>x.id===id);return !r||['FAILED','CANCELLED'].includes(r.state)});
  const targetIds=retryable.length?retryable:ids;
@@ -779,7 +845,7 @@ function wsOpenFiles(){return (wsIssues?.files||[]).filter(f=>['BLOCKED','NEEDS_
 function wsTodo(){return wsOpenFiles().filter(f=>!f.scan_pages.length)}
 function wsApproveBlock(){
  const running=wsIssues?.counts.RUNNING;
- if(running>0)return 'Còn '+running+' file đang xử lý; chờ xử lý xong rồi duyệt.';
+ if(running>0)return 'Còn '+running+' file chờ hoặc đang xử lý; xử lý xong rồi duyệt.';
  if(wsTodo().length)return '';
  if(wsOpenFiles().length)return 'Các file còn lại có trang scan/ảnh chụp chưa xem: mở file, che tay rồi duyệt các trang đó.';
  return wsIssues?.counts.APPROVED?'Đã duyệt '+wsIssues.counts.APPROVED+' file, chờ xuất: bấm "Xuất các PDF đã duyệt".':'Không có file nào để duyệt.';
@@ -808,7 +874,7 @@ function renderWorkspaceIssues(){
  syncWorkspaceApproval();
  if(!wsIssues)return;
  const c=wsIssues.counts;
- $('wsIssuesSummary').textContent='Bị chặn: '+c.BLOCKED+' · Không xuất được: '+c.NOT_EXPORTABLE+' · Cần xem trang scan: '+c.NEEDS_EYE+' · Đang xử lý: '+c.RUNNING+' · Sẵn sàng duyệt: '+c.READY_TO_APPROVE+' · Đã duyệt, chờ xuất: '+(c.APPROVED||0)+' · Đã xuất: '+c.RELEASED;
+ $('wsIssuesSummary').textContent='Bị chặn: '+c.BLOCKED+' · Không xuất được: '+c.NOT_EXPORTABLE+' · Cần xem trang scan: '+c.NEEDS_EYE+' · Chờ/đang xử lý: '+c.RUNNING+' · Sẵn sàng duyệt: '+c.READY_TO_APPROVE+' · Đã duyệt, chờ xuất: '+(c.APPROVED||0)+' · Đã xuất: '+c.RELEASED;
  wsIssues.patterns.filter(p=>p.files>=3).forEach(p=>patterns.append(wsNode('p','',kindLabel(p.kind)+' · '+p.reason+' — '+p.files+' file (nhiều file cùng mẫu: có thể là lỗi nhận diện)')));
  wsIssues.files.forEach(f=>{
   const row=wsFileRow(f),first=f.issues[0]?.page??f.scan_pages[0];
@@ -860,7 +926,12 @@ function openWorkspaceApproval(){
  const todo=wsTodo(),warned=todo.filter(f=>f.issues.length).length,scans=wsOpenFiles().length-todo.length;
  if(wsShownDigest===null&&typeof document!=='undefined')wsOpener=document.activeElement;
  wsShownDigest=wsIssues.digest;
- $('wsApproveText').textContent='Sẽ duyệt '+todo.length+' file. '+warned+' file còn cảnh báo sẽ được ghi là đã chấp nhận và vẫn được xuất dù CHƯA chắc che sạch. '+wsIssues.counts.NOT_EXPORTABLE+' file không xuất được sẽ bị bỏ qua.'+(scans?' '+scans+' file có trang scan/ảnh chụp chưa xem sẽ KHÔNG được duyệt: mở file, che tay rồi duyệt các trang đó.':'');
+ // Only the sentences that apply: no "0 file …" lines.
+ const notExportable=wsIssues.counts.NOT_EXPORTABLE;
+ $('wsApproveText').textContent='Sẽ duyệt '+todo.length+' file.'
+  +(warned?' '+warned+' file còn cảnh báo sẽ được ghi là đã chấp nhận và vẫn được xuất dù CHƯA chắc che sạch.':' Không file nào còn cảnh báo.')
+  +(notExportable?' '+notExportable+' file không xuất được sẽ bị bỏ qua.':'')
+  +(scans?' '+scans+' file có trang scan/ảnh chụp chưa xem sẽ KHÔNG được duyệt: mở file, che tay rồi duyệt các trang đó.':'');
  $('wsApproveList').replaceChildren();
  $('wsApproveList').append(...todo.map(wsFileRow));
  $('wsConsent').checked=false;
@@ -887,7 +958,8 @@ async function confirmWorkspaceApproval(){
   return;
  }
  closeWorkspaceApproval();
- const message='Đã duyệt '+r.approved+' file ('+r.accepted_files.length+' file chấp nhận cảnh báo). Danh sách: '+r.report+'. Bấm "Xuất các PDF đã duyệt" để xuất.';
+ // The record file is written every time (who approved, when, which list): with no accepted warning it is a record, not a list.
+ const message='Đã duyệt '+r.approved+' file'+(r.accepted_files.length?' ('+r.accepted_files.length+' file chấp nhận cảnh báo). Danh sách: ':', không có cảnh báo nào cần chấp nhận. Biên bản duyệt: ')+r.report+'. Bấm "Xuất các PDF đã duyệt" để xuất.';
  const skipped=r.skipped.length?' Bỏ qua '+r.skipped.length+' file: '+r.skipped.map(s=>s.source_name+' — '+s.reason).join('; '):'';
  await refreshBatch();
  // Approval bumps revisions: reload the open job (before the messages, which opening would overwrite).
@@ -897,6 +969,144 @@ async function confirmWorkspaceApproval(){
  notify(message+skipped,'success');
  await loadWorkspaceIssues();
 }
+// ---- Duyệt cả ca (Ca đang mở) ----
+let caseSummary=null,caseShownDigest=null,caseApproving=false,caseOpener=null;
+const CASE_SCAN_REASON='Có trang scan/ảnh chụp chưa xem: mở file, che tay rồi duyệt các trang đó';
+const caseReviewAction=item=>files.some(f=>f.index===item.index)?()=>openCaseFile(item.index):null;
+// setWorking(false) re-enables every control, so both buttons are recomputed after it (see updateWorkspace).
+function syncCaseApproval(){
+ const open=$('caseApprove');
+ if(!open)return;
+ open.classList.toggle('hide',!(!!data&&!queueId&&workspaceMode==='local'&&files.length>0));
+ open.disabled=working||caseApproving;
+ $('caseApproveConfirm').disabled=working||caseApproving||!($('caseConsent').checked&&$('caseReviewer').value.trim().length>=2);
+}
+async function loadCaseSummary(){
+ try{
+  const response=await fetch('/case/approval_summary?job_id='+encodeURIComponent(data.job_id));
+  const body=await response.json();
+  if(!response.ok||!body.files)throw Error(body.error||'Phản hồi không hợp lệ');
+  caseSummary=body;
+  return body;
+ }catch(e){
+  caseSummary=null;
+  status('Lỗi: '+e.message,true);
+  notify('Không tải được danh sách file của ca: '+e.message,'err');
+  return null;
+ }
+}
+function caseFileRow(f){
+ const row=wsNode('div','item'),name=wsNode('span','');
+ name.append(wsNode('strong','',f.name),wsNode('small','muted',f.pages+' trang'));
+ row.append(name);
+ if(f.unreviewed)row.append(wsNode('span','ws-chip',f.unreviewed+' trang chưa duyệt'));
+ f.scan_pages.forEach(n=>row.append(wsNode('span','ws-chip','trang scan '+n)));
+ if(f.unselected)row.append(wsNode('span','ws-chip',f.unselected+' vùng đề xuất đang bỏ chọn'));
+ if(!f.unreviewed)row.append(wsNode('span','muted','Đã duyệt đủ'));
+ if(f.category==='NEEDS_EYE')row.append(batchButton('Mở',()=>openCaseScan(f)));
+ return row;
+}
+async function openCaseScan(f){
+ closeCaseApproval();
+ await openCaseFile(f.index);
+ if(data&&f.scan_pages.length)navigate(f.scan_pages[0]-1);
+}
+function closeCaseApproval(){
+ if(caseApproving)return;
+ caseShownDigest=null;
+ $('caseApproveDialog').classList.add('hide');
+ if(caseOpener&&typeof caseOpener.focus==='function')caseOpener.focus();
+ caseOpener=null;
+}
+function openCaseApproval(){
+ const s=caseSummary;
+ if(!s){closeCaseApproval();return}
+ const todo=s.files.filter(f=>f.category==='READY_TO_APPROVE'),eye=s.files.filter(f=>f.category==='NEEDS_EYE'),done=s.files.length-todo.length-eye.length;
+ if(!todo.length){
+  closeCaseApproval();
+  if(eye.length){
+   const msg='Các file còn lại có trang scan/ảnh chụp chưa xem: mở file, che tay rồi duyệt các trang đó.';
+   showResult($('folderResult'),msg,eye.map(f=>({index:f.index,source_name:f.name,reason:CASE_SCAN_REASON+' (trang '+f.scan_pages.join(', ')+')'})),caseReviewAction);
+   status(msg);
+   notify(msg,'info');
+  }else{
+   const msg='Tất cả '+s.files.length+' file trong ca đã được duyệt. Bấm "Xuất các PDF đã duyệt" để xuất.';
+   status(msg);
+   notify(msg,'success');
+  }
+  return;
+ }
+ caseShownDigest=s.digest;
+ $('caseApproveText').textContent='Sẽ duyệt '+todo.length+'/'+s.files.length+' file (đánh dấu '+todo.reduce((n,f)=>n+f.unreviewed,0)+' trang chưa xem là đã duyệt).'
+  +(eye.length?' '+eye.length+' file có trang scan/ảnh chụp chưa xem sẽ KHÔNG được duyệt: mở file, che tay rồi duyệt các trang đó.':'')
+  +(done?' '+done+' file đã duyệt đủ.':'');
+ $('caseApproveList').replaceChildren();
+ $('caseApproveList').append(...todo.map(caseFileRow),...eye.map(caseFileRow));
+ $('caseConsent').checked=false;
+ syncCaseApproval();
+ $('caseApproveDialog').classList.remove('hide');
+ $('caseReviewer').focus();
+}
+async function confirmCaseApproval(){
+ const reviewer=$('caseReviewer').value.trim(),digest=caseShownDigest;
+ if(caseApproving||digest===null||!$('caseConsent').checked||reviewer.length<2)return;
+ caseApproving=true;
+ $('caseApproveConfirm').textContent='Đang duyệt…';
+ $('caseApproveDialog').setAttribute('aria-busy','true');
+ let r=null;
+ try{
+  await flush();
+  setWorking(true);
+  $('busy').textContent='⏳ Đang duyệt cả ca…';
+  r=await request('/case/approve',JSON.stringify({...identity(),reviewer,consent:true,digest}),{'Content-Type':'application/json'});
+ }catch(e){status('Lỗi: '+e.message,true);notify(formatErrorToast(e),'err')}
+ finally{
+  caseApproving=false;
+  $('busy').textContent='';
+  $('caseApproveConfirm').textContent='Đồng ý và duyệt cả ca';
+  $('caseApproveDialog').setAttribute('aria-busy','false');
+  setWorking(false);
+ }
+ if(!r){
+  // The list may have changed (or the refusal came from a stale revision): show the current one, consent again.
+  $('caseConsent').checked=false;
+  syncCaseApproval();
+  await loadCaseSummary();
+  openCaseApproval();
+  return;
+ }
+ acceptState(r,pn);
+ closeCaseApproval();
+ const failed=r.skipped||[],eyes=r.scan_skipped||[];
+ const message=r.approved>0
+  ?'Đã duyệt '+r.approved+' file trong ca.'+(r.already?' '+r.already+' file đã duyệt trước đó.':'')+' Bấm "Xuất các PDF đã duyệt" để xuất.'
+  :'Không duyệt được file nào trong ca.';
+ showResult($('folderResult'),message,[...failed,...eyes],caseReviewAction);
+ status(message,!r.approved);
+ notify(message,r.approved>0?'success':'err');
+ if(failed.length||eyes.length){
+  const parts=[];
+  if(eyes.length)parts.push(eyes.length+' file có trang scan/ảnh chụp cần che tay');
+  if(failed.length)parts.push(failed.length+' file lỗi');
+  notify('Chưa duyệt '+(failed.length+eyes.length)+' file: '+parts.join(', ')+'. Xem danh sách ở phần xuất thư mục bên dưới.',failed.length?'err':'info');
+ }
+}
+$('caseApprove').onclick=async()=>{
+ if(!data||queueId||working||caseApproving)return;
+ caseOpener=document.activeElement;
+ try{await flush()}catch(e){status(e.message,true);notify(formatErrorToast(e),'err');return}
+ let s=null;
+ try{
+  setWorking(true);
+  $('busy').textContent='⏳ Đang kiểm tra danh sách file của ca…';
+  s=await loadCaseSummary();
+ }finally{$('busy').textContent='';setWorking(false)}
+ if(s)openCaseApproval();
+};
+$('caseApproveCancel').onclick=()=>closeCaseApproval();
+$('caseApproveConfirm').onclick=()=>confirmCaseApproval();
+$('caseConsent').onchange=()=>syncCaseApproval();
+$('caseReviewer').oninput=()=>syncCaseApproval();
 function showDelivered(){
  $('batchFilter').value='READY';
  renderBatch();
@@ -976,6 +1186,7 @@ async function exportFolder(){
   const destination=$('folderDestination').value.trim();
   let result,count;
   if(batch){
+   $('busy').textContent='⏳ Đang quét Data_Deidentified và xuất file chưa có…';
    result=await request('/batch/release_folder',JSON.stringify({paths:batchPaths(),destination}));
    count=result.exported.length;
    await refreshBatch();
@@ -998,23 +1209,142 @@ async function exportFolder(){
     notify('Phát hiện bản xuất trước! Đã tạo bản sao đối chiếu: '+copyName+' (giữ nguyên thư mục gốc)','info',10000);
    }
   }
-  const message='Đã xuất '+count+' PDF.'+(result.directory?' Thư mục: '+result.directory:'')+' Còn '+result.pending.length+' file chưa đủ điều kiện.';
+  // Workspace export: files already in Data_Deidentified were skipped, the copy there stays in every case. stale = not
+  // "bàn giao" any more: source replaced on disk, edited after that export (NEEDS_REVIEW) or never finished in this queue.
+  const already=(batch&&result.already)||[],changed=a=>!!a.source_changed,edited=a=>!changed(a)&&a.stale&&(!a.state||a.state==='NEEDS_REVIEW');
+  const changedCount=already.filter(changed).length,staleCount=already.filter(edited).length;
+  const unfinishedCount=already.filter(a=>a.stale&&!changed(a)&&!edited(a)).length,oldCopies=changedCount+staleCount;
+  const nothingNew=batch&&!count&&!result.pending.length&&already.length>0;
+  const message=nothingNew?(oldCopies?'Không xuất thêm file nào: '+oldCopies+' file trong Data_Deidentified đang là bản cũ.':'Không có file mới cần xuất: tất cả đã có trong Data_Deidentified.')
+   :'Đã xuất '+count+' PDF.'+(result.directory?' Thư mục: '+result.directory:'')+' Còn '+result.pending.length+' file chưa đủ điều kiện.'+(already.length?' Bỏ qua '+already.length+' file đã có (không tạo bản _Copy).':'');
+  // "BN_01/a.pdf": the same file name exists in every patient folder.
+  const alreadyRows=[...already].sort((a,b)=>b.stale-a.stale).slice(0,200).map(a=>({id:a.id,source_name:a.rel||a.source_name,issues:[],
+   reason:changed(a)?'Bản ở đích là bản cũ: file nguồn đã đổi':edited(a)?'Đã có ở đích nhưng đã sửa sau lần xuất':a.stale?'Đã có ở đích; bản trong hàng đợi chưa xử lý xong':'Đã có trong Data_Deidentified — bỏ qua'}));
+  if(already.length>alreadyRows.length)alreadyRows.push({source_name:'… và '+(already.length-alreadyRows.length)+' file khác',reason:'Đã có trong Data_Deidentified — bỏ qua',issues:[]});
   const reviewAction=batch?batchReviewAction:item=>files.some(f=>f.index===item.index)?()=>openCaseFile(item.index):null;
-  showResult($('folderResult'),message,result.pending,reviewAction);
+  // "BN_01/ho_so.pdf", as above: a bare name does not say whose file it is.
+  const pending=result.pending.map(p=>p.rel?{...p,source_name:p.rel}:p);
+  // Order matters: deleting the old copy before the new one is ready leaves the patient folder without the file.
+  const advice=[];
+  if(changedCount)advice.push(changedCount+' file nguồn đã đổi, bản ở đích vẫn là bản cũ. Muốn thay, làm theo thứ tự: bấm "Thêm vào hàng đợi" rồi "Chạy / tiếp tục" → duyệt → xóa bản cũ trong Data_Deidentified → "Xuất các PDF đã duyệt".');
+  if(staleCount)advice.push(staleCount+' file đã sửa sau lần xuất, bản ở đích vẫn là bản cũ. Muốn thay, làm theo thứ tự: mở file đó → "Xuất PDF thử" → duyệt lại → xóa bản cũ trong Data_Deidentified → "Xuất các PDF đã duyệt".');
+  const full=[message,...advice].join(' ');
+  showResult($('folderResult'),full,[...pending,...alreadyRows],reviewAction);
   fileIssues.clear();
-  for(const item of result.pending){
+  for(const item of pending){
    const w=item.where||{},first=item.issues&&item.issues[0];
    fileIssues.set(item.source_name,{file:item.source_name,page:w.page||(w.pages&&w.pages[0])||(first&&first.page)||null,multiPage:!!(w.pages&&w.pages.length),
     message:item.reason+issueSuffix(item.issues),action:reviewAction(item)});
   }
   renderFileIssues();
-  status(message,!!result.pending.length);
-  notify(message,result.pending.length?'info':'success');
+  status(full,!!result.pending.length);
+  exportStatusText=full;
+  notify(message,result.pending.length||nothingNew?'info':'success');
+  advice.forEach(t=>notify(t,'err'));
+  if(unfinishedCount)notify(unfinishedCount+' file đã có ở đích nên không xuất lại; bản tương ứng trong hàng đợi chưa xử lý xong, có thể xóa khỏi hàng đợi nếu không cần.','info');
   if(batch&&count)showDelivered();
- }catch(e){status(e.message,true);notify(formatErrorToast(e),'err');reportFileError(e,null)}finally{setWorking(false)}
+ }catch(e){status(e.message,true);notify(formatErrorToast(e),'err');reportFileError(e,null)}finally{if(batch)$('busy').textContent='';setWorking(false)}
+}
+// ---- Quét Data_Root (chỉ ca chưa xuất): xem trước kết quả, rồi mới thêm phần còn thiếu vào hàng đợi ----
+let rootScanOpen=false,rootScanOpener=null,rootScanBusy=false;
+const ROOT_SCAN_LABEL={NEW:'Mới',EMPTY_TARGET:'Thư mục đích trống — sẽ xử lý',PARTIAL:'Thiếu file',DONE:'Đã có đủ — bỏ qua',NO_PDF:'Không có PDF'};
+const ROOT_SCAN_ORDER=['PARTIAL','EMPTY_TARGET','NEW','NO_PDF','DONE'];
+const ROOT_SCAN_MAX_ROWS=300;
+function rootScanRow(f){
+ const row=wsNode('div','item'),name=wsNode('span','');
+ name.append(wsNode('strong','',f.name||'(PDF rời trong Data_Root)'));
+ row.append(name,wsNode('span','ws-chip root-scan-'+f.status.toLowerCase(),ROOT_SCAN_LABEL[f.status]||f.status));
+ if(f.total)row.append(wsNode('span','muted',f.existing+'/'+f.total+' file đã có'));
+ return row;
+}
+function openRootScan(r){
+ const c=r.counts,changed=r.changed||[],queued=r.queued||0,toAdd=Math.max(0,c.new_files-queued),withPdf=c.NEW+c.EMPTY_TARGET+c.PARTIAL+c.DONE;
+ if(!c.total_files){
+  const msg='Data_Root không có PDF nào: chép thư mục bệnh án vào '+(r.data_root||'Data_Root')+' rồi quét lại.'+(c.NO_PDF?' Có '+c.NO_PDF+' thư mục chưa có file PDF.':'');
+  status(msg,true);notify(msg,'err');
+  return;
+ }
+ const notes=[];
+ let message;
+ if(!c.new_files){
+  message=changed.length?'Không có file mới, nhưng '+changed.length+' file nguồn đã đổi so với bản trong Data_Deidentified.'
+   :'Không có ca mới: tất cả '+withPdf+' thư mục bệnh án đã có đủ trong Data_Deidentified.';
+ }else if(!toAdd){
+  message=c.new_files+' file chưa có trong Data_Deidentified đã nằm sẵn trong hàng đợi (không thêm lại).';
+  // READY rows are approved already: they only need exporting.
+  const ready=Math.min(r.queued_ready||0,queued);
+  if(ready>=queued)notes.push('Các file này đã duyệt xong: bấm "Xuất các PDF đã duyệt" để ghi vào Data_Deidentified.');
+  else if(ready)notes.push(ready+' file đã duyệt xong: bấm "Xuất các PDF đã duyệt". Các file còn lại: bấm "Chạy / tiếp tục" để xử lý, duyệt xong rồi xuất.');
+  else notes.push('Bấm "Chạy / tiếp tục" để xử lý, duyệt xong bấm "Xuất các PDF đã duyệt" để ghi vào Data_Deidentified.');
+ }else{
+  message='Tìm thấy '+withPdf+' thư mục có PDF: '+c.NEW+' mới, '+c.EMPTY_TARGET+' có thư mục đích trống, '+c.PARTIAL+' còn thiếu file, '+c.DONE+' đã có đủ (bỏ qua). Sẽ thêm '+toAdd+' file vào hàng đợi; bỏ qua '+c.existing_files+' file đã xuất.'
+   +(queued?' '+queued+' file đã nằm sẵn trong hàng đợi, không thêm lại.':'');
+  if(c.EMPTY_TARGET)notes.push('Thư mục đích trống (hoặc chỉ có manifest.json) vẫn được nhận.');
+  if(c.PARTIAL)notes.push('Ca còn thiếu file chỉ nhận đúng file thiếu, ghi vào thư mục đã có.');
+ }
+ if(c.NO_PDF)notes.push(c.NO_PDF+' thư mục không có file PDF (bỏ qua).');
+ if(changed.length)notes.unshift('File nguồn đã đổi, bản trong Data_Deidentified là bản cũ: '+changed.slice(0,20).join(', ')+(changed.length>20?' … và '+(changed.length-20)+' file khác':'')+'. Muốn thay: xóa file đó trong Data_Deidentified rồi quét lại.');
+ const list=[...r.folders].sort((a,b)=>ROOT_SCAN_ORDER.indexOf(a.status)-ROOT_SCAN_ORDER.indexOf(b.status));
+ const rows=list.slice(0,ROOT_SCAN_MAX_ROWS).map(rootScanRow);
+ if(list.length>ROOT_SCAN_MAX_ROWS)rows.push(wsNode('p','muted','… và '+(list.length-ROOT_SCAN_MAX_ROWS)+' thư mục khác'));
+ status(message);
+ $('rootScanText').textContent=message;
+ $('rootScanNote').textContent=notes.join(' ');
+ $('rootScanList').replaceChildren(...rows);
+ $('rootScanConfirm').textContent='Thêm '+toAdd+' file vào hàng đợi';
+ $('rootScanConfirm').classList.toggle('hide',!toAdd);
+ rootScanOpener=$('scanWorkspaceRoot');
+ rootScanOpen=true;
+ $('rootScanDialog').classList.remove('hide');
+ (toAdd?$('rootScanConfirm'):$('rootScanCancel')).focus();
+}
+function closeRootScan(){
+ if(rootScanBusy)return;
+ rootScanOpen=false;
+ $('rootScanDialog').classList.add('hide');
+ if(rootScanOpener&&typeof rootScanOpener.focus==='function')rootScanOpener.focus();
+}
+async function confirmRootScan(){
+ if(rootScanBusy||!rootScanOpen||!currentWorkspace||!currentWorkspace.data_root)return;
+ rootScanBusy=true;
+ let r=null;
+ try{
+  setWorking(true);
+  $('busy').textContent='⏳ Đang thêm file chưa có vào hàng đợi…';
+  r=await batchAction('/batch/enqueue',{paths:[currentWorkspace.data_root],skip_existing:true});
+ }finally{rootScanBusy=false;$('busy').textContent='';setWorking(false)}
+ if(!r){
+  // batchAction already showed the error toast; the dialog stays so the user can read it and try again.
+  $('rootScanNote').textContent='Không thêm được file vào hàng đợi: '+$('status').textContent.replace(/[.\s]+$/,'')+'. Bấm "Đóng" rồi quét lại để cập nhật.';
+  return;
+ }
+ closeRootScan();
+ const scan=r.scan||{},queued=scan.queued||0,added=r.ids.length-queued,existing=(scan.counts&&scan.counts.existing_files)||0;
+ let message,type='success';
+ if(!r.ids.length){
+  message='Không còn file mới: Data_Deidentified đã thay đổi trong lúc xem. Bấm quét lại để cập nhật.';
+  type='info';
+ }else if(added<=0){
+  message='Các file này đã nằm sẵn trong hàng đợi nên không thêm lại. Bấm "Chạy / tiếp tục" để xử lý.';
+  type='info';
+ }else{
+  message='Đã thêm '+added+' file mới vào hàng đợi (bỏ qua '+existing+' file đã có'+(queued?'; '+queued+' file đã nằm sẵn trong hàng đợi':'')+'). Bấm "Chạy / tiếp tục" để xử lý.';
+ }
+ status(message);
+ notify(message,type);
 }
 $('exportFolder').onclick=exportFolder;
-$('batchAdd').onclick=()=>{const dest=$('folderDestination').value.trim();batchAction('/batch/enqueue',{paths:batchPaths(),...(dest?{destination:dest}:{})})};
+// Old servers send no counts: every returned id then counts as added.
+function enqueueMessage(r){
+ const added=r.added??r.ids.length,skipped=[r.already_queued&&r.already_queued+' file đã nằm trong hàng đợi',r.already_exported&&r.already_exported+' file đã có trong Data_Deidentified'].filter(Boolean).join(', ');
+ return (added?'Đã thêm '+added+' file mới vào hàng đợi':'Không có file mới để thêm')+(skipped?' (bỏ qua '+skipped+')':'')+(added?'. Bấm "Chạy / tiếp tục" để xử lý.':'.');
+}
+$('batchAdd').onclick=async()=>{
+ const dest=$('folderDestination').value.trim();
+ const r=await batchAction('/batch/enqueue',{paths:batchPaths(),...(dest?{destination:dest}:{})});
+ if(r){const m=enqueueMessage(r);status(m);notify(m,(r.added??r.ids.length)?'success':'info')}
+ return r;
+};
 $('batchSelectAll').onclick=()=>{filteredBatchRows().forEach(r=>batchSelected.add(r.id));renderBatch()};$('batchClearSelection').onclick=()=>{batchSelected.clear();renderBatch()};
 if($('batchRetrySelected'))$('batchRetrySelected').onclick=()=>retryBatch([...batchSelected]);
 $('batchDeleteSelected').onclick=()=>deleteBatch([...batchSelected]);
@@ -1240,6 +1570,19 @@ function handleShortcutKeydown(e) {
  const offlineModal = $('offlineModal');
  if (offlineModal && offlineModal.classList && typeof offlineModal.classList.contains === 'function' && !offlineModal.classList.contains('hide')) return;
 
+ // "Kết quả quét Data_Root" dialog: modal too; Escape means "Đóng".
+ if (rootScanOpen) {
+  const escape = e.code === 'Escape' || e.key === 'Escape';
+  if (escape || ((e.ctrlKey || e.metaKey) && e.code === 'KeyS')) e.preventDefault();
+  if (escape) closeRootScan();
+  if (e.key === 'Tab' && typeof document.querySelectorAll === 'function') {
+   const ctrls = Array.from(document.querySelectorAll('#rootScanDialog button')).filter(c => !c.disabled && !c.classList.contains('hide'));
+   const at = ctrls.indexOf(document.activeElement), next = e.shiftKey ? (at <= 0 ? ctrls.length - 1 : at - 1) : (at + 1) % ctrls.length;
+   if (ctrls.length) { e.preventDefault(); ctrls[next].focus(); }
+  }
+  return;
+ }
+
  // Approval dialog is modal: all global shortcuts (Ctrl+S included) are locked and Escape means "Hủy".
  if (wsShownDigest !== null) {
   const escape = e.code === 'Escape' || e.key === 'Escape';
@@ -1248,6 +1591,19 @@ function handleShortcutKeydown(e) {
   // Keep Tab inside the dialog: wrap between its first and last enabled control.
   if (e.key === 'Tab' && typeof document.querySelectorAll === 'function') {
    const ctrls = Array.from(document.querySelectorAll('#wsApproveDialog input, #wsApproveDialog button')).filter(c => !c.disabled);
+   const at = ctrls.indexOf(document.activeElement), next = e.shiftKey ? (at <= 0 ? ctrls.length - 1 : at - 1) : (at + 1) % ctrls.length;
+   if (ctrls.length) { e.preventDefault(); ctrls[next].focus(); }
+  }
+  return;
+ }
+
+ // "Duyệt cả ca" dialog: same modal rules as the workspace approval dialog.
+ if (caseShownDigest !== null) {
+  const escape = e.code === 'Escape' || e.key === 'Escape';
+  if (escape || ((e.ctrlKey || e.metaKey) && e.code === 'KeyS')) e.preventDefault();
+  if (escape) closeCaseApproval();
+  if (e.key === 'Tab' && typeof document.querySelectorAll === 'function') {
+   const ctrls = Array.from(document.querySelectorAll('#caseApproveDialog input, #caseApproveDialog button')).filter(c => !c.disabled);
    const at = ctrls.indexOf(document.activeElement), next = e.shiftKey ? (at <= 0 ? ctrls.length - 1 : at - 1) : (at + 1) % ctrls.length;
    if (ctrls.length) { e.preventDefault(); ctrls[next].focus(); }
   }
@@ -1400,7 +1756,7 @@ function renderComparisonStatus(check) {
  }
  if (check.update_available) {
   box.classList.add('has-update');
-  box.textContent = `⭐ Có bản mới ${check.latest_short_commit} trên nhánh dev.`;
+  box.textContent = `⭐ Có bản mới ${check.latest_short_commit} trên nhánh dev-2.0.`;
   return;
  }
  box.classList.add('up-to-date');

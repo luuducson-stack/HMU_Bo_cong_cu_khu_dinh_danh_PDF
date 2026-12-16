@@ -3,6 +3,7 @@ from pathlib import Path
 import fitz
 import app
 import delivery
+from unittest.mock import patch
 class AppTests(unittest.TestCase):
  def test_review_page_embeds_current_assets_and_has_one_folder_export(self):
   code,html=self.req('GET','/');self.assertEqual(code,200)
@@ -508,6 +509,22 @@ class AppTests(unittest.TestCase):
   self.assertEqual(exp_res.get('status'), 'ok')
   self.assertEqual(exp_res.get('opened'), str((desktop_dir / 'BenhAn_Dot01' / 'Data_Root').resolve()))
 
+ def test_batch_status_survives_the_coordinator_swapping_its_status_file(self):
+  # Windows refuses a read while os.replace swaps the file in; a poll must not fail for that.
+  status_file = self.root / 'jobs' / 'batch' / 'coordinator_status.json'
+  status_file.parent.mkdir(parents=True, exist_ok=True)
+  status_file.write_text('{"pid": 0, "message": "ok"}', encoding='utf-8')
+  real, refused = Path.read_text, []
+  def swapped(path, *args, **kwargs):
+   if path.name == 'coordinator_status.json' and len(refused) < 2:
+    refused.append(path)
+    raise PermissionError(13, 'swapped')
+   return real(path, *args, **kwargs)
+  with patch.object(Path, 'read_text', swapped):
+   code, answer = self.req('GET', '/batch/status')
+  self.assertEqual((code, len(refused)), (200, 2), answer)
+  self.assertEqual(answer['coordinator']['message'], 'ok')
+
  def test_preclone_on_batch_enqueue_and_open_path(self):
   desktop_dir = self.root / "fake_desktop_preclone"
   desktop_dir.mkdir(parents=True, exist_ok=True)
@@ -564,6 +581,7 @@ class AppTests(unittest.TestCase):
   self.assertEqual(code, 200, open_res)
   self.assertIn('cloned_folders', open_res)
   self.assertIn(str((data_deidentified / 'BA001_NguyenVanA').resolve()), open_res['cloned_folders'])
+  self.assertEqual(open_res['created_folders'], [], 'the folder was already there: nothing to announce')
 
   # Kiểm tra case_manifest.json lưu target_folder
   manifest_files = list(self.root.glob('**/case_manifest.json'))

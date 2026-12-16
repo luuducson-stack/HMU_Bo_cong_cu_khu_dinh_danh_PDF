@@ -1,4 +1,4 @@
-import unittest, tempfile, json, hashlib
+import unittest, tempfile, json, hashlib, random
 from pathlib import Path
 from unittest.mock import patch
 import fitz
@@ -591,6 +591,15 @@ class EngineSafetyTests(unittest.TestCase):
             self.assertLess(rect[2],249.5)
             self.assertGreater(rect[2],245)
             self.assertEqual(rect[:2],[190,90])
+    def test_name_mask_on_a_grey_scan_is_clipped_by_its_border_not_erased(self):
+        with fitz.open() as d:
+            p=d.new_page(width=300,height=300)
+            pix=fitz.Pixmap(fitz.csRGB,fitz.IRect(0,0,30,30),False);pix.clear_with(170)  # paper darker than the old fixed limit
+            p.insert_image(p.rect,pixmap=pix)
+            p.draw_line((250,20),(250,280),color=(0,0,0),width=.3)
+            rects=e.clip_text_masks_to_grid(p,[[190,90,255,103]])
+            self.assertTrue(rects)
+            self.assertLess(rects[0][2],249.5);self.assertGreater(rects[0][2],245)
     def test_atomic_json_retries_temporary_windows_reader_lock(self):
         target=self.root/'state.json'
         original=Path.replace;attempts=[]
@@ -891,6 +900,167 @@ class EngineSafetyTests(unittest.TestCase):
             self.assertTrue(e.watermark_streams(page))
         self.assertEqual(parsed.call_count,1)
         doc.close()
+
+    def test_barcode_with_merged_bar_path_is_masked_whole(self):
+        with fitz.open() as d:
+            p=d.new_page(width=595,height=842)
+            for i in range(20):p.draw_rect(fitz.Rect(250+3.5*i,30,252+3.5*i,70),color=None,fill=(0,0,0))
+            shape=p.new_shape()  # the rest of the bars share one path: its own box is far too wide to be a bar
+            for i in range(20,35):shape.draw_rect(fitz.Rect(250+3.5*i,30,252+3.5*i,70))
+            shape.finish(color=None,fill=(0,0,0));shape.commit()
+            found=e.barcode_rects(p,p.get_drawings())
+            self.assertEqual(len(found),1)
+            self.assertGreaterEqual(found[0][2],250+3.5*34+2+.99);self.assertLessEqual(found[0][0],249.01)  # whole run, 1pt margin
+            self.assertEqual(found,e.barcode_rects(p,p.get_cdrawings()))
+
+    def test_barcode_with_wide_bars_is_masked_whole(self):
+        rng=random.Random(1);x=250.0
+        with fitz.open() as d:
+            p=d.new_page(width=595,height=842)
+            for _ in range(40):
+                width=1.3*rng.choice((1,2,3,4));p.draw_rect(fitz.Rect(x,30,x+width,70),color=None,fill=(0,0,0));x+=width+1.3*rng.choice((1,2,3,4))
+            found=e.barcode_rects(p,p.get_drawings())
+            self.assertEqual(len(found),1);self.assertGreaterEqual(found[0][2],x-5.2)
+
+    def test_barcode_bars_with_float_jitter_in_height_stay_one_barcode(self):
+        with fitz.open() as d:
+            p=d.new_page(width=595,height=842)
+            for i in range(20):p.draw_rect(fitz.Rect(250+3*i,30,252+3*i,70.49 if i%2 else 70.51),color=None,fill=(0,0,0))
+            self.assertEqual(len(e.barcode_rects(p,p.get_drawings())),1)
+
+    def test_table_borders_and_text_are_not_barcodes(self):
+        with fitz.open() as d:
+            p=d.new_page(width=595,height=842)
+            for i in range(6):p.draw_rect(fitz.Rect(40+80*i,100,40.5+80*i,300),color=None,fill=(0,0,0))
+            for i in range(20):p.draw_rect(fitz.Rect(40,100+9*i,520,100.5+9*i),color=None,fill=(0,0,0))  # level rules are not bars either
+            p.insert_text((60,120),'Glucose 5.2 mmol/L')
+            self.assertEqual(e.barcode_rects(p,p.get_drawings()),[])
+
+    def wrapped_name_page(self,lines):
+        """Page, text and chars of (point, text) lines drawn in order; the name proposals are made by hand."""
+        d=fitz.open();p=d.new_page(width=600,height=400)
+        for point,value in lines:p.insert_text(point,value)
+        text,chars=e.char_map(p);self.addCleanup(d.close)
+        return p,text,chars
+
+    def name_proposal(self,text,chars,value,selected=True,kind='HEALTHCARE_STAFF_NAME'):
+        a=text.index(value)
+        return dict(id='x',kind=kind,text=value,rule='test',selected=selected,rects=e.span_rects(chars,a,a+len(value)),clinical_overlap=False)
+
+    def test_staff_name_wrapped_in_table_cell_is_extended(self):
+        _,text,chars=self.wrapped_name_page([((300,60),'Bac si doc va kiem tra'),((300,90),'Duong Thi Thuy'),((300,101),'Linh'),
+            ((40,90),'Lidocain 40mg/2ml'),((480,90),'Am tinh')])
+        name=self.name_proposal(text,chars,'Duong Thi Thuy');tail=self.name_proposal(text,chars,'Linh',False,'PERSON_NAME_UNCLASSIFIED')
+        out=e.extend_wrapped_name_tails([name,tail],text,chars)
+        self.assertEqual([q['text'] for q in out],['Duong Thi Thuy Linh'])
+        self.assertTrue(out[0]['selected'])
+        self.assertTrue(any(fitz.Rect(r).contains(fitz.Rect(tail['rects'][0])) for r in out[0]['rects']))
+
+    def test_titled_field_name_wrapped_under_its_title_is_extended(self):
+        _,text,chars=self.wrapped_name_page([((40,90),'BS Chi dinh:'),((110,90),'Ths.BSNT Tong Thi Khanh'),((110,101),'Hoa')])
+        a=text.index('Tong');f=Finding('HEALTHCARE_STAFF_NAME',a,a+14,.99,'Tong Thi Khanh','v20_title_name')
+        name=dict(self.name_proposal(text,chars,'Tong Thi Khanh'),rects=e.staff_name_rects(text,chars,f))
+        out=e.extend_wrapped_name_tails([name],text,chars)
+        self.assertEqual(out[0]['text'],'Tong Thi Khanh Hoa')
+        hoa=fitz.Rect(e.span_rects(chars,text.index('Hoa'),text.index('Hoa')+3)[0])
+        self.assertTrue(any(fitz.Rect(r).contains(hoa) for r in out[0]['rects']))
+
+    def test_wrap_extension_never_takes_gender_clinical_labels_or_other_columns(self):
+        for below in ((300,101,'Nam'),(300,101,'Am tinh'),(300,101,'Ngay: 16/04'),(300,101,'Glucose'),  # gender, result, label, clinical word
+                      (390,101,'Hoa'),  # a capitalised word off both the left edge and the centre: another column
+                      (300,101,'Nguyen Van An'),  # a full name is a row of its own
+                      (300,116,'Hoa')):  # same margin but two lines down
+            _,text,chars=self.wrapped_name_page([((300,90),'Duong Thi Thuy'),((below[0],below[1]),below[2])])
+            name=self.name_proposal(text,chars,'Duong Thi Thuy')
+            out=e.extend_wrapped_name_tails([name],text,chars)
+            self.assertEqual((out[0]['text'],out[0]['rects']),('Duong Thi Thuy',name['rects']),below)
+        _,text,chars=self.wrapped_name_page([((300,90),'Duong Thi Thuy'),((300,101),'Linh')])
+        unselected=self.name_proposal(text,chars,'Duong Thi Thuy',False)
+        self.assertEqual(e.extend_wrapped_name_tails([unselected],text,chars)[0]['text'],'Duong Thi Thuy')  # only a selected name is extended
+
+    def test_centered_wrapped_name_under_signature_is_extended(self):
+        width=lambda value:fitz.get_text_length(value,fontname='helv',fontsize=11)
+        _,text,chars=self.wrapped_name_page([((400-width(t)/2,y),t) for y,t in ((90,'ThS.BSNT Duong Thi Thuy'),(101,'Linh'))])
+        a=text.index('Duong');f=Finding('HEALTHCARE_STAFF_NAME',a,a+14,.99,'Duong Thi Thuy','v20_title_name')
+        name=dict(self.name_proposal(text,chars,'Duong Thi Thuy'),rects=e.staff_name_rects(text,chars,f))
+        self.assertEqual(e.extend_wrapped_name_tails([name],text,chars)[0]['text'],'Duong Thi Thuy Linh')
+
+    def test_wrap_extension_never_takes_the_value_of_a_stacked_field(self):
+        # "label: value" rows under a name field: the word under the name is the next field's value, not a wrapped tail.
+        for label,name,next_label,value in (('Bac si dieu tri:','Duong Thi Thuy','Di ung:','Khong'),
+                                            ('Nguoi benh:','Nguyen Van An','Ben:','Trai'),
+                                            ('Nguoi thuc hien:','Duong Thi Thuy','Thuoc:','Morphin')):
+            _,text,chars=self.wrapped_name_page([((40,90),label),((150,90),name),((40,101),next_label),((150,101),value)])
+            proposal=self.name_proposal(text,chars,name)
+            out=e.extend_wrapped_name_tails([proposal],text,chars)
+            self.assertEqual((out[0]['text'],out[0]['rects']),(name,proposal['rects']),value)
+
+    def test_wrap_extension_tail_must_be_a_capitalised_word_not_lowercase_accented(self):
+        # [A-ZÀ-ỸĐ] also holds lowercase accented letters (ống, ăn); the tail must really start with a capital.
+        def synthetic(lines):
+            text='';chars=[]
+            for row,(x,y,value) in enumerate(lines):
+                for i,ch in enumerate(value):chars.append((len(text),row,(x+6*i,y,x+6*i+5,y+12),ch));text+=ch
+                text+='\n'
+            return text,chars
+        for name,tail in (('Duong Thi Thuy','ống'),('Duong Thi Thuy','ăn'),('DUONG THI THUY','ăn'),('DUONG THI THUY','Linh')):
+            text,chars=synthetic([(300,90,name),(300,103,tail)])
+            proposal=self.name_proposal(text,chars,name)
+            self.assertEqual(e.extend_wrapped_name_tails([proposal],text,chars)[0]['text'],name,tail)
+        text,chars=synthetic([(300,90,'DUONG THI THUY'),(300,103,'LINH')])  # an all-caps tail still joins an all-caps name
+        self.assertEqual(e.extend_wrapped_name_tails([self.name_proposal(text,chars,'DUONG THI THUY')],text,chars)[0]['text'],'DUONG THI THUY LINH')
+
+    def test_bar_chart_is_not_a_barcode(self):
+        with fitz.open() as d:
+            p=d.new_page(width=595,height=842)
+            for i in range(20):  # 3pt bars, 2pt gaps, heights 12-60 on one baseline
+                height=12+(i*37)%49;p.draw_rect(fitz.Rect(100+5*i,300-height,103+5*i,300),color=None,fill=(0,0,0))
+            self.assertEqual(e.barcode_rects(p,p.get_drawings()),[])
+
+    def test_staff_column_headers_confirm_context_required_names(self):
+        for heading,expected in (('Bac si doc va kiem tra',True),('Nguoi thu',True),('Nguoi lay mau',True),('Nguoi nhan mau',True),
+                                 ('Nguoi thuc hien',True),('Ket qua',False)):
+            _,text,chars=self.wrapped_name_page([((390,200),heading),((400,240),'Duong Thi Thuy')])
+            a=text.index('Duong')
+            f=Finding('HEALTHCARE_STAFF_NAME',a,a+14,.75,'Duong Thi Thuy','memorized_staff_ocr_full','CONTEXT_REQUIRED')
+            self.assertEqual(e.signature_heading_confirms(f,text,chars),expected,heading)
+
+    def draw_drug_test_table(self,p):
+        p.insert_text((40,90),'Ho ten BN: NGUYEN VAN PHAM          Tuoi: 67          Gioi tinh: Nam',fontsize=9)
+        xs=[30,100,220,290,370,450,530,570]
+        for x in xs:p.draw_line((x,150),(x,240),width=.6)
+        for y in (150,195,240):p.draw_line((xs[0],y),(xs[-1],y),width=.6)
+        for x,value in zip(xs,['Bat dau thu','Ten thuoc, nuoc san xuat','Phuong phap thu','Bac si chi dinh','Nguoi thu','Bac si doc va kiem tra','Ket qua']):
+            p.insert_text((x+3,165),value,fontsize=7)
+        for x,value in ((xs[0],'08g/25p, 16/04'),(xs[1],'Lidocain [K], 40mg/2ml'),(xs[2],'Test lay da'),(xs[3],'Tong Thi Khanh'),
+                        (xs[4],'Doan Thi Thanh'),(xs[5],'Duong Thi Thuy'),(xs[6],'Am tinh')):p.insert_text((x+3,210),value,fontsize=8)
+        for x,value in ((xs[3],'Hoa'),(xs[4],'Thuy'),(xs[5],'Linh')):p.insert_text((x+3,220),value,fontsize=8)  # wrapped tails come last: the cells interleave
+        p.insert_text((60,300),'NGUOI THU',fontsize=10);p.insert_text((45,314),'(Ky va ghi ro ho ten)',fontsize=10)
+
+    def test_staff_name_with_a_wrapped_tail_is_still_confirmed_on_other_pages(self):
+        d=fitz.open();self.draw_drug_test_table(d.new_page(width=595,height=842))
+        d.new_page(width=595,height=842).insert_text((40,100),'Duong Thi Thuy',fontsize=9)  # the same name, no tail and no column heading
+        d.save(self.root/'two.pdf');d.close()
+        with patch.object(e,'ocr_pdf_pages',return_value={1:('',[]),2:('',[])}):
+            review=e.prepare(self.root/'two.pdf',self.root/'job',case_xml_index=[])
+        self.assertTrue(any(q['text']=='Duong Thi Thuy Linh' and q['selected'] for q in review['pages'][0]['proposals']))
+        names=[q for q in review['pages'][1]['proposals'] if q['text']=='Duong Thi Thuy']
+        self.assertTrue(names);self.assertTrue(all(q['selected'] for q in names))
+
+    def test_drug_test_table_wrapped_staff_names_are_red(self):
+        d=fitz.open();self.draw_drug_test_table(d.new_page(width=595,height=842))
+        d.save(self.root/'table.pdf');d.close()
+        with patch.object(e,'ocr_pdf_pages',return_value={1:('',[])}):
+            review=e.prepare(self.root/'table.pdf',self.root/'job',case_xml_index=[])
+        chosen=[fitz.Rect(r) for q in review['pages'][0]['proposals'] if q['selected'] for r in q['rects']]
+        with fitz.open(self.root/'table.pdf') as src:
+            page=src[0]
+            for value in ('Hoa','Thuy','Linh'):  # the wrapped tails of the three staff names
+                box=[r for r in page.search_for(value) if r.y0>205][0]
+                self.assertTrue(any((r&box).get_area()>=.8*box.get_area() for r in chosen),value)
+            for value in ('Nguoi thu','Am tinh','NGUOI THU','Nam','Tuoi: 67'):  # a column title, a result, a caption, gender, age stay
+                box=page.search_for(value)[0]
+                self.assertFalse(any(r.intersects(box) for r in chosen),value)
 
     def test_watermark_proof_only_snapshots_semantics_when_marker_changes(self):
         doc=fitz.open();page=doc.new_page(width=600,height=800)

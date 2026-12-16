@@ -48,6 +48,12 @@ class UpdaterTestCase(unittest.TestCase):
             with self.assertRaisesRegex(updater.UpdateError, 'Không kết nối'):
                 updater.check_for_updates(self.state)
 
+    def test_the_2_0_tool_follows_the_dev_2_0_branch_not_dev(self):
+        refs = f'001e# service=git-upload-pack\n{SHA1} refs/heads/dev\n{SHA2} refs/heads/dev-2.0\n{SHA1} refs/heads/main\n'.encode()
+        with patch.object(updater, '_fetch', return_value=refs):
+            self.assertEqual(updater.latest_commit(), SHA2)
+        self.assertTrue(updater.ZIP_URL.endswith('/zip/refs/heads/dev-2.0'))
+
     def test_apply_writes_changed_files_skips_protected_paths_and_rolls_back(self):
         out = self.apply(release(SHA1, {'app.py': 'VERSION = 2\n', 'new.py': 'x = 1\n', 'MO_CONG_CU.bat': 'evil',
                                         'HMU_JOBS/x.json': '{}', '.venv/y.py': 'z'}))

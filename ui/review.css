@@ -39,6 +39,8 @@ button.primary:not(:disabled), button.success:not(:disabled) { background: var(-
 .path-list { display: block; width: 100%; resize: vertical; }
 .result { max-height: 260px; overflow: auto; overflow-wrap: anywhere; }
 .result:empty, #busy:empty { display: none; }
+.workspace-paths span { overflow-wrap: anywhere; }
+.update-dialog label input:not([type="checkbox"]) { margin-left: 8px; }
 .item { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; border-bottom: 1px solid var(--line); padding: 7px 2px; }
 .item span { min-width: 0; overflow-wrap: anywhere; }
 .item strong { display: block; }
@@ -172,7 +174,15 @@ button.kbd-active, .ergo-key.kbd-active {
 .file-issues .issues-head { margin: 0 0 6px; font-weight: 700; color: #861d24; }
 .file-issues .item { overflow-wrap: anywhere; }
 .ws-chip { padding: 1px 8px; border: 1px solid var(--line); border-radius: 999px; background: #fff8db; font-size: 12.5px; }
+/* Data_Root scan: one colour per status of a patient folder; the text of the chip always says it too. */
+.root-scan-new { background: #e6f4ff; border-color: #91caff; }
+.root-scan-empty_target { background: #fff8db; }
+.root-scan-partial { background: #ffe9d2; border-color: #f0b27a; }
+.root-scan-done { background: #e8f6ec; border-color: #9fd3ae; }
+.root-scan-no_pdf { background: #eef2f6; color: var(--muted); }
+#rootScanDialog { z-index: 98; }
 .ws-crop { flex-basis: 100%; }
 .ws-crop img { display: block; max-width: 100%; margin-top: 6px; }
 /* Below the toasts (99) so a refused approval stays readable over the dialog. */
 #wsApproveDialog { z-index: 98; }
+#caseApproveDialog { z-index: 98; }

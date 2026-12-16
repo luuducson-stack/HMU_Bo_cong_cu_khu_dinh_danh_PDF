@@ -12,7 +12,7 @@ import fitz
 from pypdf.generic import ContentStream, DecodedStreamObject
 from hmu_recognizers import (
     analyze_hmu_document, protected_hits, extract_case_seeds, build_case_xml_index,
-    Finding, SURNAMES, PERSON_NAME, WATERMARK_RE, _valid, _exact_flexible_pattern, _strip_accents, _NAME_START, _FIELD_BOUNDARY, _build_folded_index, _person_name_context, _check_name_geometry, _SIG_HEADING
+    Finding, SURNAMES, PERSON_NAME, WATERMARK_RE, _valid, _exact_flexible_pattern, _strip_accents, _NAME_START, _FIELD_BOUNDARY, _build_folded_index, _person_name_context, _check_name_geometry, _SIG_HEADING, _HEADING
 )
 from ocr_helper import ocr_pdf_pages, ocr_pdf_regions, ocr_settings_fingerprint
 import deid_rules
@@ -293,6 +293,43 @@ def staff_name_rects(text,chars,finding):
     return [[r[0],min(s[1] for s in group),r[2],max(s[3] for s in group)] for group in groups for r in group]
 
 
+_TAIL_KINDS={'HEALTHCARE_STAFF_NAME','PERSON_NAME','PERSON_NAME_UNCLASSIFIED','PATIENT_NAME'}
+
+def extend_wrapped_name_tails(proposals,text,chars):
+    """A name that wraps in its cell or under its title ("Tong Thi Khanh" / "Hoa") goes on in the next line, which the text
+    order of a table does not join: add the 1-2 short capitalised words right under a selected name, on its left edge or
+    centre. Unselected name proposals inside an added tail are dropped (the name is whole now)."""
+    words=[(m.group(),fitz.Rect(r)) for m in re.finditer(r'\S+',text) for r in span_rects(chars,*m.span())]
+    tails=[]
+    for q in proposals:
+        parts=str(q.get('text','')).split()
+        if not q.get('selected') or q['kind'] not in _TAIL_KINDS or len(parts)<2 or not q['rects']:continue
+        rects=[fitz.Rect(r) for r in q['rects']];first=min(rects,key=lambda r:r.y0);last=max(rects,key=lambda r:r.y0)
+        h=last.height;tol=max(4,.6*h)
+        below=[w for w in words if .5*h<w[1].y0-last.y0<=1.5*h and (abs(w[1].x0-first.x0)<=tol or abs((w[1].x0+w[1].x1-first.x0-first.x1)/2)<=tol)]
+        if not below:continue
+        start=min(below,key=lambda w:(w[1].y0,w[1].x0))
+        left=[w for w in words if abs(w[1].y0-start[1].y0)<.5*h and w[1].x1<=start[1].x0+1]
+        if left and max(left,key=lambda w:w[1].x1)[0].endswith(':'):continue  # the value of the next "label: value" row
+        row=sorted((w for w in words if abs(w[1].y0-start[1].y0)<.5*h and w[1].x0>=start[1].x0),key=lambda w:w[1].x0)
+        tail=[row[0]]
+        for word in row[1:]:
+            gap=word[1].x0-tail[-1][1].x1
+            if gap<=.6*h and len(tail)<2:tail.append(word)
+            elif gap<2*h:tail=[];break  # more words close by: a row of its own, not a wrapped tail
+            else:break
+        upper=q['text'].isupper();shape=r'[A-ZÀ-ỸĐ]{2,8}' if upper else r'[A-ZÀ-ỸĐ][a-zà-ỹđ]{1,7}'
+        tokens=[unicodedata.normalize('NFC',w) for w,_ in tail]
+        # The ranges also hold lowercase accented letters (ống, ăn): the case is checked on the word itself.
+        if (not tail or len(parts)+len(tail)>5 or not all(re.fullmatch(shape,t) and (t.isupper() if upper else t[0].isupper() and t[1:].islower())
+                and _strip_accents(t.lower()) not in {'nam','nu'}
+                and not _HEADING.match(t) and not protected_hits(t) for t in tokens) or not _valid(q['kind'],' '.join(parts+tokens))):continue
+        q['rects']=q['rects']+[[round(v,3) for v in r] for _,r in tail];q['name_head']=' '.join(parts);q['text']=' '.join(parts+tokens);q['rule']=q.get('rule','')+':wrapped_tail'
+        tails+=[r for _,r in tail]
+    return [q for q in proposals if q.get('selected') or q['kind'] not in _TAIL_KINDS or not q['rects']
+            or not all(any(t.x0-2<=r[0] and r[2]<=t.x1+2 and t.y0-2<=r[1] and r[3]<=t.y1+2 for t in tails) for r in q['rects'])]
+
+
 def trim_titled_name_to_column(finding,text,chars):
     from hmu_recognizers import valid_titled_staff
     if finding.entity_type!='HEALTHCARE_STAFF_NAME' or not finding.rule.startswith('v20_title_name') or name_geometry_valid(finding,chars):return False
@@ -321,7 +358,7 @@ def signature_heading_confirms(finding,text,chars):
     name=fitz.Rect(boxes[0])
     for box in boxes[1:]:name|=fitz.Rect(box)
     flat,indices=_build_folded_index(text)
-    pattern=r'nguoi\s*du[yv]et\s*ket\s*qua|b[ai]c\s*(?:s[iyj]\s*)?chi\s*dinh|truong\s*khoa|giam\s*doc|thu\s*truong\s*(?:don\s*vi|co\s*quan)|b[ai]c\s*s[iyjs]?[\W_]*\s*(?:dieu|dibu)\s*tri|b[ai]c\s*(?:s[iyjs]?[\W_]*\s*)?chuyen\s*khoa'
+    pattern=r'nguoi\s*du[yv]et\s*ket\s*qua|b[ai]c\s*(?:s[iyj]\s*)?chi\s*dinh|truong\s*khoa|giam\s*doc|thu\s*truong\s*(?:don\s*vi|co\s*quan)|b[ai]c\s*s[iyjs]?[\W_]*\s*(?:dieu|dibu)\s*tri|b[ai]c\s*(?:s[iyjs]?[\W_]*\s*)?chuyen\s*khoa|b[ai]c\s*s[iyj]\s*doc|b[ai]c\s*s[iyj]\s*kiem\s*tra|nguoi\s*thu\b|nguoi\s*lay\s*mau|nguoi\s*nhan\s*mau|nguoi\s*thuc\s*hien'
     for match in re.finditer(pattern,flat):
         rs=span_rects(chars,indices[match.start()],indices[match.end()-1]+1)
         if not rs:continue
@@ -674,8 +711,10 @@ def clip_text_masks_to_grid(page,rects,*,_pix=None):
         y0=max(0,int((r.y0-30)*scale));y1=min(pix.height,int((r.y1+30)*scale))
         lines=[]
         main0=max(y0,int(r.y0*scale));main1=min(y1,int(r.y1*scale)+1)
+        strip=samples[y0*stride:y1*stride:7]  # a grey scan or photo is darker than white paper: a stroke must beat this strip's paper
+        ink=min(190,(sorted(strip)[len(strip)//2] if strip else 255)-40)
         for x in range(max(0,int((r.x0-2)*scale)),min(pix.width,int((r.x1+2)*scale))):
-            dark=lambda a,b: b>a and sum(samples[y*stride+x]<190 for y in range(a,b))>.85*(b-a)
+            dark=lambda a,b: b>a and sum(samples[y*stride+x]<ink for y in range(a,b))>.85*(b-a)
             if dark(main0,main1) and ((main0-y0>=30 and dark(y0,main0)) or (y1-main1>=30 and dark(main1,y1))):lines.append(x)
         parts=[r]
         for x in lines:
@@ -689,10 +728,10 @@ def clip_text_masks_to_grid(page,rects,*,_pix=None):
         for y in range(max(0,int((r.y0-2)*scale)),min(pix.height,int((r.y1+2)*scale))):
             run=longest=0
             for x in range(x0,x1):
-                run=run+1 if samples[y*stride+x]<190 else 0;longest=max(longest,run)
+                run=run+1 if samples[y*stride+x]<ink else 0;longest=max(longest,run)
             if longest<20*scale:continue
             main0=max(0,int(r.x0*scale));main1=min(pix.width,int(r.x1*scale)+1)
-            if sum(samples[y*stride+x]<190 for x in range(main0,main1))<.85*(main1-main0):continue
+            if sum(samples[y*stride+x]<ink for x in range(main0,main1))<.85*(main1-main0):continue
             a,b=(y-1)/scale,(y+2)/scale;next_parts=[]
             for part in parts:
                 if b<=part.y0 or a>=part.y1:next_parts.append(part);continue
@@ -767,8 +806,9 @@ def select_confirmed_name_repeats(pages):
     (dot16: the same staff name left for review, then exported unmasked by a workspace approval)."""
     def key(text):
         return ' '.join(re.sub(r'[^a-z\s]', '', _strip_accents(str(text)).lower()).split())
-    confirmed = {key(q['text']) for page in pages for q in page['proposals']
-                 if q['kind'] in _NAME_KINDS and q['selected'] and len(key(q['text']).split()) >= 2}
+    # name_head: the name before extend_wrapped_name_tails added a wrapped tail, as it reads where there is no tail.
+    confirmed = {key(t) for page in pages for q in page['proposals'] if q['kind'] in _NAME_KINDS and q['selected']
+                 for t in (q['text'], q.get('name_head')) if t and len(key(t).split()) >= 2}
     for page in pages:
         for q in page['proposals']:
             # Names are capitalised; "Hở van hai lá" (a clinical phrase) can fold like a doctor's name.
@@ -825,13 +865,22 @@ def merge_and_subsume_proposals(proposals):
     return sorted(kept, key=lambda q: (min(r[1] for r in q['rects']), min(r[0] for r in q['rects'])))
 
 def barcode_rects(page, drawings=None):
-    groups = collections.defaultdict(list)
+    rows = []
     for d in (page.get_drawings() if drawings is None else drawings):
-        r = fitz.Rect(d['rect'])
-        if d.get('fill') is not None and r.width < 5 and r.height >= 10:
-            groups[(round(r.y0), round(r.y1))].append(r)
+        if d.get('fill') is None:
+            continue
+        # Bars often share one path, whose own box is far too wide: judge each rect of it. Wide bars (Code 128) count too.
+        for r in [fitz.Rect(it[1]) for it in d.get('items', ()) if it[0] == 're'] or [fitz.Rect(d['rect'])]:
+            if r.height < 10 or r.width >= max(5, r.height / 4):
+                continue
+            # One row = bars of about one height on one band (not a bar chart's); rounding y would split float jitter (70.49 / 70.51).
+            for row in rows:
+                if min(r.y1, row[0].y1) - max(r.y0, row[0].y0) >= .7 * max(r.height, row[0].height):
+                    row.append(r); break
+            else:
+                rows.append([r])
     out = []
-    for rs in groups.values():
+    for rs in rows:
         rs = sorted(rs, key=lambda r: r.x0); clusters = []
         for r in rs:
             if not clusters or r.x0 - clusters[-1][-1].x1 > 8:
@@ -843,7 +892,7 @@ def barcode_rects(page, drawings=None):
                 rect = fitz.Rect(group[0])
                 for r in group[1:]:
                     rect |= r
-                out.append([round(v, 3) for v in (rect*page.rotation_matrix)])
+                out.append([round(v, 3) for v in ((rect + (-1, -1, 1, 1)) * page.rotation_matrix)])
     return out
 
 def _precompile_additional_seeds(seeds):
@@ -1784,6 +1833,7 @@ def prepare(source, job, study_id='HMU_CASE_0001', external_seeds=None, progress
                     'selected': is_sig_widget,
                     'clinical_overlap': False
                 })
+            proposals = extend_wrapped_name_tails(proposals, text, chars)
             ink_display_list = p.get_displaylist(annots=True)
             # Apply ink-bounding-box expansion for text fields to never drop trailing words (like 'Lộc' or 'Cường')
             # Protect Age column on cover sheets if pn <= 3
@@ -1815,8 +1865,12 @@ def prepare(source, job, study_id='HMU_CASE_0001', external_seeds=None, progress
             # A picture the engine keeps as clinical stays a human's call, even when it is as small as a code image.
             clinical_pictures=[q['rects'][0] for q in img_props if q.get('provenance')=='clinical_heading_band']
             for q in proposals:
-                if q.get('rule')=='deid_code_image' and any(max(abs(a-b) for a,b in zip(q['rects'][0],r))<=.5 for r in clinical_pictures):
+                if q.get('rule') in {'deid_code_image','deid_qr_image'} and any(max(abs(a-b) for a,b in zip(q['rects'][0],r))<=.5 for r in clinical_pictures):
                     q['selected']=False
+            # The engine's yellow keep-or-mask box over a QR the rule masks is a duplicate (clinical-band pictures stay).
+            qr_boxes=[q['rects'][0] for q in proposals if q.get('rule')=='deid_qr_image' and q['selected']]
+            proposals=[q for q in proposals if not (q['kind']=='IMAGE_REVIEW' and q.get('provenance')!='clinical_heading_band'
+                and any(max(abs(a-b) for a,b in zip(q['rects'][0],r))<=.5 for r in qr_boxes))]
             # A region selected over a clinical code aborts export. The engine's own logo and barcode boxes are
             # checked too: its logo box is often the very image a deid rule also boxed.
             protected_rects=[r for kind,a,b,_ in clinical if kind == 'ICD10' for r in span_rects(chars,a,b)]

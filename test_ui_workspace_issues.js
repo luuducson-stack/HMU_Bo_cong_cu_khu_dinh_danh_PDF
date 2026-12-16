@@ -37,7 +37,7 @@ const consent=name=>{$('wsReviewer').value=name;$('wsConsent').checked=true;run(
  list={...list,counts:{...counts,RUNNING:2}};
  await run('loadWorkspaceIssues()');
  assert.equal($('wsApprove').disabled,true);
- assert.ok($('wsApproveHint').textContent.includes('Còn 2 file đang xử lý'));
+ assert.ok($('wsApproveHint').textContent.includes('Còn 2 file chờ hoặc đang xử lý'));
  run('setWorking(false)');
  assert.equal($('wsApprove').disabled,true);
  list={...list,counts,files:[]};
@@ -92,6 +92,14 @@ const consent=name=>{$('wsReviewer').value=name;$('wsConsent').checked=true;run(
  list=seen;
  await run('loadWorkspaceIssues()');
 
+ // nothing to accept and nothing to skip: no "0 file ..." sentences
+ const clean={...blocked,id:'c',source_name:'c.pdf',category:'READY_TO_APPROVE',issues:[],scan_pages:[]};
+ list={...list,digest:'d4',counts:{...counts,BLOCKED:0,READY_TO_APPROVE:1},files:[clean]};
+ await run('loadWorkspaceIssues()');  // the dialog is open: a changed list redraws it
+ assert.equal($('wsApproveText').textContent,'Sẽ duyệt 1 file. Không file nào còn cảnh báo.');
+ list=seen;
+ await run('loadWorkspaceIssues()');
+
  // global shortcuts are locked while open; Escape cancels
  let prevented=0;
  ctx.key={code:'KeyS',ctrlKey:true,preventDefault(){prevented++}};
@@ -134,6 +142,8 @@ const consent=name=>{$('wsReviewer').value=name;$('wsConsent').checked=true;run(
  await third;
  assert.deepEqual([...run('opened')],[]);
  run('dirty=false');
+ // no warning accepted: the record is called a record, not a list of accepted warnings
+ assert.ok(text($('toastContainer')).includes('Đã duyệt 1 file, không có cảnh báo nào cần chấp nhận. Biên bản duyệt: R.md. Bấm "Xuất các PDF đã duyệt" để xuất.'));
 
  // 5. refusal reloads the list and unticks consent
  run('openWorkspaceApproval()');consent('BS A');
@@ -175,6 +185,31 @@ const consent=name=>{$('wsReviewer').value=name;$('wsConsent').checked=true;run(
  ctx.fetch=base;
  calls=[];run('lastCoordinator={active:2}');await run('refreshBatch()');await run('refreshBatch()');
  assert.equal(asked('/batch/workspace_issues').length,1);
+
+ // the counters follow the queue: an export, an error or a delete changes the file states while nothing runs
+ const queue=(jobs,active=0)=>{ctx.fetch=async(path,opts)=>path==='/batch/status'?{ok:true,json:async()=>({jobs,coordinator:{active}})}:base(path,opts)};
+ const job=state=>({id:'x',source_name:'x.pdf',pages:1,state,updated:1});
+ queue([job('NEEDS_REVIEW')]);await run('refreshBatch()');
+ calls=[];queue([job('NEEDS_REVIEW')]);await run('refreshBatch()');
+ assert.equal(asked('/batch/workspace_issues').length,0,'same states, same counters');
+ queue([job('READY')]);await run('refreshBatch()');
+ assert.equal(asked('/batch/workspace_issues').length,1,'exported: states changed, counters reload');
+ queue([job('FAILED')]);await run('refreshBatch()');
+ assert.equal(asked('/batch/workspace_issues').length,2,'an error that appeared outside a run reloads too');
+ queue([]);await run('refreshBatch()');
+ assert.equal(asked('/batch/workspace_issues').length,3,'a deleted row reloads');
+ queue([job('QUEUED')],1);await run('refreshBatch()');
+ assert.equal(asked('/batch/workspace_issues').length,3,'while files run nothing reloads (it follows when they stop)');
+ queue([job('NEEDS_REVIEW')],0);await run('refreshBatch()');
+ assert.equal(asked('/batch/workspace_issues').length,4,'one reload when the run stops, not two');
+ run("setMode('local')");calls=[];
+ queue([job('READY')]);await run('refreshBatch()');
+ assert.equal(asked('/batch/workspace_issues').length,0,'the other tab does not need them');
+ run("setMode('batch')");calls=[];
+ run("currentWorkspace=null");queue([job('FAILED')]);await run('refreshBatch()');
+ assert.equal(asked('/batch/workspace_issues').length,0,'no workspace, no counters');
+ run("currentWorkspace={}");
+ ctx.fetch=base;
 
  // a failed load never leaves an approvable stale list
  ctx.fetch=refused('Chưa khởi tạo workspace');

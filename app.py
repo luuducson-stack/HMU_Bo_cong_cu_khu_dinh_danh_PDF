@@ -4,11 +4,12 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from delivery import (
     export_reviewed_folder, init_desktop_workspace, get_workspace_config,
-    open_in_explorer, resolve_desktop_path, preclone_patient_folders
+    open_in_explorer, resolve_desktop_path, preclone_patient_folders, plan_root_sources
 )
 from error_pipeline import record_error_event, get_error_report
 import fitz
 import updater
+import case_approval
 from engine import (
     prepare, export, save_json, validate_review, approve_all_pages,
     generate_audit_markdown, prepare_case, export_case, extract_case_seeds, _strip_accents
@@ -258,7 +259,11 @@ def create_server(root: Path, active: Path | None = None, port: int = 0, repo_di
                         error_detail=row['result'].get('error_detail'),reviewed_pages=row['result'].get('reviewed_pages',0))
             items.append(item)
         status_path=batch_db.parent/'coordinator_status.json'
-        status=json.loads(status_path.read_text(encoding='utf8')) if status_path.exists() else {}
+        status={}
+        for _ in range(20):
+            try:status=json.loads(status_path.read_text(encoding='utf8'));break
+            except FileNotFoundError:break
+            except (OSError,ValueError):time.sleep(0.05)  # Windows refuses a read while the coordinator swaps the file in
         try:
             from batch_runtime import process_alive
             status['running']=bool(status.get('pid') and time.time()-status.get('heartbeat',0)<30 and process_alive(status['pid']))
@@ -269,12 +274,46 @@ def create_server(root: Path, active: Path | None = None, port: int = 0, repo_di
 
     def batch_post(path,req):
         nonlocal active,case_root,active_queue_id
+        def root_scan():
+            """Data_Root against Data_Deidentified, read from workspace_config only (never from paths the client sends)."""
+            ws=get_workspace_config(root) or {}
+            data_root,dest_root=ws.get('data_root'),ws.get('data_deidentified')
+            if not data_root or not dest_root or not Path(data_root).is_dir():raise ValueError('Chưa khởi tạo Workspace hoặc không thấy Data_Root')
+            data_root,dest_root=Path(data_root),Path(dest_root)
+            dest_root.mkdir(parents=True,exist_ok=True)
+            plan=plan_root_sources(data_root,dest_root,batch.discover_sources(data_root))
+            top=Path(plan['data_root'])
+            rows=[r for r in batch.list_jobs(batch_db,details=False) if Path(r['source_path']).is_relative_to(top)]
+            # A row whose source was replaced on disk does not count: the new content still has to be queued.
+            outdated=batch.outdated_rows(rows)
+            queued={r['source_path']:r['state'] for r in rows if r['id'] not in outdated}
+            # Replaced after export: the file name still matches Data_Deidentified, so only the queue can tell.
+            settled={str(s) for s in plan['new_sources']}|{p for p,state in queued.items() if state=='READY'}
+            plan['changed']=sorted({Path(r['source_path']).relative_to(top).as_posix() for r in rows
+                                    if r['id'] in outdated and r['source_path'] not in settled})
+            plan['queued']=sum(str(s) in queued for s in plan['new_sources'])
+            # READY = already approved: those only need "Xuất các PDF đã duyệt", not another run.
+            plan['queued_ready']=sum(queued.get(str(s))=='READY' for s in plan['new_sources'])
+            return data_root,dest_root,plan
+        def public(plan):return {k:v for k,v in plan.items() if k!='new_sources'}
+        def is_workspace_dest(d):
+            # Server decides: only the workspace's own Data_Deidentified counts as "already exported"; any other folder keeps "_CopyN".
+            dd=(get_workspace_config(root) or {}).get('data_deidentified');d=str(d or '').strip().strip('"')
+            return bool(dd and d and os.path.normcase(str(Path(d).resolve()))==os.path.normcase(str(Path(dd).resolve())))
+        if path=='/batch/enqueue' and req.get('skip_existing') is True:
+            data_root,dest_root,plan=root_scan()
+            if not plan['new_sources']:return {'ids':[],'cloned_folders':[],'scan':public(plan)}
+            pc=preclone_patient_folders(plan['new_sources'],dest_root,data_root=data_root)
+            # Only folders created now (not the destination root, not folders that already existed) are reported.
+            return {'ids':batch.enqueue(batch_db,plan['new_sources'],target_folders=pc['mappings']),'cloned_folders':pc['created_folders'],'scan':public(plan)}
+        if path=='/batch/scan_root':return public(root_scan()[2])
         if path=='/batch/enqueue':
             paths=req.get('paths')
             if not isinstance(paths,list) or not 1<=len(paths)<=2000 or any(not isinstance(p,str) for p in paths):raise ValueError('Nhập danh sách đường dẫn PDF hoặc thư mục')
             raw_input_paths = [Path(p.strip().strip('"')) for p in paths]
             sources=[]
             for p in raw_input_paths:sources.extend(batch.discover_sources(p))
+            sources=list(dict.fromkeys(sources))
 
             ws_cfg = get_workspace_config(root)
             dest_root = None
@@ -290,11 +329,27 @@ def create_server(root: Path, active: Path | None = None, port: int = 0, repo_di
             target_folders = {}
             if dest_root:
                 preclone_res = preclone_patient_folders(raw_input_paths, dest_root, data_root=data_root)
-                cloned_folders = preclone_res.get('cloned_folders', [])
+                cloned_folders = preclone_res.get('created_folders', [])
                 target_folders = preclone_res.get('mappings', {})
 
+            rows = batch.list_jobs(batch_db, details=False)
+            known = {r['id'] for r in rows}
+            already_exported = 0
+            top = (ws_cfg or {}).get('data_root')
+            if dest_root and top and is_workspace_dest(dest_root):
+                # Only files missing from the workspace's Data_Deidentified (or replaced since their export) are queued again.
+                # shortcut: a source replaced after export whose queue row was deleted is skipped as exported; compare the export's qc.json source hash if users hit it.
+                top = Path(top).resolve()
+                inside = {str(s) for s in sources if s.is_relative_to(top)}
+                fresh = {str(s) for s in plan_root_sources(top, dest_root, inside)['new_sources']}
+                inside_rows = [r for r in rows if r['source_path'] in inside]
+                outdated = batch.outdated_rows(inside_rows)
+                changed = {r['source_path'] for r in inside_rows if outdated.get(r['id']) is False}
+                keep = [s for s in sources if str(s) not in inside or str(s) in fresh or str(s) in changed]
+                already_exported, sources = len(sources) - len(keep), keep
             ids = batch.enqueue(batch_db, sources, target_folders=target_folders)
-            return {'ids': ids, 'cloned_folders': cloned_folders}
+            added = len(set(ids) - known)
+            return {'ids': ids, 'cloned_folders': cloned_folders, 'added': added, 'already_queued': len(set(ids)) - added, 'already_exported': already_exported}
         if path=='/batch/pause':batch.pause_queue(batch_db);return {'paused':True}
         if path=='/batch/resume':
             batch.resume_queue(batch_db)
@@ -308,7 +363,7 @@ def create_server(root: Path, active: Path | None = None, port: int = 0, repo_di
                 active=None;case_root=None;active_queue_id=None;validated_jobs.clear();save_session()
             return result
         if path=='/batch/release_folder':
-            return batch.release_folder(batch_db,req.get('paths'),req.get('destination'))
+            return batch.release_folder(batch_db,req.get('paths'),req.get('destination'),skip_existing=is_workspace_dest(req.get('destination')))
         if path=='/batch/retry':
             if req.get('queue_ids') is not None:
                 res=batch.retry_jobs(batch_db,req.get('queue_ids'))
@@ -570,6 +625,10 @@ def create_server(root: Path, active: Path | None = None, port: int = 0, repo_di
                     if not active: self.send(404, {'error':'No active job'}); return
                     d = read_review(active)
                     if q.get('job_id', [''])[0] != d['job_id']: raise Conflict('Job changed; reload state')
+                    if path == '/case/approval_summary':
+                        if active_queue_id or not case_root: raise ValueError('Chỉ dùng cho ca thư mục đang mở (không phải hàng đợi)')
+                        if progress['status']=='running': raise Conflict('Đang xử lý tác vụ; đợi hoàn tất trước khi duyệt cả ca')
+                        self.send(200, case_approval.case_summary(case_root)); return
                     if path == '/audit':
                         if progress['status']=='running': raise Conflict('Đang xử lý tác vụ; đợi hoàn tất trước khi mở audit')
                         if q.get('revision', [''])[0] != str(d['revision']): raise Conflict('Review changed')
@@ -711,6 +770,7 @@ def create_server(root: Path, active: Path | None = None, port: int = 0, repo_di
                         def work_open():
                             nonlocal active,case_root,active_queue_id,folder
                             cloned_folders = []
+                            created_folders = []
                             target_mapping = {}
                             if path == '/open_path' and target:
                                 ws_cfg = get_workspace_config(root)
@@ -725,6 +785,7 @@ def create_server(root: Path, active: Path | None = None, port: int = 0, repo_di
                                 if dest_root:
                                     pc_res = preclone_patient_folders([target], dest_root, data_root=data_root)
                                     cloned_folders = pc_res.get('cloned_folders', [])
+                                    created_folders = pc_res.get('created_folders', [])
                                     target_mapping = pc_res.get('mappings', {})
 
                             def _on_case_file_prepared(c_root, sub_job, idx, total):
@@ -812,6 +873,7 @@ def create_server(root: Path, active: Path | None = None, port: int = 0, repo_di
                                     save_session(active_page=1)
                                 cur_state = state()
                                 cur_state['cloned_folders'] = cloned_folders
+                                cur_state['created_folders'] = created_folders
                                 return cur_state
                         run_task(async_mode,work_open,self.send,stage='PREPARE',source_file=original_name or (target.name if target else None));return
                     if active_queue_id:operations.enter_context(batch.review_lock(batch_db,active_queue_id))
@@ -868,6 +930,11 @@ def create_server(root: Path, active: Path | None = None, port: int = 0, repo_di
                             row=batch.get_job(batch_db,active_queue_id)
                             batch.set_stage_result(batch_db,active_queue_id,expected_state=row['state'],result={**row['result'],'reviewed_pages':len(updated['pages'])})
                         self.send(200,{'review':updated});return
+                    if path=='/case/approve':
+                        if active_queue_id:raise ValueError('File hàng đợi: dùng "Duyệt workspace" trong Hàng đợi')
+                        if not captured_case:raise ValueError('Chỉ dùng cho ca thư mục đang mở')
+                        result=case_approval.approve_case(captured_case,reviewer=req.get('reviewer'),consent=req.get('consent'),digest=req.get('digest'))
+                        save_session();self.send(200,{**result,**state()});return
                     if path=='/export_folder':
                         if active_queue_id:raise ValueError('Dùng chức năng xuất thư mục trong hàng đợi cho hồ sơ này')
                         destination=req.get('destination')

@@ -215,6 +215,9 @@ _CATALOGUE = [
     (r'Worker ownership handshake missing', 'Tiến trình xử lý chưa nhận được tín hiệu khởi động từ bộ điều phối.'),
     # Library / operating-system messages seen in the field.
     (r'(?i)cannot open broken document|FileDataError.*', 'Không mở được PDF: file bị hỏng.'),
+    # What the library says about a file that is not a PDF (garbage bytes, a renamed document): the name is in the row already.
+    (r'(?i)failed to open file.*', 'Không mở được PDF: file hỏng, trống hoặc không phải PDF.'),
+    (r'(?i)code=\d+: no objects found', 'Không đọc được nội dung PDF: file hỏng hoặc không phải PDF.'),
     (r'.*\[WinError 32\].*', 'File đang được chương trình khác sử dụng; hãy đóng rồi thử lại.'),
     (r'.*\[WinError 5\].*|.*Permission denied.*',
      'Không truy cập được file: file đang được chương trình khác mở hoặc khóa (diệt virus, Acrobat…), hoặc không có quyền. Hãy đóng file rồi thử lại.'),

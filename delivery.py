@@ -8,6 +8,7 @@ import secrets
 import shutil
 import sys
 import time
+import unicodedata
 
 import engine
 from batch_runtime import is_junction
@@ -163,7 +164,19 @@ def preclone_patient_folders(
                 break
 
     cloned_folders = set()
+    created = set()
     mappings = {}
+    # A folder that already goes by this name in another case or Unicode form (NFD from a Mac) is reused, not doubled.
+    known = {deid_key(c.name): c.resolve() for c in destination_root.iterdir() if c.is_dir()}
+
+    def _folder_for(name: str) -> Path:
+        target = destination_root if not name else known.get(deid_key(name))
+        if target is None:
+            target = known[deid_key(name)] = (destination_root / name).resolve()
+            target.mkdir(parents=True, exist_ok=True)
+            created.add(str(target))
+        cloned_folders.add(str(target))
+        return target
 
     def _discover_pdfs(folder: Path) -> list[Path]:
         excluded = {'hmu_jobs', '.git', '.venv', 'exports', '.export_staging', 'data_deidentified'}
@@ -176,6 +189,7 @@ def preclone_patient_folders(
                     result.append(p.resolve())
         return result
 
+    # Folders are made per PDF found, so a case without any PDF gets none.
     for item in norm_paths:
         if not item.exists():
             continue
@@ -185,41 +199,26 @@ def preclone_patient_folders(
                 folder_name = rel.parts[0] if len(rel.parts) > 1 else ''
             else:
                 folder_name = item.parent.name
-            target_dir = (destination_root / folder_name).resolve() if folder_name else destination_root
-            target_dir.mkdir(parents=True, exist_ok=True)
-            cloned_folders.add(str(target_dir))
-            mappings[str(item)] = str(target_dir)
+            mappings[str(item)] = str(_folder_for(folder_name))
 
         elif item.is_dir():
             if resolved_data_root and item == resolved_data_root:
-                for child in sorted(item.iterdir()):
-                    if child.is_dir() and not child.name.startswith(('.', 'HMU_JOBS', 'Data_Deidentified')):
-                        target_dir = (destination_root / child.name).resolve()
-                        target_dir.mkdir(parents=True, exist_ok=True)
-                        cloned_folders.add(str(target_dir))
-                pdfs = _discover_pdfs(item)
-                for pdf in pdfs:
+                for pdf in _discover_pdfs(item):
                     rel = pdf.relative_to(resolved_data_root)
-                    folder_name = rel.parts[0] if len(rel.parts) > 1 else ''
-                    target_dir = (destination_root / folder_name).resolve() if folder_name else destination_root
-                    target_dir.mkdir(parents=True, exist_ok=True)
-                    cloned_folders.add(str(target_dir))
-                    mappings[str(pdf)] = str(target_dir)
+                    mappings[str(pdf)] = str(_folder_for(rel.parts[0] if len(rel.parts) > 1 else ''))
             else:
                 if resolved_data_root and item.is_relative_to(resolved_data_root):
-                    rel = item.relative_to(resolved_data_root)
-                    folder_name = rel.parts[0]
+                    folder_name = item.relative_to(resolved_data_root).parts[0]
                 else:
                     folder_name = item.name
-                target_dir = (destination_root / folder_name).resolve() if folder_name else destination_root
-                target_dir.mkdir(parents=True, exist_ok=True)
-                cloned_folders.add(str(target_dir))
                 pdfs = _discover_pdfs(item)
-                for pdf in pdfs:
-                    mappings[str(pdf)] = str(target_dir)
+                if pdfs:
+                    target_dir = str(_folder_for(folder_name))
+                    mappings.update((str(pdf), target_dir) for pdf in pdfs)
 
     res = {
         'cloned_folders': sorted(cloned_folders),
+        'created_folders': sorted(created),
         'mappings': mappings,
         'target_folders': mappings,
         'mapping': mappings,
@@ -445,3 +444,80 @@ def export_reviewed_folder(owner, destination, *, internal_root, progress_cb=Non
         copied_for_comparison=copied,
         original_directory=copied_from,
     )
+
+
+def deid_key(rel):
+    """Comparison key of a path below Data_Deidentified: Windows ignores case and Vietnamese text comes as NFC or NFD."""
+    return unicodedata.normalize('NFC', str(rel).replace('\\', '/')).casefold()
+
+
+def _is_link(path):
+    return path.is_symlink() or is_junction(path)
+
+
+def index_deidentified(dest):
+    """Patient folders and PDF files already in Data_Deidentified, as deid_key sets ('X_Copy1' is just another folder)."""
+    folders, files = set(), set()
+    dest = Path(dest)
+    if not dest.is_dir():
+        return {'folders': folders, 'files': files}
+    for directory, children, names in os.walk(dest, followlinks=False):
+        here = Path(directory)
+        children[:] = [n for n in children if not n.startswith('.') and not _is_link(here / n)]  # .pending_* too
+        rel_dir = here.relative_to(dest)
+        if rel_dir.parts:
+            folders.add(deid_key(rel_dir.as_posix()))
+        files.update(deid_key((rel_dir / n).as_posix()) for n in names
+                     if n.lower().endswith('.pdf') and not (here / n).is_symlink())
+    return {'folders': folders, 'files': files}
+
+
+_ROOT_SKIP = {'hmu_jobs', '.git', '.venv', 'exports', '.export_staging'}  # as batch.discover_sources
+
+
+def plan_root_sources(data_root, dest, sources):
+    """Compare the PDFs of Data_Root with Data_Deidentified: which patient folders are new, partly done or complete.
+
+    A file counts as present when "<patient folder>/<sub folder>/<name>" is there, the path release_folder writes.
+    NEW = no folder yet; EMPTY_TARGET = folder without any PDF (still taken); PARTIAL = some or all of its files
+    missing while the folder holds PDFs; DONE = complete (skipped); NO_PDF = Data_Root folder without PDF.
+    # shortcut: DUPLICATE queue rows are never exported, so their folder keeps showing missing files; fine until asked.
+    """
+    data_root, dest = Path(data_root).resolve(), Path(dest).resolve()
+    idx = index_deidentified(dest)
+    with_pdf = {k.split('/')[0] for k in idx['files'] if '/' in k}
+    groups = {}
+    new_sources = []
+    for source in sources:
+        source = Path(source).resolve()
+        if not source.is_relative_to(data_root):
+            continue
+        rel = source.relative_to(data_root)
+        folder = rel.parts[0] if len(rel.parts) > 1 else ''
+        group = groups.setdefault(folder, dict(name=folder, total=0, existing=0))
+        group['total'] += 1
+        if deid_key(rel.as_posix()) in idx['files']:
+            group['existing'] += 1
+        else:
+            new_sources.append(source)
+    for group in groups.values():
+        key = deid_key(group['name'])
+        group['missing'] = group['total'] - group['existing']
+        if not group['missing']:
+            group['status'] = 'DONE'
+        elif group['existing'] or key in with_pdf:
+            group['status'] = 'PARTIAL'
+        elif key in idx['folders']:
+            group['status'] = 'EMPTY_TARGET'
+        else:
+            group['status'] = 'NEW'
+    if data_root.is_dir():
+        for child in sorted(data_root.iterdir()):
+            if (child.is_dir() and child.name not in groups and not child.name.startswith('.')
+                    and child.name.lower() not in _ROOT_SKIP and not _is_link(child)):
+                groups[child.name] = dict(name=child.name, total=0, existing=0, missing=0, status='NO_PDF')
+    folders = sorted(groups.values(), key=lambda g: (g['name'].casefold(), g['name']))
+    counts = {status: sum(g['status'] == status for g in folders) for status in ('NEW', 'EMPTY_TARGET', 'PARTIAL', 'DONE', 'NO_PDF')}
+    counts.update(new_files=len(new_sources), existing_files=sum(g['existing'] for g in folders),
+                  total_files=sum(g['total'] for g in folders))
+    return dict(data_root=str(data_root), data_deidentified=str(dest), folders=folders, new_sources=new_sources, counts=counts)

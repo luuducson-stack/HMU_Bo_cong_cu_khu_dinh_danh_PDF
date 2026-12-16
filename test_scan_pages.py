@@ -32,14 +32,30 @@ def page_with_image(gray=230, size=(500, 700), rgb=None):
 PRINTED = 'Phieu chuyen co so kham benh chua benh bao hiem y te ' * 6  # ~250 letters an OCR read off a flat scan
 
 
+def ocr_chars(text):
+    """Fake OCR characters like the engine's char_map: one row per text line (wrapped at 80), 5pt apart."""
+    chars, offset, row = [], 0, 0
+    for line in text.split('\n'):
+        for start in range(0, max(len(line), 1), 80):
+            chars += [(offset + start + i, row, (10 + i * 5, 100 + row * 12, 14 + i * 5, 110 + row * 12), c)
+                      for i, c in enumerate(line[start:start + 80])]
+            row += 1
+        offset += len(line) + 1
+    return chars
+
+
 class ScanModeTests(unittest.TestCase):
     def test_little_ocr_text_is_masked_whole(self):
         doc, page = page_with_image(255)
         self.assertEqual(deid_rules.scan_mode(page, 'ECG 25mm/s'), 'FULL_MASK')
 
-    def test_photo_is_masked_whole_even_with_text(self):
-        doc, page = page_with_image(90)  # desk, screen, shadow: little paper white
-        self.assertEqual(deid_rules.scan_mode(page, PRINTED), 'FULL_MASK')
+    def test_photo_with_readable_text_uses_the_ocr_rules(self):
+        doc, page = page_with_image(90)  # desk, screen, shadow: OCR read it, so the text rules decide, not the paper white
+        self.assertEqual(deid_rules.scan_mode(page, PRINTED), 'OCR_RULES')
+
+    def test_grey_scan_with_text_uses_the_ocr_rules(self):
+        doc, page = page_with_image(170)  # a grey scan has little paper white
+        self.assertEqual(deid_rules.scan_mode(page, PRINTED), 'OCR_RULES')
 
     def test_identity_card_is_masked_whole(self):
         doc, page = page_with_image(255)
@@ -80,9 +96,7 @@ class PrepareScanTests(unittest.TestCase):
         root = Path(tempfile.mkdtemp())
         doc, _ = page_with_image(gray)
         doc.save(root / 's.pdf')
-        chars = [(i, 0, (10 + i % 80 * 5, 100 + i // 80 * 12, 14 + i % 80 * 5, 110 + i // 80 * 12), c)
-                 for i, c in enumerate(ocr_text)]
-        with patch.object(engine, 'ocr_pdf_pages', return_value={1: (ocr_text, chars)}):
+        with patch.object(engine, 'ocr_pdf_pages', return_value={1: (ocr_text, ocr_chars(ocr_text))}):
             review = engine.prepare(root / 's.pdf', root / 'job')
         return root, review
 
@@ -104,6 +118,20 @@ class PrepareScanTests(unittest.TestCase):
         self.assertTrue(all(q['selected'] for q in page['proposals'] if q['kind'] in deid_rules.SCAN_AUTO_KINDS
                             and not q['clinical_overlap']))
 
+    def test_grey_scan_redacts_only_identifiers(self):
+        text = PRINTED + '\nHo ten: NGUYEN VAN AN\nGioi tinh: Nam   Tuoi: 67\nGlucose 5.2 mmol/L'
+        _, review = self.prepare(170, text)
+        page = review['pages'][0]
+        self.assertEqual(page['scan_mode'], 'OCR_RULES')
+        self.assertNotIn('SCAN_PAGE', [q['kind'] for q in page['proposals']])
+        chosen = [q for q in page['proposals'] if q['selected']]
+        self.assertIn('NGUYEN VAN AN', [q['text'] for q in chosen if q['kind'] == 'PATIENT_NAME'])
+        chars = ocr_chars(text)
+        for keep in ('Nam', '67', '5.2'):  # gender, age and a result stay readable
+            start = text.rindex(keep)
+            box = fitz.Rect([c[2] for c in chars if c[0] == start][0]) | fitz.Rect([c[2] for c in chars if c[0] == start + len(keep) - 1][0])
+            self.assertFalse(any(fitz.Rect(r).intersects(box) for q in chosen for r in q['rects']), keep)
+
 
 class ScanWorkspaceTests(WorkspaceFixture):
     def processed_scan(self, name, gray):
@@ -120,19 +148,26 @@ class ScanWorkspaceTests(WorkspaceFixture):
         ident = self.processed_scan('s', 120)
         self.assertEqual((self.entry(ident)['category'], self.entry(ident)['scan_pages']), ('READY_TO_APPROVE', []))
 
-    def test_flat_readable_scan_still_needs_an_eye(self):
-        """dot18: the text rules left the card number, record number, surname and pen signature of a printed
-        transfer form visible, so such a page is masked by hand and never bulk-approved."""
+    def readable_scan(self, name, gray):
         batch.cancel_job(self.db, self.ids['c'])  # claim_next is FIFO
-        source = self.folder / 'flat.pdf'
-        doc, _ = page_with_image(255)
+        source = self.folder / f'{name}.pdf'
+        doc, _ = page_with_image(gray)
         doc.save(source)
-        chars = [(i, 0, (10 + i % 80 * 5, 100 + i // 80 * 12, 14 + i % 80 * 5, 110 + i // 80 * 12), c) for i, c in enumerate(PRINTED)]
-        with patch.object(engine, 'ocr_pdf_pages', return_value={1: (PRINTED, chars)}):
+        with patch.object(engine, 'ocr_pdf_pages', return_value={1: (PRINTED, ocr_chars(PRINTED))}):
             ident = self.add_processed(source)
         self.block(ident, findings=[])
         review = engine.ensure_job(self.review_dir(ident))
         self.assertEqual(review['pages'][0]['scan_mode'], 'OCR_RULES')
+        return ident
+
+    def test_flat_readable_scan_still_needs_an_eye(self):
+        """dot18: the text rules left the card number, record number, surname and pen signature of a printed
+        transfer form visible, so such a page is masked by hand and never bulk-approved."""
+        ident = self.readable_scan('flat', 255)
+        self.assertEqual((self.entry(ident)['category'], self.entry(ident)['scan_pages']), ('NEEDS_EYE', [1]))
+
+    def test_grey_photo_scan_with_text_needs_an_eye(self):
+        ident = self.readable_scan('grey', 170)
         self.assertEqual((self.entry(ident)['category'], self.entry(ident)['scan_pages']), ('NEEDS_EYE', [1]))
 
     def test_scan_prepared_before_the_scan_rules_still_needs_an_eye(self):

@@ -25,6 +25,7 @@ STATE_REASONS = {
     'DUPLICATE': 'Trùng nội dung; duyệt và xuất bản gốc',
     'DELETING': 'Đang xóa dữ liệu làm việc',
 }
+SOURCE_CHANGED = 'File nguồn đã đổi nội dung sau khi vào hàng đợi; bấm "Thêm vào hàng đợi" để xử lý bản mới'
 CATEGORY_ORDER = ('BLOCKED', 'NOT_EXPORTABLE', 'NEEDS_EYE', 'RUNNING', 'READY_TO_APPROVE', 'APPROVED', 'RELEASED')
 
 
@@ -117,6 +118,34 @@ def _sha(path):
         for chunk in iter(lambda: stream.read(1 << 20), b''):
             digest.update(chunk)
     return digest.hexdigest()
+
+
+_SHA_CACHE = {}
+
+
+def _current_sha(path):
+    """sha256 of a source file as it is on disk now (None when gone), re-read only when its size or mtime moved."""
+    try:
+        stat = os.stat(path)
+        stamp = (stat.st_size, stat.st_mtime_ns)
+        hit = _SHA_CACHE.get(path)
+        if not hit or hit[0] != stamp:
+            hit = _SHA_CACHE[path] = (stamp, _sha(path))
+    except OSError:
+        return None
+    return hit[1]
+
+
+def outdated_rows(rows):
+    """{id: replaced} of the rows whose source file now holds other content than what was queued.
+
+    replaced is True when another row of the same path holds the current content, so this one is only history.
+    A source that is gone is not outdated: the queue's own copy is all there is.
+    """
+    now = {path: _current_sha(path) for path in {r['source_path'] for r in rows}}
+    held = {r['source_path'] for r in rows if now[r['source_path']] == r['source_sha256']}
+    return {r['id']: r['source_path'] in held for r in rows
+            if now[r['source_path']] not in (None, r['source_sha256'])}
 
 
 def worker_timeout(pages: int, override: float | None = None) -> float:
@@ -1084,8 +1113,11 @@ def _blocking_issues(db_path, candidate):
     return [dict(page=i['page'], kind=i['kind'], reason=i.get('reason', 'unreadable_page')) for i in issues if not i['resolved']]
 
 
-def _merge_loose_release(staging, dest, manifests, reports):
-    """Move staged loose PDFs into dest and add them to dest's manifest/qc lists (the patient folders keep theirs)."""
+def _merge_loose_release(staging, dest, manifests, reports, *, replace_cases=False):
+    """Move staged loose PDFs into dest and add them to dest's manifest/qc lists (the patient folders keep theirs).
+
+    replace_cases: a file written again drops its earlier qc entry too (skip-existing hand-over of a deleted file).
+    """
     import engine
     for name, entries in (('manifest.json', manifests), ('qc.json', reports)):
         try:
@@ -1095,6 +1127,9 @@ def _merge_loose_release(staging, dest, manifests, reports):
         if name == 'manifest.json':
             new_files = {e['file'] for e in entries}
             old = [e for e in old if e.get('file') not in new_files]
+        elif replace_cases:
+            new_cases = {e['case_id'] for e in entries}
+            old = [e for e in old if e.get('case_id') not in new_cases]
         engine.save_json(staging / name, dict(files=old + entries))
     for f in sorted(staging.rglob('*.pdf')):
         out = dest / f.relative_to(staging)
@@ -1104,10 +1139,51 @@ def _merge_loose_release(staging, dest, manifests, reports):
         os.replace(staging / name, dest / name)
 
 
-def release_folder(db_path, paths, destination):
+def _release_group(row, scopes):
+    """(patient folder name, sub-folder path inside it) a released row is filed under."""
+    from delivery import deid_key
+    src = Path(row['source_path']).resolve()
+    if row.get('target_folder'):
+        p_name = Path(row['target_folder']).name
+        # Keep sub-folders inside the patient folder ("<id>_<TÊN>/Phiếu/x.pdf") instead of flattening.
+        key = deid_key(p_name)  # the destination folder may spell the name in another case or Unicode form
+        home = next((a for a in src.parents[1:] if deid_key(a.name) == key), None)
+        return p_name, src.parent.relative_to(home) if home else Path()
+    p_name = None
+    for p, directory in scopes:
+        if directory and src.is_relative_to(p):
+            rel = src.relative_to(p)
+            p_name = rel.parts[0] if len(rel.parts) > 1 else p.name
+            break
+        elif not directory and src == p:
+            p_name = p.parent.name
+            break
+    return p_name or src.parent.name, Path()
+
+
+def _existing_group_folder(dest, group_name):
+    """The folder of dest that deid_key equates with group_name (other case / Unicode form), else dest/group_name."""
+    from delivery import deid_key
+    if dest.is_dir():
+        key = deid_key(group_name)
+        for child in dest.iterdir():
+            if child.is_dir() and deid_key(child.name) == key:
+                return child.resolve()
+    return (dest / group_name).resolve()
+
+
+def release_folder(db_path, paths, destination, *, skip_existing=False):
+    """Hand over every approved file of the paths below destination.
+
+    skip_existing (workspace Data_Deidentified): a file whose "<patient folder>/<sub folder>/<name>" is already there is
+    not written again and never gets a "_CopyN" folder; the rest joins the folder that exists. Such files come back
+    in "already". In both modes a source replaced on disk is never written from its old row: the row that holds the
+    current content stands for the file, and without one the file is reported as pending.
+    """
     import engine
     from collections import Counter
-    from delivery import source_pdf_name, resolve_target_folder_with_copy, staging_folder_for, check_export_path_length
+    from delivery import (source_pdf_name, resolve_target_folder_with_copy, staging_folder_for, check_export_path_length,
+                          deid_key, index_deidentified)
     if (not isinstance(paths, list) or not 1 <= len(paths) <= QueueLimits.MAX_BULK_ITEMS
             or any(not isinstance(p, str) or not p.strip().strip('"') for p in paths)):
         raise ValueError('Nhập đường dẫn PDF/thư mục cần xuất')
@@ -1130,13 +1206,33 @@ def release_folder(db_path, paths, destination):
     pending = []
     approved = []
     exported = []
+    already = []
     comparisons = []
     released_info = {}
     target_folders_created = []
+    existing = index_deidentified(dest)['files'] if skip_existing else set()
+    outdated = outdated_rows(rows)
+    replaced = {r['source_path'] for r in rows if r['id'] in outdated}
 
     with ExitStack() as locks:
         for candidate in rows:
+            if outdated.get(candidate['id']):
+                continue  # a newer row of the same file holds what is on disk now
+            changed = candidate['id'] in outdated
+            g, sub = _release_group(candidate, scopes)
+            rel = sub / candidate['source_name'] if g == dest.name else Path(g) / sub / candidate['source_name']
+            if skip_existing:
+                if deid_key(rel.as_posix()) in existing:
+                    # No lock, no QC: a file edited after its export (not READY) is flagged so the UI can warn about the old copy.
+                    # The copy there came from older content: replaced on disk, or re-queued and not finished yet.
+                    source_changed = changed or (candidate['source_path'] in replaced and candidate['state'] != 'READY')
+                    already.append(dict(id=candidate['id'], source_name=candidate['source_name'], rel=rel.as_posix(), target=str(dest / rel),
+                                        stale=source_changed or candidate['state'] != 'READY', state=candidate['state'],
+                                        source_changed=source_changed))
+                    continue
             try:
+                if changed:
+                    raise ValueError(SOURCE_CHANGED)
                 if candidate['state'] == 'DUPLICATE':
                     # Say where the original is: it may sit in another patient's folder and is exported only there.
                     try:
@@ -1154,38 +1250,14 @@ def release_folder(db_path, paths, destination):
                 approved.append((row, pdf, manifest, report, name))
             except (OSError, ValueError, RuntimeError, KeyError) as exc:
                 where = getattr(exc, 'where', None) or {}
-                pending.append(dict(id=candidate['id'], source_name=candidate['source_name'], reason=vi_message(str(exc), where),
+                pending.append(dict(id=candidate['id'], source_name=candidate['source_name'], rel=rel.as_posix(), reason=vi_message(str(exc), where),
                                     issues=_blocking_issues(db_path, candidate), where={**where, 'file': candidate['source_name']}))
 
         if approved:
             groups = {}
             for item in approved:
-                row, pdf, manifest, report, name = item
-                src = Path(row['source_path']).resolve()
-                if row.get('target_folder'):
-                    p_name = Path(row['target_folder']).name
-                    # Keep sub-folders inside the patient folder ("<id>_<TÊN>/Phiếu/x.pdf") instead of flattening.
-                    home = next((a for a in src.parents[1:] if a.name == p_name), None)
-                    item = (*item, src.parent.relative_to(home) if home else Path())
-                else:
-                    src = Path(row['source_path']).resolve()
-                    p_name = None
-                    for p, directory in scopes:
-                        if directory and src.is_relative_to(p):
-                            rel = src.relative_to(p)
-                            if len(rel.parts) > 1:
-                                p_name = rel.parts[0]
-                                break
-                            else:
-                                p_name = p.name
-                                break
-                        elif not directory and src == p:
-                            p_name = p.parent.name
-                            break
-                    if not p_name:
-                        p_name = src.parent.name
-                    item = (*item, Path())
-                groups.setdefault(p_name, []).append(item)
+                p_name, sub = _release_group(item[0], scopes)
+                groups.setdefault(p_name, []).append((*item, sub))
 
             # Plan and check every group first: a path Windows cannot hold must stop the export before any group is released.
             plans = []
@@ -1207,6 +1279,8 @@ def release_folder(db_path, paths, destination):
             for group_name, group_items, loose, rel_paths, staging_parent, staging in plans:
                 if loose:
                     target_folder, copied, copied_from = dest, False, None
+                elif skip_existing:
+                    target_folder, copied, copied_from = _existing_group_folder(dest, group_name), False, None
                 else:
                     expected_names = [name for _, _, _, _, name, _ in group_items]
                     target_folder, copied, copied_from = resolve_target_folder_with_copy(dest, group_name, expected_names)
@@ -1238,6 +1312,8 @@ def release_folder(db_path, paths, destination):
 
                     if loose:
                         _merge_loose_release(staging, dest, group_manifests, group_reports)
+                    elif skip_existing and target_folder.is_dir() and any(target_folder.iterdir()):
+                        _merge_loose_release(staging, target_folder, group_manifests, group_reports, replace_cases=True)
                     else:
                         engine.save_json(staging / 'manifest.json', dict(files=group_manifests))
                         engine.save_json(staging / 'qc.json', dict(files=group_reports))
@@ -1271,10 +1347,11 @@ def release_folder(db_path, paths, destination):
         exported=exported,
         pending=pending,
         comparisons=comparisons,
+        already=already,
     )
 
 
-def _warning_entry(row):
+def _warning_entry(row, source_changed=False):
     """(file of the workspace warning list, QC binding of its exported output or None). Never carries finding text."""
     import engine
     import fitz
@@ -1283,6 +1360,8 @@ def _warning_entry(row):
                  state=row['state'], category='NOT_EXPORTABLE', revision=row['revision'], issues=[], scan_pages=[], reason='')
     if row['state'] in RUNNING | {'QUEUED', 'CANCELLING'}:
         entry['category'] = 'RUNNING'
+    elif source_changed:
+        entry['reason'] = SOURCE_CHANGED
     elif row['state'] == 'READY':
         entry['category'] = 'RELEASED'
     elif row['state'] != 'NEEDS_REVIEW':
@@ -1328,7 +1407,9 @@ def workspace_issues(db_path: Path, data_root: Path) -> dict:
 def _workspace_snapshot(db_path, data_root):
     """(warning list, {job id: QC binding of the output it describes})."""
     data_root = Path(data_root).resolve()
-    entries = [_warning_entry(r) for r in list_jobs(db_path, details=False) if Path(r['source_path']).is_relative_to(data_root)]
+    rows = [r for r in list_jobs(db_path, details=False) if Path(r['source_path']).is_relative_to(data_root)]
+    outdated = outdated_rows(rows)
+    entries = [_warning_entry(r, r['id'] in outdated) for r in rows if not outdated.get(r['id'])]
     files = [f for f, _ in entries]
     files.sort(key=lambda f: (CATEGORY_ORDER.index(f['category']), -len(f['issues']), f['source_name']))
     shared = {}
@@ -1394,6 +1475,7 @@ SCAN_PAGES_REASON = 'Có trang scan/ảnh chụp chưa xem: mở file, che tay r
 # Reasons the consent record may quote. Any other text comes from an exception and can contain file paths.
 _RECORD_REASONS = {
     *STATE_REASONS.values(),
+    SOURCE_CHANGED,
     SCAN_PAGES_REASON,
     'File đang xử lý; chờ PDF để duyệt',
     'Vùng khử hoặc phiên bản QC thay đổi; cần xuất và kiểm lại',

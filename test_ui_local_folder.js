@@ -188,7 +188,7 @@ let script=fs.readFileSync(__dirname+'/ui/review.js','utf8');script=script.slice
  assert.equal(elements.get('batchPaths').value, 'C:/Users/Test/Desktop/HMU_Dot1_TimMach/Data_Root');
  assert.equal(vm.runInContext('workspaceMode', ctx), 'batch', 'scanWorkspaceRoot must switch to batch mode');
 
- // 3. Test /open_path returns cloned_folders -> toast notification
+ // 3. Test /open_path returns created_folders -> toast notification (folders that were already there are not announced)
  ctx.fetch = async (path, opts) => {
   return {
    ok: true,
@@ -196,7 +196,8 @@ let script=fs.readFileSync(__dirname+'/ui/review.js','utf8');script=script.slice
     review: { job_id: 'case1', revision: 0, pages: [{ page: 1, reviewed: true, manual_rects: [], proposals: [] }], watermarks_removed: [] },
     files: [{ index: 1, name: 'doc.pdf', job_id: 'case1', pages: 1 }],
     batch_case: true,
-    cloned_folders: [
+    cloned_folders: ['C:/Users/Test/Desktop/HMU_Dot1_TimMach/Data_Deidentified/BA000'],
+    created_folders: [
      'C:/Users/Test/Desktop/HMU_Dot1_TimMach/Data_Deidentified/BA001',
      'C:/Users/Test/Desktop/HMU_Dot1_TimMach/Data_Deidentified/BA002'
     ]
@@ -206,7 +207,7 @@ let script=fs.readFileSync(__dirname+'/ui/review.js','utf8');script=script.slice
  elements.get('localPath').value = 'C:/Users/Test/Desktop/HMU_Dot1_TimMach/Data_Root/BA001';
  vm.runInContext("flush=async()=>{};dirty=false;setMode('local')", ctx);
  await vm.runInContext("$('loadPath').onclick()", ctx);
- assert.ok(toastBox.children.some(t => t.textContent.includes('2 thư mục bệnh án trống')), 'open_path with cloned_folders must emit pill toast');
+ assert.ok(toastBox.children.some(t => t.textContent.includes('2 thư mục bệnh án trống')), 'open_path with created_folders must emit pill toast');
 
  // 4. Test /export_folder with copied_for_comparison -> toast notification with comparison alert
  ctx.fetch = async (path, opts) => {

@@ -117,6 +117,18 @@ class RecordedErrors(unittest.TestCase):
             self.assertNotIn('Cannot open', text)
             self.assertNotIn('Lỗi hệ thống', text)
 
+    def test_file_that_is_not_a_pdf_is_explained_in_vietnamese_without_paths_or_library_text(self):
+        with tempfile.TemporaryDirectory() as folder:
+            broken = Path(folder) / 'bad.pdf'
+            broken.write_bytes(b'not a real pdf at all')
+            with self.assertRaises(Exception) as caught:
+                fitz.open(broken)  # the real library error: "Failed to open file '...'" caused by "code=7: no objects found"
+        record = record_error_event(None, caught.exception, stage='BATCH_ENQUEUE', category='FILE_ERROR')
+        for text in (record['message'], record['root_cause']):
+            self.assertIn('PDF', text)
+            for english in ('Failed to open', 'no objects found', 'Lỗi hệ thống', 'bad.pdf', folder):
+                self.assertNotIn(english, text)
+
     def test_error_with_a_location_is_a_file_error_named_after_its_file(self):
         error = engine.ReviewError('Review all pages, or export a draft for review', pages=[1, 2], file='a.pdf')
         record = record_error_event(None, error, stage='EXPORT')

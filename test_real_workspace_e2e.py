@@ -301,38 +301,45 @@ class RealWorkspaceE2ETests(unittest.TestCase):
         self.assertTrue(all(f['structural_ok'] for f in qc_ba2['files']))
 
         # ---------------------------------------------------------------------
-        # 7. Kiểm Thử Cơ Chế Bản Sao Đối Chiếu (Collision Copy) Khi Xuất Lại Lần 2
+        # 7. Xuất Lại Lần 2 Vào Data_Deidentified Của Workspace: Chỉ Xuất Cái Chưa Có, Không Sinh _Copy
+        #    (thay đổi hành vi có chủ ý: chế độ workspace không còn bản sao đối chiếu _CopyN)
         # ---------------------------------------------------------------------
         code, rel_res2 = self.req('POST', '/batch/release_folder', {
             'paths': [str(data_root)],
             'destination': str(data_deid)
         })
         self.assertEqual(code, 200, rel_res2)
-        self.assertEqual(len(rel_res2['exported']), 3)
-
-        # Kiểm tra phản hồi comparisons
-        comparisons = rel_res2.get('comparisons', [])
-        self.assertTrue(len(comparisons) >= 2, f"Must have at least 2 comparison records: {comparisons}")
+        self.assertEqual(rel_res2['exported'], [], "Everything is already in Data_Deidentified: nothing to export")
+        self.assertEqual(len(rel_res2['already']), 3)
+        self.assertEqual(rel_res2['pending'], [])
+        self.assertFalse(rel_res2.get('comparisons'), "No comparison copy in workspace mode")
 
         copy_ba1_dir = data_deid / 'BN01_NguyenVanAn_Copy1'
         copy_ba2_dir = data_deid / 'BN02_TranThiBinh_Copy1'
 
-        self.assertTrue(copy_ba1_dir.is_dir(), "BN01_Copy1 folder must be created on collision")
-        self.assertTrue(copy_ba2_dir.is_dir(), "BN02_Copy1 folder must be created on collision")
+        self.assertFalse(copy_ba1_dir.exists(), "BN01_Copy1 must not be created in workspace mode")
+        self.assertFalse(copy_ba2_dir.exists(), "BN02_Copy1 must not be created in workspace mode")
 
         # Bản gốc cũ VẪN PHẢI NGUYÊN VẸN 100%
         self.assertEqual(hashlib.sha256(out_ba1_pdf1.read_bytes()).hexdigest(), hash_out_ba1_pdf1)
         self.assertEqual(hashlib.sha256(out_ba2_pdf1.read_bytes()).hexdigest(), hash_out_ba2_pdf1)
 
-        # Bản sao đối chiếu Copy1 chứa đầy đủ các file đã xuất
-        self.assertTrue((copy_ba1_dir / 'to_bia.pdf').is_file())
-        self.assertTrue((copy_ba1_dir / 'xet_nghiem.pdf').is_file())
-        self.assertTrue((copy_ba1_dir / 'manifest.json').is_file())
-        self.assertTrue((copy_ba1_dir / 'qc.json').is_file())
-
-        self.assertTrue((copy_ba2_dir / 'to_bia.pdf').is_file())
-        self.assertTrue((copy_ba2_dir / 'manifest.json').is_file())
-        self.assertTrue((copy_ba2_dir / 'qc.json').is_file())
+        # Xóa 1 file đã xuất rồi xuất lại: chỉ file thiếu được ghi vào thư mục cũ, file kia giữ nguyên
+        out_ba1_pdf2.unlink()
+        code, rel_res3 = self.req('POST', '/batch/release_folder', {
+            'paths': [str(data_root)],
+            'destination': str(data_deid)
+        })
+        self.assertEqual(code, 200, rel_res3)
+        self.assertEqual(len(rel_res3['exported']), 1)
+        self.assertEqual(len(rel_res3['already']), 2)
+        self.assertFalse(rel_res3.get('comparisons'))
+        self.assertTrue(out_ba1_pdf2.is_file(), "The deleted file must be written back into the same folder")
+        self.assertFalse(copy_ba1_dir.exists())
+        self.assertEqual(hashlib.sha256(out_ba1_pdf1.read_bytes()).hexdigest(), hash_out_ba1_pdf1)
+        manifest_ba1_after = {f['file']: f for f in json.loads(manifest_ba1_path.read_text(encoding='utf-8'))['files']}
+        self.assertEqual(sorted(manifest_ba1_after), ['to_bia.pdf', 'xet_nghiem.pdf'])
+        self.assertEqual(manifest_ba1_after['xet_nghiem.pdf']['output_hash'], hashlib.sha256(out_ba1_pdf2.read_bytes()).hexdigest())
 
         # ---------------------------------------------------------------------
         # 8. Kiểm thử Single-Case Local Workflow (/open_path & /export_folder)
@@ -416,7 +423,7 @@ class RealWorkspaceE2ETests(unittest.TestCase):
                 print(f"      + {fname}: {actual_hash} [{hash_match}] (Gốc: {f.get('source_file') or f.get('pdf')})")
 
         print("-" * 90)
-        print("BẢN SAO ĐỐI CHIẾU KHI XUẤT TRÙNG (COLLISION COPIES):")
+        print("XUẤT LẠI TRONG WORKSPACE (BỎ QUA FILE ĐÃ CÓ, KHÔNG SINH _COPY):")
         print(f"  - BN01_NguyenVanAn_Copy1: {copy_ba1_dir.exists()} (Giữ nguyên gốc: {target_ba1_dir.exists()})")
         print(f"  - BN02_TranThiBinh_Copy1: {copy_ba2_dir.exists()} (Giữ nguyên gốc: {target_ba2_dir.exists()})")
         print(f"  - BN03_PhamVanChung_Copy1: {copy_ba3_dir.exists()} (Giữ nguyên gốc: {target_ba3_dir.exists()})")
