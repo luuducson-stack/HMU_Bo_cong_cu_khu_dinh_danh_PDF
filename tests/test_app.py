@@ -1032,7 +1032,7 @@ class AppTests(unittest.TestCase):
         self.assertEqual(exp3.get('original_directory'), str(target_patient.resolve()))
 
     def test_windows_batch_files_crlf_and_safe_syntax(self):
-        repo_root = Path(__file__).resolve().parent
+        repo_root = Path(__file__).resolve().parents[1]
         for bat_name in ('CAI_DAT_WINDOWS.bat', 'MO_CONG_CU.bat'):
             bat_path = repo_root / bat_name
             raw = bat_path.read_bytes()

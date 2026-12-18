@@ -175,4 +175,4 @@ Tên người duyệt, thời gian và cảnh báo đã chấp nhận được g
 - `delivery.py` xuất ca đã duyệt và cung cấp cơ chế công bố thư mục dùng chung. `batch.py` quản lý hàng đợi và kiểm điều kiện QC của từng hồ sơ trước bàn giao.
 - `engine.py`, `ocr_helper.py`, `hmu_recognizers.py` và `output_qc.py` xử lý PDF, nhận diện và kiểm đầu ra.
 
-Chạy `.venv\Scripts\python.exe -X utf8 -m unittest discover -q` từ thư mục công cụ. Các kiểm thử giao diện chạy bằng Node với `test_ui_local_folder.js`, `test_ui_batch.js` và `test_ui_save.js`.
+Mọi kiểm thử nằm trong thư mục `tests/`. Chạy `.venv\Scripts\python.exe -X utf8 -m unittest discover -s tests -q` từ thư mục công cụ. Các kiểm thử giao diện chạy bằng Node, từng tệp một: `node tests/test_ui_local_folder.js`, `node tests/test_ui_batch.js`, `node tests/test_ui_save.js` và các tệp `tests/test_ui_*.js` còn lại.

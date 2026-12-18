@@ -1,5 +1,6 @@
 // Run with Node's standard library: node test_ui_save.js
 const fs = require('node:fs');
+const path = require('node:path');
 const vm = require('node:vm');
 const assert = require('node:assert/strict');
 const elements = new Map();
@@ -32,7 +33,7 @@ const context = vm.createContext({console, structuredClone, Image:class {},
   setTimeout(fn){return 1},clearTimeout(){},requestAnimationFrame(){},
   fetch:async(path,opts)=>{const body=JSON.parse(opts.body);sent.push(body);if(first){first=false;await new Promise(r=>release=r)}return {ok:true,json:async()=>({saved:true,revision:sent.length})}}
 });
-let source = fs.readFileSync(__dirname+'/ui/review.js','utf8');
+let source = fs.readFileSync(path.join(__dirname,'..','ui','review.js'),'utf8');
 source=source.slice(0,source.lastIndexOf("fetch('/state')"));
 vm.runInContext(source, context);
 vm.runInContext("data={job_id:'job',revision:0,pages:[{page:1,reviewed:false,manual_rects:[],note:'first',proposals:[]},{page:2,reviewed:false,manual_rects:[],note:'',proposals:[]}]};show=()=>{};dirty=true;editVersion=1;navigation=navigate(1)",context);

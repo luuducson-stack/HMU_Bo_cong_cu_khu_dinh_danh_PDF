@@ -1,10 +1,10 @@
-const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),assert=require('node:assert/strict');
 const elements=new Map();
 function element(){const classes=new Set();return {children:[],classList:{add(x){classes.add(x)},remove(x){classes.delete(x)},toggle(x,on){if(on===undefined?!classes.has(x):on)classes.add(x);else classes.delete(x)},contains(x){return classes.has(x)}},getContext(){return {}},replaceChildren(...nodes){this.children=nodes},append(...children){this.children.push(...children)},setAttribute(k,v){this[k]=v},value:'',disabled:false,dataset:{},focus(){}}}
 const ctx=vm.createContext({console,structuredClone,Image:class {},window:{addEventListener(){}},
  document:{getElementById(id){if(!elements.has(id))elements.set(id,element());return elements.get(id)},querySelectorAll(){return []},createElement:element,createTextNode:t=>t},
  setTimeout(){return 1},clearTimeout(){},requestAnimationFrame(){},fetch:async()=>{throw Error('unexpected request')}});
-let script=fs.readFileSync(__dirname+'/ui/review.js','utf8');
+let script=fs.readFileSync(path.join(__dirname,'..','ui','review.js'),'utf8');
 script=script.slice(0,script.lastIndexOf("fetch('/state')"));vm.runInContext(script,ctx);
 (async()=>{
  vm.runInContext("data={job_id:'old',revision:1};queueId='old-queue';dirty=true;flush=async()=>{throw Error('save failed')};switchPromise=openBatch('new-queue')",ctx);

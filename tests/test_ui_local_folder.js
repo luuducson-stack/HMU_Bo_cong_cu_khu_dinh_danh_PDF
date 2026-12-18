@@ -1,4 +1,4 @@
-const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),assert=require('node:assert/strict');
 const elements=new Map(),alerts=[];
 function element(){const classes=new Set();return {children:[],classList:{add(x){classes.add(x)},remove(x){classes.delete(x)},toggle(x,on){if(on===undefined? !classes.has(x):on)classes.add(x);else classes.delete(x)},contains(x){return classes.has(x)}},getContext(){return {}},dataset:{},replaceChildren(...nodes){this.children=nodes},append(...x){this.children.push(...x)},setAttribute(){},value:'',disabled:false,focus(){}}}
 const calls=[],timeouts=[];
@@ -7,7 +7,7 @@ const ctx=vm.createContext({console,structuredClone,Image:class {},window:{addEv
  setTimeout(fn,delay){timeouts.push({fn,delay});return timeouts.length;},clearTimeout(){},requestAnimationFrame(){},fetch:async(path,opts)=>{
   const body=JSON.parse(opts.body);calls.push({path,body});return {ok:true,json:async()=>path==='/save_page'?{revision:3}:path==='/select_file'?{review:{job_id:'second',revision:0,pages:[{page:1,reviewed:false,manual_rects:[],proposals:[]}],watermarks_removed:[]},files:[{index:1,name:'one.pdf',job_id:'first',pages:1},{index:2,name:'<private>.pdf',job_id:'second',pages:1}]}:{directory:'E:/results/BAN_GIAO_01',count:1,pending:[{index:2,source_name:'<private>.pdf',reason:'Chưa duyệt'}]}};
  }});
-let script=fs.readFileSync(__dirname+'/ui/review.js','utf8');script=script.slice(0,script.lastIndexOf("fetch('/state')"));vm.runInContext(script,ctx);
+let script=fs.readFileSync(path.join(__dirname,'..','ui','review.js'),'utf8');script=script.slice(0,script.lastIndexOf("fetch('/state')"));vm.runInContext(script,ctx);
 (async()=>{
  vm.runInContext("data={job_id:'first',revision:0,pages:[{page:1,reviewed:true,manual_rects:[],proposals:[]}],watermarks_removed:[]};files=[{index:1,name:'one.pdf',job_id:'first',pages:1},{index:2,name:'<private>.pdf',job_id:'second',pages:1}];show()",ctx);
  assert.equal(elements.get('folderPanel').classList.contains('hide'),false,'local export panel must remain visible after preparing the case');
@@ -116,7 +116,7 @@ let script=fs.readFileSync(__dirname+'/ui/review.js','utf8');script=script.slice
  assert.equal(timeouts[beforeManualNotify]?.delay,10000,'notify() default duration parameter must be 10000ms');
 
  // Verify ui/review.css top-right position and translateX slide animation
- const css=fs.readFileSync(__dirname+'/ui/review.css','utf8');
+ const css=fs.readFileSync(path.join(__dirname,'..','ui','review.css'),'utf8');
  assert.match(css,/\.toast-container\s*\{[^}]*top:\s*100px;/s,'.toast-container must have top: 100px');
  assert.match(css,/\.toast-container\s*\{[^}]*right:\s*20px;/s,'.toast-container must have right: 20px');
  assert.match(css,/@keyframes\s+pillToastIn\s*\{[\s\S]*?from\s*\{[^}]*translateX\(110%\)[\s\S]*?to\s*\{[^}]*translateX\(0\)/,'keyframes pillToastIn must slide from translateX(110%) to translateX(0)');

@@ -1,6 +1,6 @@
 // Run with Node's standard library: node test_ui_file_issues.js
 // A file that cannot be exported/reviewed shows up in a list under the toolbar: which file, which page, what exactly.
-const fs = require('node:fs'), vm = require('node:vm'), assert = require('node:assert/strict');
+const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm'), assert = require('node:assert/strict');
 const elements = new Map();
 function element() {
   const classes = new Set();
@@ -13,7 +13,7 @@ const ctx = vm.createContext({ console, structuredClone, Image: class {}, window
   document: { getElementById(id) { if (!elements.has(id)) elements.set(id, element()); return elements.get(id); },
     querySelectorAll() { return []; }, createElement: element, createTextNode: t => t },
   setTimeout() { return 1; }, clearTimeout() {}, requestAnimationFrame() {}, fetch: async () => { throw Error('unexpected request'); } });
-let script = fs.readFileSync(__dirname + '/ui/review.js', 'utf8');
+let script = fs.readFileSync(path.join(__dirname, '..', 'ui', 'review.js'), 'utf8');
 script = script.slice(0, script.lastIndexOf("fetch('/state')"));
 vm.runInContext(script, ctx);
 

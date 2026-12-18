@@ -1386,7 +1386,7 @@ import contextlib, importlib.util, io
 
 def load_parity():
     spec = importlib.util.spec_from_file_location(
-        'parity', Path(__file__).with_name('benchmarks') / 'deid_parity_check.py'
+        'parity', Path(__file__).resolve().parents[1] / 'benchmarks' / 'deid_parity_check.py'
     )
     parity = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(parity)

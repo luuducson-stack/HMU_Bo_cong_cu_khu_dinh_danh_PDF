@@ -129,7 +129,7 @@ const ctx = vm.createContext({
   })
 });
 
-const targetReviewPath = path.join(__dirname, 'ui', 'review.js');
+const targetReviewPath = path.join(__dirname, '..', 'ui', 'review.js');
 let source = fs.readFileSync(targetReviewPath, 'utf8');
 source = source.slice(0, source.lastIndexOf("fetch('/state')"));
 vm.runInContext(source, ctx);
@@ -559,11 +559,11 @@ vm.runInContext(source, ctx);
   // =========================================================================
   // 2.1 Phase 1: HTML & CSS for Select-All Toolbar and Focused Item Highlight
   // =========================================================================
-  const htmlMarkup = fs.readFileSync(path.join(__dirname, 'ui', 'review.html'), 'utf8');
+  const htmlMarkup = fs.readFileSync(path.join(__dirname, '..', 'ui', 'review.html'), 'utf8');
   assert.match(htmlMarkup, /id="itemsToolbar"/, 'ui/review.html must contain #itemsToolbar');
   assert.match(htmlMarkup, /id="proposalCountSummary"/, 'ui/review.html must contain #proposalCountSummary');
   assert.match(htmlMarkup, /id="toggleSelectAllProposals"/, 'ui/review.html must contain #toggleSelectAllProposals button');
-  const cssMarkup = fs.readFileSync(path.join(__dirname, 'ui', 'review.css'), 'utf8');
+  const cssMarkup = fs.readFileSync(path.join(__dirname, '..', 'ui', 'review.css'), 'utf8');
   assert.match(cssMarkup, /\.items-toolbar\b/, 'ui/review.css must define .items-toolbar');
   assert.match(cssMarkup, /\.item\.item-focused\b/, 'ui/review.css must define .item.item-focused');
 
