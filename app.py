@@ -7,11 +7,10 @@ from delivery import (
     export_reviewed_folder,
     init_desktop_workspace,
     get_workspace_config,
-    open_in_explorer,
-    resolve_desktop_path,
     preclone_patient_folders,
     plan_root_sources,
 )
+from hmu import system
 from hmu.errors import record_error_event, get_error_report
 import fitz
 import updater
@@ -140,70 +139,6 @@ def _resolve_local_path(raw_path: str) -> Path:
     raise ValueError(f'Đường dẫn không tồn tại: {raw_path}')
 
 
-def _pick_folder_dialog(initial_dir: str | None = None) -> str | None:
-    import os, shutil, subprocess, sys
-
-    start_dir = None
-    if initial_dir and isinstance(initial_dir, str) and initial_dir.strip():
-        cand = Path(initial_dir.strip().strip('"').strip("'"))
-        if cand.is_file():
-            start_dir = str(cand.parent)
-        elif cand.is_dir():
-            start_dir = str(cand)
-        elif cand.parent.is_dir():
-            start_dir = str(cand.parent)
-    try:
-        import tkinter
-        from tkinter import filedialog
-
-        root = tkinter.Tk()
-        root.withdraw()
-        try:
-            root.attributes('-topmost', True)
-        except Exception:
-            pass
-        try:
-            chosen = filedialog.askdirectory(title='Chọn thư mục', initialdir=start_dir or None)
-        finally:
-            try:
-                root.destroy()
-            except Exception:
-                pass
-        if isinstance(chosen, str) and chosen.strip():
-            return str(Path(chosen.strip()))
-        return None
-    except Exception:
-        pass
-    if sys.platform == 'win32' or os.name == 'nt':
-        ps_script = (
-            "Add-Type -AssemblyName System.Windows.Forms; "
-            "$d = New-Object System.Windows.Forms.FolderBrowserDialog; "
-            "$d.Description = 'Chọn thư mục'; "
-        )
-        if start_dir:
-            escaped = start_dir.replace("'", "''")
-            ps_script += f"$d.SelectedPath = '{escaped}'; "
-        ps_script += "if ($d.ShowDialog() -eq 'OK') { [Console]::Out.Write($d.SelectedPath) }"
-        proc = subprocess.run(
-            ['powershell', '-NoProfile', '-STA', '-Command', ps_script], capture_output=True, text=True, timeout=300
-        )
-        out = (proc.stdout or '').strip()
-        return str(Path(out)) if proc.returncode == 0 and out else None
-    if shutil.which('zenity'):
-        cmd = ['zenity', '--file-selection', '--directory', '--title=Chọn thư mục']
-        if start_dir:
-            cmd.append(f'--filename={start_dir.rstrip("/")}/')
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
-        out = (proc.stdout or '').strip()
-        return str(Path(out)) if proc.returncode == 0 and out else None
-    if shutil.which('kdialog'):
-        cmd = ['kdialog', '--getexistingdirectory', start_dir or str(Path.home())]
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
-        out = (proc.stdout or '').strip()
-        return str(Path(out)) if proc.returncode == 0 and out else None
-    raise RuntimeError('Không mở được hộp thoại chọn thư mục trên hệ thống này')
-
-
 class Conflict(ValueError):
     pass
 
@@ -314,10 +249,10 @@ def create_server(root: Path, active: Path | None = None, port: int = 0, repo_di
             except (OSError, ValueError):
                 time.sleep(0.05)  # Windows refuses a read while the coordinator swaps the file in
         try:
-            from batch_runtime import process_alive
-
             status['running'] = bool(
-                status.get('pid') and time.time() - status.get('heartbeat', 0) < 30 and process_alive(status['pid'])
+                status.get('pid')
+                and time.time() - status.get('heartbeat', 0) < 30
+                and system.process_alive(status['pid'])
             )
         except Exception:
             status['running'] = bool(status.get('running', False))
@@ -814,7 +749,7 @@ def create_server(root: Path, active: Path | None = None, port: int = 0, repo_di
                                 else Path(ws_cfg['workspace_dir'])
                             )
                         )
-                        open_in_explorer(t_path)
+                        system.open_in_explorer(t_path)
                         self.send(200, {'status': 'ok', 'opened': str(t_path)})
                         return
                     if path == '/batch/status':
@@ -950,7 +885,7 @@ def create_server(root: Path, active: Path | None = None, port: int = 0, repo_di
                         target_field = req.get('target') if isinstance(req, dict) else None
                         lock.release()
                         try:
-                            chosen = _pick_folder_dialog(initial_dir)
+                            chosen = system.pick_folder_dialog(initial_dir)
                         finally:
                             lock.acquire()
                         if chosen:
@@ -1002,7 +937,7 @@ def create_server(root: Path, active: Path | None = None, port: int = 0, repo_di
                                 else Path(ws_cfg['workspace_dir'])
                             )
                         )
-                        open_in_explorer(t_path)
+                        system.open_in_explorer(t_path)
                         self.send(200, {'status': 'ok', 'opened': str(t_path)})
                         return
                     if path.startswith('/batch/'):
@@ -1413,27 +1348,6 @@ def create_server(root: Path, active: Path | None = None, port: int = 0, repo_di
     return server
 
 
-def _configure_windows_console() -> None:
-    if os.name != 'nt':
-        return
-    try:
-        import ctypes
-
-        kernel32 = ctypes.windll.kernel32
-        STD_INPUT_HANDLE = -10
-        ENABLE_QUICK_EDIT_MODE = 0x0040
-        ENABLE_EXTENDED_FLAGS = 0x0080
-        handle = kernel32.GetStdHandle(STD_INPUT_HANDLE)
-        if handle and handle != -1:
-            mode = ctypes.c_uint32()
-            if kernel32.GetConsoleMode(handle, ctypes.byref(mode)):
-                new_mode = (mode.value & ~ENABLE_QUICK_EDIT_MODE) | ENABLE_EXTENDED_FLAGS
-                kernel32.SetConsoleMode(handle, new_mode)
-        kernel32.SetConsoleTitleW("HMU - Công cụ Khử Định Danh PDF (KHÔNG ĐÓNG CỬA SỔ NÀY)")
-    except Exception:
-        pass
-
-
 def _is_hmu_server_running(port: int) -> bool:
     url = f'http://127.0.0.1:{port}/batch/status'
     req = urllib.request.Request(url, headers={'Host': f'127.0.0.1:{port}'})
@@ -1458,7 +1372,7 @@ def main():
     import atexit, signal
 
     _use_utf8_output()
-    _configure_windows_console()
+    system.configure_console()
     ap = argparse.ArgumentParser()
     ap.add_argument('--job')
     ap.add_argument('--port', type=int, default=8765)

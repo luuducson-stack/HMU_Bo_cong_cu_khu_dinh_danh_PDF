@@ -13,6 +13,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from hmu import system
+
 REPO = 'luuducson-stack/HMU_Bo_cong_cu_khu_dinh_danh_PDF'
 BRANCH = 'dev-2.0'
 REFS_URL = f'https://github.com/{REPO}.git/info/refs?service=git-upload-pack'
@@ -118,21 +120,11 @@ def check_for_updates(state_dir: Path | str, timeout: int | float = 10) -> dict[
     }
 
 
-def _get_pip_python_executable(repo_dir: Path) -> str:
-    win_py = repo_dir / '.venv' / 'Scripts' / 'python.exe'
-    if win_py.is_file() and (os.name == 'nt' or os.access(win_py, os.X_OK)):
-        return str(win_py)
-    posix_py = repo_dir / '.venv' / 'bin' / 'python'
-    if posix_py.is_file() and os.access(posix_py, os.X_OK):
-        return str(posix_py)
-    return sys.executable
-
-
 def _install_requirements(repo_dir: Path) -> None:
     req_file = repo_dir / 'requirements.txt'
     if not req_file.is_file():
         return
-    py_exe = _get_pip_python_executable(repo_dir)
+    py_exe = system.venv_python(repo_dir)
     proc = subprocess.run(
         [py_exe, '-m', 'pip', 'install', '-r', str(req_file)],
         cwd=repo_dir,

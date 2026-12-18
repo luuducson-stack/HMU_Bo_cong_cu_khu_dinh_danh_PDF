@@ -12,7 +12,7 @@ import shutil
 import sqlite3
 import threading
 import time
-import batch_runtime
+from hmu import system
 from hmu.errors import record_error_event, vi_message
 
 
@@ -176,8 +176,10 @@ JOB_INNER_PATH = 80  # longest path below a job folder, e.g. review/exports/<id>
 
 def _check_job_path(job_dir):
     """Refuse queue data Windows cannot hold: a too-deep tool folder otherwise fails later with a raw WinError."""
-    over = len(str(job_dir)) + JOB_INNER_PATH - 259
-    if os.name == 'nt' and over > 0:
+    if system.MAX_PATH is None:
+        return
+    over = len(str(job_dir)) + JOB_INNER_PATH - system.MAX_PATH
+    if over > 0:
         raise ValueError(
             f'Thư mục công cụ HMU nằm ở đường dẫn quá dài nên Windows không lưu nổi dữ liệu làm việc '
             f'(cần rút ngắn ít nhất {over} ký tự): chuyển cả thư mục công cụ sang đường dẫn ngắn hơn, '
@@ -494,26 +496,14 @@ def queue_lock(db_path, busy='Queue already has a running coordinator'):
         if stream.tell() == 0:
             stream.write(b'0')
             stream.flush()
-        stream.seek(0)
         try:
-            if os.name == 'nt':
-                import msvcrt
-
-                msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
-            else:
-                import fcntl
-
-                fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            system.try_lock(stream)
         except OSError as exc:
             raise RuntimeError(busy) from exc
         try:
             yield
         finally:
-            stream.seek(0)
-            if os.name == 'nt':
-                msvcrt.locking(stream.fileno(), msvcrt.LK_UNLCK, 1)
-            else:
-                fcntl.flock(stream, fcntl.LOCK_UN)
+            system.unlock(stream)
 
 
 def _sync_worker_progress(db_path: Path, row: dict, attempt_id: str) -> None:
@@ -627,7 +617,6 @@ def _admit_pending_workers(
 ) -> tuple[str, int]:
     import sys
     import engine
-    from batch_runtime import ManagedProcess
 
     last_message = ''
     admitted = 0
@@ -657,7 +646,7 @@ def _admit_pending_workers(
             ),
         )
         try:
-            managed = ManagedProcess(
+            managed = system.ManagedProcess(
                 [
                     sys.executable,
                     '-X',
@@ -703,7 +692,6 @@ def run_queue(
 ) -> dict:
     import threading
     import engine
-    from batch_runtime import keep_awake, resources
 
     if type(jobs) is not int or not 1 <= jobs <= QueueLimits.MAX_JOBS:
         raise ValueError('Batch supports 1 or 2 concurrent files')
@@ -779,7 +767,7 @@ def run_queue(
                         or need_admit
                         or (active and now_mono - stats_checked >= QueueLimits.RESOURCE_POLL_SECONDS)
                     ):
-                        stats = resources(root)
+                        stats = system.resources(root)
                         stats_checked = now_mono
                         peak = max(peak, stats['batch_rss'])
                     # Reserve unfinished outputs and retained review previews, not just the next PDF.
@@ -806,7 +794,7 @@ def run_queue(
                         )
                         maximum = max(maximum, len(active))
                     if active and not awake_active:
-                        stack.enter_context(keep_awake())
+                        stack.enter_context(system.keep_awake())
                         awake_active = True
                     publish_status(os.getpid())
                     if not active and (not pending or paused):
@@ -1072,7 +1060,7 @@ def _deletable_work_dir(db_path, row):
             )
         raise ValueError('Thư mục công việc không thuộc hàng đợi; không xóa')
     for p in (root, *root.parents):
-        if p.is_symlink() or batch_runtime.is_junction(p):
+        if p.is_symlink() or system.is_junction(p):
             raise ValueError('Không xóa qua liên kết/junction')
     release = row['result'].get('release', {})
     protected = [row['source_path']] + [release[k] for k in ('directory', 'output') if release.get(k)]
@@ -1087,7 +1075,7 @@ def _deletable_work_dir(db_path, row):
     for directory, children, files in os.walk(root, followlinks=False, onerror=scan_error):
         for name in children + files:
             p = Path(directory, name)
-            if p.is_symlink() or batch_runtime.is_junction(p):
+            if p.is_symlink() or system.is_junction(p):
                 raise ValueError('Dữ liệu làm việc chứa liên kết/junction; không xóa')
     return root
 
@@ -1178,7 +1166,7 @@ def _delete_jobs(db_path, job_ids):
         try:
             for root in _deletable_work_dirs(db_path, row):
                 if root.exists():
-                    batch_runtime.rmtree(root, _clear_readonly)
+                    system.rmtree(root, _clear_readonly)
             with _db(db_path) as con:
                 con.execute("DELETE FROM jobs WHERE id=? AND state='DELETING'", (row['id'],))
             deleted.append(row['id'])
@@ -1610,7 +1598,7 @@ def release_folder(db_path, paths, destination, *, skip_existing=False):
                         staging.exists()
                         and staging.resolve().parent == staging_parent
                         and not staging.is_symlink()
-                        and not batch_runtime.is_junction(staging)
+                        and not system.is_junction(staging)
                     ):
                         shutil.rmtree(staging)
 

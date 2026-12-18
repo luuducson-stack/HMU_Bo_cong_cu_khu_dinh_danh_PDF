@@ -167,7 +167,7 @@ class WorkerTests(unittest.TestCase):
         batch.recover_queue(self.db)
         gib = 1024**3
         with patch(
-            'batch_runtime.resources',
+            'hmu.system.resources',
             return_value=dict(total_ram=12 * gib, available_ram=8 * gib, batch_rss=100000000, free_disk=20 * gib),
         ):
             result = batch.run_queue(self.db, jobs=2, ocr_workers=1, render_workers=1)
@@ -204,7 +204,7 @@ class WorkerTests(unittest.TestCase):
                 with (
                     patch.object(Path, 'read_text', read),
                     patch(
-                        'batch_runtime.resources',
+                        'hmu.system.resources',
                         return_value=dict(
                             total_ram=12 * gib, available_ram=8 * gib, batch_rss=100000000, free_disk=20 * gib
                         ),

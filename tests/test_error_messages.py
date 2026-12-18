@@ -14,7 +14,17 @@ from hmu.errors import record_error_event, vi_message
 from test_queue_qc_improvements import make_pdf
 
 VIETNAMESE = re.compile(r'[ạảãàáâầấẩẫậăằắẳẵặèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵđ]', re.I)
-SOURCES = ('engine', 'app', 'batch', 'delivery', 'output_qc', 'ocr_helper', 'batch_worker', 'batch_runtime')
+SOURCES = (
+    'engine',
+    'app',
+    'batch',
+    'delivery',
+    'output_qc',
+    'ocr_helper',
+    'batch_worker',
+    'hmu/system/__init__',
+    'hmu/system/windows',
+)
 
 
 class LocatedExportErrors(unittest.TestCase):

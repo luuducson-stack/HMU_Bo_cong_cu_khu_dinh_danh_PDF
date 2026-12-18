@@ -7,12 +7,11 @@ from pathlib import Path, PureWindowsPath
 import re
 import secrets
 import shutil
-import sys
 import time
 import unicodedata
 
 import engine
-from batch_runtime import is_junction
+from hmu import system
 from hmu.errors import vi_message
 from engine import export, save_json
 
@@ -58,66 +57,6 @@ def is_valid_workspace_name(name: str) -> bool:
     return True
 
 
-def resolve_desktop_path(override_base: Path | None = None) -> Path:
-    if override_base is not None:
-        return Path(override_base).resolve()
-    env_desktop = os.environ.get("HMU_DESKTOP_PATH")
-    if env_desktop:
-        return Path(env_desktop).resolve()
-
-    if os.name == 'nt' or sys.platform == 'win32':
-        # 1. Windows Shell SHGetKnownFolderPath (FOLDERID_Desktop: {B4BFCC3A-DB2C-424C-B029-7FE99A87C641})
-        try:
-            import ctypes
-            from ctypes import wintypes
-
-            class GUID(ctypes.Structure):
-                _fields_ = [
-                    ("Data1", wintypes.DWORD),
-                    ("Data2", wintypes.WORD),
-                    ("Data3", wintypes.WORD),
-                    ("Data4", wintypes.BYTE * 8),
-                ]
-
-            desktop_guid = GUID(
-                0xB4BFCC3A, 0xDB2C, 0x424C, (wintypes.BYTE * 8)(0xB0, 0x29, 0x7F, 0xE9, 0x9A, 0x87, 0xC6, 0x41)
-            )
-            p_path = wintypes.LPWSTR()
-            if (
-                ctypes.windll.shell32.SHGetKnownFolderPath(ctypes.byref(desktop_guid), 0, None, ctypes.byref(p_path))
-                == 0
-            ):
-                if p_path.value:
-                    val = Path(p_path.value).resolve()
-                    ctypes.windll.ole32.CoTaskMemFree(p_path)
-                    return val
-        except Exception:
-            pass
-
-        # 2. OneDrive environment variables
-        for env_key in ('OneDriveCommercial', 'OneDriveConsumer', 'OneDrive', 'ONEDRIVE'):
-            od = os.environ.get(env_key)
-            if od:
-                cand = Path(od) / 'Desktop'
-                if cand.is_dir():
-                    return cand.resolve()
-
-        # 3. USERPROFILE fallback
-        userprofile = os.environ.get('USERPROFILE')
-        if userprofile:
-            od_cand = Path(userprofile) / 'OneDrive' / 'Desktop'
-            if od_cand.is_dir():
-                return od_cand.resolve()
-            dt_cand = Path(userprofile) / 'Desktop'
-            if dt_cand.is_dir():
-                return dt_cand.resolve()
-
-    home = Path.home()
-    if (home / 'Desktop').is_dir():
-        return (home / 'Desktop').resolve()
-    return home / 'Desktop'
-
-
 def init_desktop_workspace(workspace_name: str, *, internal_root: Path, desktop_base: Path | None = None) -> dict:
     if not isinstance(workspace_name, str) or not workspace_name.strip():
         raise ValueError('Vui lòng nhập tên Workspace')
@@ -125,7 +64,7 @@ def init_desktop_workspace(workspace_name: str, *, internal_root: Path, desktop_
     if not is_valid_workspace_name(name):
         raise ValueError(f'Tên Workspace không hợp lệ: {name}')
 
-    desktop = resolve_desktop_path(desktop_base)
+    desktop = system.resolve_desktop_path(desktop_base)
     workspace_dir = desktop / name
     data_root = workspace_dir / 'Data_Root'
     data_deidentified = workspace_dir / 'Data_Deidentified'
@@ -245,26 +184,6 @@ def preclone_patient_folders(input_paths: list[Path], destination_root: Path, *,
     return res
 
 
-def open_in_explorer(target_path: Path | str) -> bool:
-    target_path = Path(target_path).resolve()
-    if not target_path.exists():
-        raise ValueError(f'Đường dẫn không tồn tại: {target_path}')
-    if sys.platform == 'win32':
-        import subprocess
-
-        subprocess.Popen(['explorer', str(target_path)])
-        return True
-    else:
-        try:
-            import subprocess
-
-            cmd = 'xdg-open' if sys.platform != 'darwin' else 'open'
-            subprocess.Popen([cmd, str(target_path)])
-            return True
-        except Exception:
-            return True
-
-
 @contextmanager
 def publish_folder(destination):
     destination.mkdir(parents=True, exist_ok=True)
@@ -280,7 +199,7 @@ def publish_folder(destination):
             staging.exists()
             and staging.resolve().parent == destination
             and not staging.is_symlink()
-            and not is_junction(staging)
+            and not system.is_junction(staging)
         ):
             shutil.rmtree(staging)
 
@@ -337,16 +256,16 @@ def check_export_path_length(folders, rel_paths):
     """Refuse, before anything is created, exports Windows cannot hold: 259 characters for a file, 247 for its folder.
 
     `folders` are the real and temporary folders that will receive `rel_paths` and the group's manifest.json.
-    Skipped off Windows.
+    Skipped where there is no such limit (system.MAX_PATH is None).
     """
-    if os.name != 'nt':
+    if system.MAX_PATH is None:
         return
     longest = over = 0
     for folder in folders:
         for rel in [*rel_paths, Path('manifest.json')]:
             target = Path(folder) / rel
             longest = max(longest, len(str(target)))
-            over = max(over, len(str(target)) - 259, len(str(target.parent)) - 247)
+            over = max(over, len(str(target)) - system.MAX_PATH, len(str(target.parent)) - 247)
     if over > 0:
         raise ValueError(
             f'Đường dẫn xuất quá dài ({longest} ký tự; Windows chỉ cho khoảng 259): rút gọn thư mục nhận '
@@ -488,7 +407,7 @@ def export_reviewed_folder(owner, destination, *, internal_root, progress_cb=Non
             staging.exists()
             and staging.resolve().parent == staging_parent
             and not staging.is_symlink()
-            and not is_junction(staging)
+            and not system.is_junction(staging)
         ):
             shutil.rmtree(staging)
 
@@ -508,7 +427,7 @@ def deid_key(rel):
 
 
 def _is_link(path):
-    return path.is_symlink() or is_junction(path)
+    return path.is_symlink() or system.is_junction(path)
 
 
 def index_deidentified(dest):

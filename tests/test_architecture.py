@@ -12,8 +12,8 @@ from hmu import fingerprint
 REPO_ROOT = Path(__file__).resolve().parents[1]
 HMU_DIR = REPO_ROOT / 'hmu'
 # Old root modules that moved into hmu/. Each task that moves a file adds it here.
-STUBS = ['error_pipeline']
-STUB_TARGETS = {'error_pipeline': 'hmu/errors.py'}
+STUBS = ['error_pipeline', 'batch_runtime']
+STUB_TARGETS = {'error_pipeline': 'hmu/errors.py', 'batch_runtime': 'hmu/system/'}
 
 
 def hmu_files():

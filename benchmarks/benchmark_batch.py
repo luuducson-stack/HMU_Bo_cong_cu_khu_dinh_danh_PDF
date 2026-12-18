@@ -11,7 +11,7 @@ import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import batch
-import batch_runtime
+from hmu import system
 import engine
 
 
@@ -58,7 +58,7 @@ def run_batch_benchmark(manifest: Path, destination: Path, *, jobs: int, ocr_wor
 
     def sample():
         while not stop.is_set():
-            samples.append(dict(seconds=time.perf_counter() - start, **batch_runtime.resources(destination)))
+            samples.append(dict(seconds=time.perf_counter() - start, **system.resources(destination)))
             stop.wait(0.1)
 
     thread = threading.Thread(target=sample, daemon=True)

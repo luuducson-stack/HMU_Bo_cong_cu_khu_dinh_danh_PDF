@@ -21,7 +21,7 @@ _PROJECT_FILES = {
     'app.py',
     'batch.py',
     'batch_worker.py',
-    'batch_runtime.py',
+    'windows.py',
     'delivery.py',
     'engine.py',
     'hmu_recognizers.py',

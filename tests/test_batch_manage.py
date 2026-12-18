@@ -32,9 +32,11 @@ def simulate_python_310(case):
         )
 
     # Only the tool's own helper sees the old shutil: the standard library itself still calls rmtree(onexc=) on 3.12.
-    patcher = patch('batch_runtime.shutil', SimpleNamespace(rmtree=rmtree_310, disk_usage=shutil.disk_usage))
-    patcher.start()
-    case.addCleanup(patcher.stop)
+    # rmtree is looked up in hmu.system, disk_usage (resources) in hmu.system.windows
+    for module in ('hmu.system', 'hmu.system.windows'):
+        patcher = patch(f'{module}.shutil', SimpleNamespace(rmtree=rmtree_310, disk_usage=shutil.disk_usage))
+        patcher.start()
+        case.addCleanup(patcher.stop)
 
 
 class QueueFixture(unittest.TestCase):

@@ -687,12 +687,12 @@ class AppTests(unittest.TestCase):
 
         self.assertEqual(self.req('POST', '/pick_folder', {}, {'X-HMU-Token': 'bad'})[0], 403)
         chosen = str(self.root / 'chosen_case')
-        with patch.object(app, '_pick_folder_dialog', return_value=chosen) as mock_pick:
+        with patch('hmu.system.pick_folder_dialog', return_value=chosen) as mock_pick:
             code, result = self.req('POST', '/pick_folder', {'initial_dir': str(self.root)})
             self.assertEqual(code, 200, result)
             self.assertEqual(result, {'path': chosen})
             mock_pick.assert_called_once_with(str(self.root))
-        with patch.object(app, '_pick_folder_dialog', return_value=None):
+        with patch('hmu.system.pick_folder_dialog', return_value=None):
             code, result = self.req('POST', '/pick_folder', {})
             self.assertEqual(code, 200, result)
             self.assertEqual(result, {'path': None, 'cancelled': True})
@@ -1178,6 +1178,7 @@ class AppTests(unittest.TestCase):
 
     def test_configure_windows_console_disables_quick_edit_and_sets_title(self):
         from unittest.mock import patch, MagicMock
+        from hmu import system
 
         fake_kernel32 = MagicMock()
         fake_kernel32.GetStdHandle.return_value = 42
@@ -1188,9 +1189,9 @@ class AppTests(unittest.TestCase):
 
         fake_kernel32.GetConsoleMode.side_effect = fake_get_mode
         fake_kernel32.SetConsoleMode.return_value = 1
-        with patch('app.os.name', 'nt'), patch('ctypes.windll', create=True) as mock_windll:
+        with patch('hmu.system.os.name', 'nt'), patch('ctypes.windll', create=True) as mock_windll:
             mock_windll.kernel32 = fake_kernel32
-            app._configure_windows_console()
+            system.configure_console()
         fake_kernel32.GetStdHandle.assert_called_once_with(-10)
         fake_kernel32.SetConsoleMode.assert_called_once()
         handle_arg, new_mode_arg = fake_kernel32.SetConsoleMode.call_args[0]
@@ -1347,7 +1348,7 @@ class AppTests(unittest.TestCase):
             doc.save(case_dir / f'benh_an_{idx}.pdf')
             doc.close()
         dest_dir = self.root / 'ket_qua_xuat'
-        with patch.object(app, '_pick_folder_dialog', return_value=str(case_dir)):
+        with patch('hmu.system.pick_folder_dialog', return_value=str(case_dir)):
             code, picked = self.req('POST', '/pick_folder', {'initial_dir': str(self.root), 'target': 'localPath'})
             self.assertEqual(code, 200, picked)
         code, saved_sess = self.req(

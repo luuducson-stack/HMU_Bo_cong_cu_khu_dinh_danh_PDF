@@ -10,10 +10,12 @@ import unittest
 @unittest.skipUnless(os.name == 'nt', 'Windows process ownership')
 class RuntimeTests(unittest.TestCase):
     def setUp(self):
-        self.assertIsNotNone(importlib.util.find_spec('batch_runtime'), 'Bounded Windows worker runtime is missing')
-        import batch_runtime
+        self.assertIsNotNone(
+            importlib.util.find_spec('hmu.system.windows'), 'Bounded Windows worker runtime is missing'
+        )
+        from hmu import system
 
-        self.runtime = batch_runtime
+        self.runtime = system
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
