@@ -88,7 +88,7 @@ def run_batch_benchmark(manifest: Path, destination: Path, *, jobs: int, ocr_wor
                 Path(__file__).parents[1] / 'batch_worker.py',
                 Path(__file__).parents[1] / 'output_qc.py',
                 Path(__file__).parents[1] / 'hmu' / 'ocr' / '__init__.py',
-                Path(__file__).parents[1] / 'hmu_recognizers.py',
+                Path(__file__).parents[1] / 'hmu' / 'detect' / 'recognizers.py',
             ]
         },
         'cases': [

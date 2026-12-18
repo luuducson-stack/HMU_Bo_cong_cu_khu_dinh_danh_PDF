@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 
 import batch
-import deid_rules
+from hmu.detect import page_rules
 import engine
 from hmu.errors import vi_message
 
@@ -23,7 +23,7 @@ def _scan_pages(job: Path, review: dict) -> list:
             for pn, page in enumerate(doc, 1)
             if not review['pages'][pn - 1].get('reviewed')
             and review['pages'][pn - 1].get('scan_mode') != 'FULL_MASK'
-            and deid_rules.is_scan_page(
+            and page_rules.is_scan_page(
                 page, json.loads((job / 'analysis_private' / f'{pn}.json').read_text(encoding='utf8'))['native_length']
             )
         ]

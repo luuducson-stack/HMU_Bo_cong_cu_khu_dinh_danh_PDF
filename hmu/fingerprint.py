@@ -9,14 +9,21 @@ from hmu import REPO_ROOT
 PROCESSING = (
     'hmu/__init__.py',
     'engine.py',
-    'deid_rules.py',
-    'hmu_recognizers.py',
+    'hmu/detect/page_rules.py',
+    'hmu/detect/recognizers.py',
     'hmu/ocr/**/*.py',
     'output_qc.py',
     'batch_worker.py',
 )
-VERIFIER = ('hmu/__init__.py', 'output_qc.py', 'engine.py', 'deid_rules.py', 'hmu_recognizers.py', 'hmu/ocr/**/*.py')
-RULES = ('deid_rules.py',)
+VERIFIER = (
+    'hmu/__init__.py',
+    'output_qc.py',
+    'engine.py',
+    'hmu/detect/page_rules.py',
+    'hmu/detect/recognizers.py',
+    'hmu/ocr/**/*.py',
+)
+RULES = ('hmu/detect/page_rules.py',)
 
 
 def code_hashes(patterns: tuple[str, ...]) -> dict[str, str]:

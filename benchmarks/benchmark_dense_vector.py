@@ -90,7 +90,7 @@ def main():
         'source_dir': str(Path(engine.__file__).parent),
         'source_hashes': {
             n: engine.sha(Path(engine.__file__).parent / n)
-            for n in ('engine.py', 'hmu_recognizers.py', 'hmu/ocr/__init__.py', 'hmu/ocr/windows.py')
+            for n in ('engine.py', 'hmu/detect/recognizers.py', 'hmu/ocr/__init__.py', 'hmu/ocr/windows.py')
         },
         'profiled': args.profile,
         'warmup_runs': args.warmup,

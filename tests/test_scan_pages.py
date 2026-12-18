@@ -12,7 +12,7 @@ from unittest.mock import patch
 import fitz
 
 import batch
-import deid_rules
+from hmu.detect import page_rules
 import engine
 from test_workspace_approval import WorkspaceFixture
 
@@ -50,33 +50,33 @@ def ocr_chars(text):
 class ScanModeTests(unittest.TestCase):
     def test_little_ocr_text_is_masked_whole(self):
         doc, page = page_with_image(255)
-        self.assertEqual(deid_rules.scan_mode(page, 'ECG 25mm/s'), 'FULL_MASK')
+        self.assertEqual(page_rules.scan_mode(page, 'ECG 25mm/s'), 'FULL_MASK')
 
     def test_photo_with_readable_text_uses_the_ocr_rules(self):
         doc, page = page_with_image(
             90
         )  # desk, screen, shadow: OCR read it, so the text rules decide, not the paper white
-        self.assertEqual(deid_rules.scan_mode(page, PRINTED), 'OCR_RULES')
+        self.assertEqual(page_rules.scan_mode(page, PRINTED), 'OCR_RULES')
 
     def test_grey_scan_with_text_uses_the_ocr_rules(self):
         doc, page = page_with_image(170)  # a grey scan has little paper white
-        self.assertEqual(deid_rules.scan_mode(page, PRINTED), 'OCR_RULES')
+        self.assertEqual(page_rules.scan_mode(page, PRINTED), 'OCR_RULES')
 
     def test_identity_card_is_masked_whole(self):
         doc, page = page_with_image(255)
-        self.assertEqual(deid_rules.scan_mode(page, PRINTED + ' Citizen Identity Card CĂN CƯỚC'), 'FULL_MASK')
+        self.assertEqual(page_rules.scan_mode(page, PRINTED + ' Citizen Identity Card CĂN CƯỚC'), 'FULL_MASK')
 
     def test_cccd_field_label_on_a_form_is_not_an_identity_card(self):
         doc, page = page_with_image(255)
-        self.assertEqual(deid_rules.scan_mode(page, PRINTED + ' Số CCCD/CMND:'), 'OCR_RULES')
+        self.assertEqual(page_rules.scan_mode(page, PRINTED + ' Số CCCD/CMND:'), 'OCR_RULES')
 
     def test_flat_readable_scan_keeps_the_text_rules(self):
         doc, page = page_with_image(255)
-        self.assertEqual(deid_rules.scan_mode(page, PRINTED), 'OCR_RULES')
+        self.assertEqual(page_rules.scan_mode(page, PRINTED), 'OCR_RULES')
 
     def test_colour_stamp_on_a_flat_scan_is_proposed(self):
         doc, page = page_with_image(255, rgb=(200, 40, 40))
-        found = deid_rules.scan_color_ink_proposals(page)
+        found = page_rules.scan_color_ink_proposals(page)
         self.assertEqual(len(found), 1)
         box = fitz.Rect(found[0]['rects'][0])
         self.assertTrue(box.contains(fitz.Rect(200, 300, 300, 400)))  # the blob is at 10x pixels -> pt
@@ -85,15 +85,15 @@ class ScanModeTests(unittest.TestCase):
 
     def test_black_print_is_no_colour_ink(self):
         doc, page = page_with_image(255, rgb=(20, 20, 20))
-        self.assertEqual(deid_rules.scan_color_ink_proposals(page), [])
+        self.assertEqual(page_rules.scan_color_ink_proposals(page), [])
 
     def test_rotated_page_with_text_is_not_a_scan(self):
         doc = fitz.open()
         page = doc.new_page()
         page.insert_text((50, 80), 'Phieu xoay')
         page.set_rotation(90)
-        self.assertFalse(deid_rules.is_scan_page(page, native_length=10))
-        self.assertTrue(deid_rules.is_scan_page(page, native_length=0))
+        self.assertFalse(page_rules.is_scan_page(page, native_length=10))
+        self.assertTrue(page_rules.is_scan_page(page, native_length=0))
 
 
 class PrepareScanTests(unittest.TestCase):
@@ -124,7 +124,7 @@ class PrepareScanTests(unittest.TestCase):
             all(
                 q['selected']
                 for q in page['proposals']
-                if q['kind'] in deid_rules.SCAN_AUTO_KINDS and not q['clinical_overlap']
+                if q['kind'] in page_rules.SCAN_AUTO_KINDS and not q['clinical_overlap']
             )
         )
 

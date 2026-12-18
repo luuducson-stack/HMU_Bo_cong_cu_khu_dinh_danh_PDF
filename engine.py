@@ -11,7 +11,7 @@ from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
 import fitz
 from pypdf.generic import ContentStream, DecodedStreamObject
-from hmu_recognizers import (
+from hmu.detect.recognizers import (
     analyze_hmu_document,
     protected_hits,
     extract_case_seeds,
@@ -32,7 +32,7 @@ from hmu_recognizers import (
     _HEADING,
 )
 from hmu.ocr import ocr_pdf_pages, ocr_pdf_regions, ocr_settings_fingerprint
-import deid_rules
+from hmu.detect import page_rules
 from hmu import VERSION, POLICY
 
 
@@ -365,7 +365,7 @@ def _name_boxes_connected(finding, chars):
 
 
 def insurance_value_rects(text, chars, finding, page_rect):
-    from hmu_recognizers import INSURANCE_CARD_LABEL
+    from hmu.detect.recognizers import INSURANCE_CARD_LABEL
 
     rects = span_rects(chars, finding.start, finding.end)
     prefix = text[max(0, finding.start - 100) : finding.start]
@@ -398,7 +398,7 @@ def insurance_value_rects(text, chars, finding, page_rect):
 
 
 def staff_name_rects(text, chars, finding):
-    from hmu_recognizers import _TITLE
+    from hmu.detect.recognizers import _TITLE
 
     start = finding.start
     prefix = text[max(0, start - 45) : start]
@@ -497,7 +497,7 @@ def extend_wrapped_name_tails(proposals, text, chars):
 
 
 def trim_titled_name_to_column(finding, text, chars):
-    from hmu_recognizers import valid_titled_staff
+    from hmu.detect.recognizers import valid_titled_staff
 
     if (
         finding.entity_type != 'HEALTHCARE_STAFF_NAME'
@@ -831,7 +831,7 @@ def signature_table_columns(text, chars, page_rect):
 
 def signature_column_proposals(text, chars, page_rect, *, page=None, mask_cells=False):
     """Names inside the explicitly labelled signature column of a care table."""
-    from hmu_recognizers import _ocr_word_regex
+    from hmu.detect.recognizers import _ocr_word_regex
 
     result = []
     columns = (
@@ -1510,7 +1510,7 @@ def _precompile_additional_seeds(seeds):
 
 
 def additional_findings(text, seeds, _precompiled=None):
-    from hmu_recognizers import split_address_findings
+    from hmu.detect.recognizers import split_address_findings
 
     findings = []
     # Note: SOURCE_LINK_ID, PATIENT_ID, MEDICAL_RECORD_ID are preserved for post-inspection (hậu kiểm).
@@ -2033,7 +2033,7 @@ def build_image_and_signature_proposals(page, chars, text, existing_proposals, p
                 for q in existing_proposals
             )
             if ib.x0 < 230 and ib.y0 < 130 and ib.width < 230 and ib.height < 120 and not confirmed_name_below:
-                picture = min(ib.width, ib.height) >= 80 and ib.width > 160  # same cap as deid_rules.header_proposals
+                picture = min(ib.width, ib.height) >= 80 and ib.width > 160  # same cap as page_rules.header_proposals
                 out.append(
                     {
                         'id': f'p{pn}-i{len(out)}',
@@ -2631,7 +2631,7 @@ def prepare(
             proposals = []
             clinical = protected_hits(text)
             all_fs = fs + additional_findings(text, seeds, _precompiled=precompiled_add)
-            from hmu_recognizers import _ocr_word_regex
+            from hmu.detect.recognizers import _ocr_word_regex
 
             for f in all_fs:
                 trim_titled_name_to_column(f, text, chars)
@@ -2937,11 +2937,11 @@ def prepare(
                     q['rects'] = clip_text_masks_to_grid(p, q['rects'], _pix=grid_pix)
 
             folder_names = (external_seeds or {}).get('PATIENT_NAME')
-            deid_found = deid_rules.page_proposals(p, deid_values, folder_names)
+            deid_found = page_rules.page_proposals(p, deid_values, folder_names)
             if pn in ocr_maps or pn in retry_pages:
                 # Only what OCR added: the native text layer was just covered above.
                 ocr_from = native_lengths[pn - 1] + 1 if raw_texts[pn - 1].strip() else 0
-                deid_found += deid_rules.ocr_proposals(
+                deid_found += page_rules.ocr_proposals(
                     p, [c for c in page_maps[pn - 1][1] if c[0] >= ocr_from], deid_values, folder_names
                 )
             for q in deid_found:
@@ -2991,18 +2991,18 @@ def prepare(
 
             # Scans and photos (dot18): mask the whole page when OCR cannot vouch for it, else mask every candidate.
             page_scan_mode = None
-            if deid_rules.is_scan_page(p, native_lengths[pn - 1]):
-                page_scan_mode = deid_rules.scan_mode(p, text)
+            if page_rules.is_scan_page(p, native_lengths[pn - 1]):
+                page_scan_mode = page_rules.scan_mode(p, text)
                 if page_scan_mode == 'FULL_MASK':
                     # Clinical text there cannot be told from identity text, so nothing on the page is protected.
-                    proposals = [dict(deid_rules.full_page_proposal(p), id=f'p{pn}-scanpage')]
+                    proposals = [dict(page_rules.full_page_proposal(p), id=f'p{pn}-scanpage')]
                     protected_rects = []
                 else:
-                    for q in deid_rules.scan_color_ink_proposals(p):
+                    for q in page_rules.scan_color_ink_proposals(p):
                         q['id'] = f'p{pn}-scanink{len(proposals)}'
                         proposals.append(q)
                     for q in proposals:
-                        if q['kind'] in deid_rules.SCAN_AUTO_KINDS and not q['selected'] and not q['clinical_overlap']:
+                        if q['kind'] in page_rules.SCAN_AUTO_KINDS and not q['selected'] and not q['clinical_overlap']:
                             q['selected'] = True
                             q['rule'] = q.get('rule', '') + ':scan_auto_selected'
                         if q['selected'] and any(

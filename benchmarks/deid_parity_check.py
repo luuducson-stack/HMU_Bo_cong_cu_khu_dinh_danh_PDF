@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 import fitz
 import batch_worker
-import deid_rules
+from hmu.detect import page_rules
 
 
 def _has_ink(page, rect) -> bool:
@@ -44,7 +44,7 @@ def _scan(workspace: Path):
             totals['files'] += 1
             for pn, (page, exported) in enumerate(zip(source, output), 1):
                 totals['rotated'] += bool(page.rotation)
-                for q in deid_rules.page_proposals(page, values[src.parent]):
+                for q in page_rules.page_proposals(page, values[src.parent]):
                     found += [
                         dict(file=rel.as_posix(), folder_number=number, page=pn, kind=q['kind'], rule=q['rule'])
                         for rect in q['rects']

@@ -36,7 +36,7 @@ def folder_seeds(row):
     Batch used to prepare every PDF without them, so the patient's name reached QC as a context-only candidate.
     Only folders carrying the workspace's id prefix count, so 'input' or 'Hồ sơ' never become a patient name.
     """
-    from hmu_recognizers import extract_case_seeds
+    from hmu.detect.recognizers import extract_case_seeds
 
     folder = patient_folder(row)
     if folder is None:
@@ -48,11 +48,11 @@ def folder_seeds(row):
 
 
 def folder_deid_values(row):
-    """Patient IDs and record codes labelled in any PDF of this file's own patient folder, for deid_rules.
+    """Patient IDs and record codes labelled in any PDF of this file's own patient folder, for page_rules.
 
     A big folder takes seconds to read and every file in it asks, so the result is cached in the queue directory.
     """
-    import deid_rules
+    from hmu.detect import page_rules
     import engine
 
     folder = patient_folder(row)
@@ -69,7 +69,7 @@ def folder_deid_values(row):
         except (OSError, ValueError):
             pass  # not cached yet, or unreadable: compute
     skipped = []
-    values = deid_rules.folder_values(folder, skipped)
+    values = page_rules.folder_values(folder, skipped)
     # A sibling locked while read gives a partial result, which must not be reused for the rest of the folder.
     if cache and not skipped:
         try:

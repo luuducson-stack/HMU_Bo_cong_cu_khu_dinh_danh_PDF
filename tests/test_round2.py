@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 import fitz
 import engine as e
-from hmu_recognizers import analyze_hmu_text, analyze_hmu_document
+from hmu.detect.recognizers import analyze_hmu_text, analyze_hmu_document
 
 
 class Round2Tests(unittest.TestCase):

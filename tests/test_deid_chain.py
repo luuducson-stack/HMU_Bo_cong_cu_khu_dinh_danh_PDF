@@ -2,7 +2,7 @@ import json, random, tempfile, unicodedata, unittest
 from pathlib import Path
 from unittest.mock import patch
 import fitz
-import deid_rules as d
+from hmu.detect import page_rules as d
 
 GRAY = fitz.Pixmap(fitz.csRGB, fitz.IRect(0, 0, 8, 8), 0)
 GRAY.clear_with(90)
@@ -1083,7 +1083,9 @@ class EngineIntegrationTests(unittest.TestCase):
         self.assertEqual(stored['case_seeds'], {'PATIENT_NAME': []})
 
     def test_deid_rules_change_invalidates_both_fingerprints(self):
-        self.assertIn('deid_rules.py', batch_worker.processing_fingerprint({'source_sha256': 'x'})['code_hashes'])
+        self.assertIn(
+            'hmu/detect/page_rules.py', batch_worker.processing_fingerprint({'source_sha256': 'x'})['code_hashes']
+        )
         read, real = [], Path.read_bytes
 
         def spy(path):
@@ -1095,7 +1097,7 @@ class EngineIntegrationTests(unittest.TestCase):
             patch.object(output_qc, 'ocr_settings_fingerprint', return_value={}),
         ):
             output_qc.verifier_fingerprint()
-        self.assertIn('deid_rules.py', read)
+        self.assertIn('page_rules.py', read)
 
     def test_folder_deid_values_read_sibling_files(self):
         folder = self.root / 'Data_Root' / '9900000001_NGUYEN_VAN_A'
@@ -1134,7 +1136,7 @@ class EngineIntegrationTests(unittest.TestCase):
         with patch.object(d, 'folder_values', wraps=d.folder_values) as read:
             batch_worker.folder_deid_values(row)
             with patch.object(
-                Path, 'read_bytes', lambda path: b'changed' if path.name == 'deid_rules.py' else real(path)
+                Path, 'read_bytes', lambda path: b'changed' if path.name == 'page_rules.py' else real(path)
             ):
                 batch_worker.folder_deid_values(row)
             self.assertEqual(read.call_count, 2)
@@ -1370,15 +1372,15 @@ class QcTests(unittest.TestCase):
         self.assertEqual(found - {None}, {'name', 'bars', 'caption'})
 
 
-import hmu_recognizers
+from hmu.detect import recognizers
 
 
 class GenderAddressTests(unittest.TestCase):
     def test_gender_word_is_never_an_address(self):
         for v in ('Nam', 'Nữ', 'NU', 'Nam.', 'Nam,', '(Nữ)', '( Nam ):'):
-            self.assertFalse(hmu_recognizers._valid('ADDRESS_VN', v), v)
+            self.assertFalse(recognizers._valid('ADDRESS_VN', v), v)
         for v in ('Xã Quảng Ninh', 'Nam Định'):
-            self.assertTrue(hmu_recognizers._valid('ADDRESS_VN', v), v)
+            self.assertTrue(recognizers._valid('ADDRESS_VN', v), v)
 
 
 import contextlib, importlib.util, io
@@ -1551,7 +1553,7 @@ def ocr_chars(*lines):
 
 class SurnameKimTests(unittest.TestCase):
     def found(self, text):
-        return [f.text for f in hmu_recognizers.analyze_hmu_document([text])[0][0] if 'NAME' in f.entity_type]
+        return [f.text for f in recognizers.analyze_hmu_document([text])[0][0] if 'NAME' in f.entity_type]
 
     def test_kim_is_a_surname(self):
         for text in (
@@ -1577,7 +1579,7 @@ class NameLikeMedicalWordTests(unittest.TestCase):
                 self.assertIn(name.lower(), [t.lower() for t in self.found(text)], text)
 
     def test_folder_seed_with_such_a_name_is_masked_everywhere(self):
-        findings = hmu_recognizers.analyze_hmu_document(
+        findings = recognizers.analyze_hmu_document(
             ['Người bệnh: TRẦN VĂN NGHIÊM\nKết quả xét nghiệm'], external_seeds={'PATIENT_NAME': ['TRẦN VĂN NGHIÊM']}
         )[0][0]
         self.assertIn('TRẦN VĂN NGHIÊM', [f.text for f in findings if f.entity_type == 'PATIENT_NAME'])

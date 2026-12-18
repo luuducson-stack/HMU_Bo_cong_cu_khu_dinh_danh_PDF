@@ -1,5 +1,6 @@
 import unittest
-import engine, hmu_recognizers as h
+import engine
+from hmu.detect import recognizers as h
 
 
 def chars_for(text, boundary, gap):

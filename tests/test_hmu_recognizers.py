@@ -1,5 +1,5 @@
 import unittest, unicodedata, pathlib
-from hmu_recognizers import analyze_hmu_text, analyze_hmu_document, extract_case_seeds
+from hmu.detect.recognizers import analyze_hmu_text, analyze_hmu_document, extract_case_seeds
 
 
 class RecognizerTests(unittest.TestCase):
@@ -108,7 +108,7 @@ class RecognizerTests(unittest.TestCase):
             self.assertTrue(any(f.entity_type == 'HEALTHCARE_STAFF_NAME' and f.text == 'Tran Van An' for f in fs))
 
     def test_known_person_before_fingerprint_descriptor_has_identity_context(self):
-        from hmu_recognizers import _person_name_context
+        from hmu.detect.recognizers import _person_name_context
 
         text = "TRAN THI BINH(Ngön cåi tråi)"
         self.assertTrue(_person_name_context(text, 0, 'TRAN THI BINH'))
@@ -124,14 +124,14 @@ class RecognizerTests(unittest.TestCase):
             self.assertTrue(any(f.entity_type == 'HEALTHCARE_STAFF_NAME' and f.text == value for f in fs))
 
     def test_birth_year_after_identity_is_detected_without_masking_treatment_year(self):
-        from hmu_recognizers import analyze_hmu_text
+        from hmu.detect.recognizers import analyze_hmu_text
 
         fs = analyze_hmu_text('TRAN VAN AN Sinh näm: 1964\nDa dung khang sinh nam 2026')
         self.assertTrue(any(f.entity_type == 'YEAR_OF_BIRTH' and f.text == '1964' for f in fs))
         self.assertFalse(any(f.entity_type == 'YEAR_OF_BIRTH' and f.text == '2026' for f in fs))
 
     def test_explicit_doctor_title_accepts_one_ocr_error_in_surname(self):
-        from hmu_recognizers import analyze_hmu_text
+        from hmu.detect.recognizers import analyze_hmu_text
 
         fs = analyze_hmu_text('BSCKII. Lim Quang Hung')
         self.assertTrue(
@@ -147,7 +147,7 @@ class RecognizerTests(unittest.TestCase):
         )
 
     def test_name_immediately_before_birth_field_and_explicit_relative_label(self):
-        from hmu_recognizers import analyze_hmu_text
+        from hmu.detect.recognizers import analyze_hmu_text
 
         text = '01/04/2026 TRAN VAN AN Sinh nam: 1964\nCon trai: LE VAN BINH (Ngon cai trai)'
         fs = analyze_hmu_text(text)
@@ -161,7 +161,7 @@ class RecognizerTests(unittest.TestCase):
         )
 
     def test_lab_operator_inline_after_time_is_confirmed(self):
-        from hmu_recognizers import analyze_hmu_text
+        from hmu.detect.recognizers import analyze_hmu_text
 
         fs = analyze_hmu_text('Thoi gian duyet KQ: 01/04/2026 08:50 Nguöi XN: Vu Van An')
         self.assertTrue(
@@ -174,7 +174,7 @@ class RecognizerTests(unittest.TestCase):
         )
 
     def test_patient_label_without_ten_is_confirmed(self):
-        from hmu_recognizers import analyze_hmu_text
+        from hmu.detect.recognizers import analyze_hmu_text
 
         self.assertTrue(
             any(
@@ -184,7 +184,7 @@ class RecognizerTests(unittest.TestCase):
         )
 
     def test_address_part_stops_before_age_and_clinical_fields_after_long_value(self):
-        from hmu_recognizers import analyze_hmu_text
+        from hmu.detect.recognizers import analyze_hmu_text
 
         text = 'Xa, phuong: Phuong Thanh Xuan Trung Ha Noi Tuoi: 60 Chan doan: Viem phoi'
         found = [f.text for f in analyze_hmu_text(text) if f.entity_type == 'ADDRESS_VN']
@@ -192,7 +192,7 @@ class RecognizerTests(unittest.TestCase):
         self.assertFalse(any('Tuoi' in f or 'Chan doan' in f for f in found))
 
     def test_ocr_patient_label_comma_and_ton(self):
-        from hmu_recognizers import analyze_hmu_text
+        from hmu.detect.recognizers import analyze_hmu_text
 
         fs = analyze_hmu_text('HQ ton ngu,öi bénh: TRAN THI BINH Tuöi: 60')
         self.assertTrue(
@@ -203,7 +203,7 @@ class RecognizerTests(unittest.TestCase):
         )
 
     def test_cover_address_values_do_not_include_printed_part_labels(self):
-        from hmu_recognizers import analyze_hmu_text
+        from hmu.detect.recognizers import analyze_hmu_text
 
         text = '7-Dia chi: Sd nha Thon, ph6 Thon 12 Xa, phuong: Phuong An Binh\nTinh- ffanh ph6 Tinh Nam Dinh'
         found = [f.text for f in analyze_hmu_text(text) if f.entity_type == 'ADDRESS_VN']
@@ -212,7 +212,7 @@ class RecognizerTests(unittest.TestCase):
         self.assertFalse(any('Sd nha' in f or 'Xa, phuong' in f or 'ffanh ph6' in f for f in found))
 
     def test_ocr_lab_operator_label_is_a_confirmed_name(self):
-        from hmu_recognizers import analyze_hmu_text
+        from hmu.detect.recognizers import analyze_hmu_text
 
         found = analyze_hmu_text('Nguöi XN: Vu Van An')
         self.assertTrue(
@@ -225,7 +225,7 @@ class RecognizerTests(unittest.TestCase):
         )
 
     def test_ocr_patient_label_with_question_mark_is_confirmed(self):
-        from hmu_recognizers import analyze_hmu_document
+        from hmu.detect.recognizers import analyze_hmu_document
 
         texts = ['HQ ten nguö•i b?nh: TRAN THI BINH Tuöi: 63 Nam/Nü: Nü']
         found, _ = analyze_hmu_document(texts)
@@ -237,7 +237,7 @@ class RecognizerTests(unittest.TestCase):
         )
 
     def test_ocr_doctor_titles_split_names_before_next_column_title(self):
-        from hmu_recognizers import analyze_hmu_text
+        from hmu.detect.recognizers import analyze_hmu_text
 
         found = analyze_hmu_text('B.SCKIL Tran Van Minh CS. Le Thi Hoa')
         names = [
@@ -248,7 +248,7 @@ class RecognizerTests(unittest.TestCase):
         self.assertFalse(any('CS.' in n or n.startswith('L ') for n in names))
 
     def test_request_heading_cannot_seed_staff_name(self):
-        from hmu_recognizers import _valid
+        from hmu.detect.recognizers import _valid
 
         self.assertFalse(_valid('HEALTHCARE_STAFF_NAME', 'Yéu cåu'))
 
@@ -322,7 +322,7 @@ class RecognizerTests(unittest.TestCase):
         self.check_offsets(text, fs)
 
     def test_address_label_sequences_are_not_values(self):
-        from hmu_recognizers import _valid
+        from hmu.detect.recognizers import _valid
 
         for value in (
             'Sd nhå Thön, ph6 Xä, phüöng:',
@@ -655,7 +655,7 @@ class RecognizerTests(unittest.TestCase):
 
     def test_xml_index_normalizes_decomposed_case_identity(self):
         import tempfile
-        from hmu_recognizers import build_case_xml_index
+        from hmu.detect.recognizers import build_case_xml_index
 
         name = 'NGUYỄN VĂN AN'
         with tempfile.TemporaryDirectory() as td:

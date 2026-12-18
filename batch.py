@@ -1650,7 +1650,7 @@ def _warning_entry(row, source_changed=False):
                 # the scan rules masked the whole page at prepare time. A flat printed scan keeps waiting: the text
                 # rules miss card numbers, record numbers and pen signatures there (dot18). A page a person has
                 # approved in the review screen no longer waits either.
-                import deid_rules
+                from hmu.detect import page_rules
 
                 with fitz.open(job / 'working_private.pdf') as doc:
                     entry['scan_pages'] = [
@@ -1658,7 +1658,7 @@ def _warning_entry(row, source_changed=False):
                         for pn, page in enumerate(doc, 1)
                         if not review['pages'][pn - 1].get('reviewed')
                         and review['pages'][pn - 1].get('scan_mode') != 'FULL_MASK'
-                        and deid_rules.is_scan_page(
+                        and page_rules.is_scan_page(
                             page,
                             json.loads((job / 'analysis_private' / f'{pn}.json').read_text(encoding='utf8'))[
                                 'native_length'

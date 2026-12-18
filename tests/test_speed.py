@@ -617,7 +617,7 @@ class SpeedTests(unittest.TestCase):
                 ocr.ocr_pdf_pages(self.source, [1], pre_rendered_dir=images)
 
     def test_filename_seed_rejects_paths_and_normalizes_unicode(self):
-        from hmu_recognizers import extract_case_seeds
+        from hmu.detect.recognizers import extract_case_seeds
         import unicodedata
 
         for name in ('../bad.pdf', r'C:\bad.pdf', r'folder\bad.pdf', 7):
@@ -645,7 +645,7 @@ class SpeedTests(unittest.TestCase):
             self.assertEqual(e.vector_qr_rects(page, shapes), [])
 
     def test_source_basename_overrides_private_path_identity(self):
-        from hmu_recognizers import extract_case_seeds
+        from hmu.detect.recognizers import extract_case_seeds
 
         source = self.root / 'NGUYEN VAN KHAC' / 'source_private.pdf'
         source.parent.mkdir()

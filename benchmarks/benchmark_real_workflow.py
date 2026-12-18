@@ -21,7 +21,7 @@ PRODUCT_HASHES = {
         'app.py',
         'hmu/ocr/__init__.py',
         'hmu/ocr/windows.py',
-        'hmu_recognizers.py',
+        'hmu/detect/recognizers.py',
         'benchmarks/benchmark_real_workflow.py',
     )
 }

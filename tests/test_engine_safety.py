@@ -3,7 +3,7 @@ from pathlib import Path
 from unittest.mock import patch
 import fitz
 import engine as e
-from hmu_recognizers import Finding
+from hmu.detect.recognizers import Finding
 
 
 class EngineSafetyTests(unittest.TestCase):
@@ -136,7 +136,7 @@ class EngineSafetyTests(unittest.TestCase):
             )
 
     def test_missing_prefix_insurance_requires_matching_label_geometry(self):
-        from hmu_recognizers import analyze_hmu_text
+        from hmu.detect.recognizers import analyze_hmu_text
 
         for x, y in ((40, 100), (180, 180)):
             with fitz.open() as d:
@@ -150,7 +150,7 @@ class EngineSafetyTests(unittest.TestCase):
                 self.assertEqual(f.review_status, 'CONTEXT_REQUIRED')
 
     def test_insurance_value_bounds_cover_missing_ocr_prefix_and_preserve_labels(self):
-        from hmu_recognizers import analyze_hmu_text
+        from hmu.detect.recognizers import analyze_hmu_text
 
         with fitz.open() as d:
             p = d.new_page(width=600, height=800)
@@ -170,7 +170,7 @@ class EngineSafetyTests(unittest.TestCase):
             self.assertTrue(all(r[3] < 125 for r in rects))
 
     def test_insurance_value_cannot_expand_across_unrelated_clinical_words(self):
-        from hmu_recognizers import analyze_hmu_text
+        from hmu.detect.recognizers import analyze_hmu_text
 
         with fitz.open() as d:
             p = d.new_page(width=600, height=800)
@@ -1358,7 +1358,7 @@ class EngineSafetyTests(unittest.TestCase):
         p.insert_image(fitz.Rect(0, 50, 600, 450), stream=pix.tobytes('png'))
         d.save(src)
         d.close()
-        with patch.object(e.deid_rules, 'scan_mode', return_value='OCR_RULES'):
+        with patch.object(e.page_rules, 'scan_mode', return_value='OCR_RULES'):
             data = e.prepare(src, self.root / 'mixedjob')  # a readable scan
         self.assertTrue(data['pages'][0]['ocr_used'])
         self.assertTrue(any('TRAN THI BAN' in q['text'].upper() for q in data['pages'][0]['proposals']))
@@ -1509,7 +1509,7 @@ class EngineSafetyTests(unittest.TestCase):
             self.assertNotIn('SECRET', raw)
 
     def test_case_xml_parse_once(self):
-        from hmu_recognizers import build_case_xml_index, extract_case_seeds
+        from hmu.detect.recognizers import build_case_xml_index, extract_case_seeds
 
         case = self.root / '1234567890_NGUYEN_VAN_AN'
         case.mkdir()

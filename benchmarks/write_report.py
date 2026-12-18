@@ -38,7 +38,7 @@ def main():
     assert 'No broken requirements' in (ROOT / 'PIP_CHECK_FINAL.log').read_text(encoding='utf-8-sig')
     hashes = {
         name: hashlib.sha256((PROJECT / name).read_bytes()).hexdigest()
-        for name in ('engine.py', 'hmu_recognizers.py', 'hmu/ocr/__init__.py', 'app.py', 'review.html')
+        for name in ('engine.py', 'hmu/detect/recognizers.py', 'hmu/ocr/__init__.py', 'app.py', 'review.html')
     }
     assert all(proof['source_hashes'][name] == hashes[name] for name in proof['source_hashes'])
     evidence = {

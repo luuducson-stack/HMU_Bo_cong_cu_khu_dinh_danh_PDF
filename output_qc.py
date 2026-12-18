@@ -10,9 +10,9 @@ import time
 import unicodedata
 
 import fitz
-import deid_rules
+from hmu.detect import page_rules
 import engine
-import hmu_recognizers as recognizers
+from hmu.detect import recognizers
 from hmu import fingerprint
 from hmu.ocr import ocr_pdf_pages, ocr_settings_fingerprint
 
@@ -127,7 +127,7 @@ def leaked_value_findings(review, maps):
         for q in page['proposals']
         if q['selected']
         and q['kind'] in {'PATIENT_ID', 'MEDICAL_RECORD_ID', 'HEALTH_INSURANCE_ID'}
-        and deid_rules.VAL.match(q.get('text', ''))
+        and page_rules.VAL.match(q.get('text', ''))
     }
     return [
         _visible(pn, kind, value, engine.span_rects(chars, *m.span()), 'qc_leaked_value')

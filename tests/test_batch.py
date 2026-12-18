@@ -195,7 +195,7 @@ class BatchTests(unittest.TestCase):
         ident = self.batch.enqueue(self.db, [source])[0]
         row = self.batch.get_job(self.db, ident)
         private = self.batch.snapshot_source(row)
-        from hmu_recognizers import extract_case_seeds
+        from hmu.detect.recognizers import extract_case_seeds
 
         seeds = extract_case_seeds(private, source_name=source.name, xml_index=[])
         self.assertEqual(seeds.get('PATIENT_NAME'), ['TRAN THI BINH'])
