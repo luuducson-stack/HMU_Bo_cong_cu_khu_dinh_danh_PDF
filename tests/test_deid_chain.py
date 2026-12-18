@@ -821,7 +821,6 @@ class TextRuleTests(unittest.TestCase):
         self.assertEqual(values, {'MEDICAL_RECORD_ID': ['HS-2026-77'], 'PATIENT_ID': []})  # caller's dict untouched
 
 
-from hmu import batch
 from hmu.batch import worker as batch_worker
 from hmu import qc as output_qc
 import hmu

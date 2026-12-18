@@ -1,7 +1,8 @@
 """Local durable queue; each PDF is an independent case, never a shared seed pool.
 
 Re-exports every name of the old batch.py so callers keep `batch.X` after `from hmu import batch`. The modules of
-this package import each other directly, never through this file; patch a name in the module that defines it.
+this package import each other directly, never through this file; patch a name in the module that looks it up
+(each module imports its siblings' names).
 """
 
 from hmu.batch.store import (
