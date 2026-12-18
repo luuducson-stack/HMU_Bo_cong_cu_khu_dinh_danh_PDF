@@ -12,7 +12,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 import fitz
-import batch_worker
+from hmu.batch import worker as batch_worker
 from hmu.detect import page_rules
 
 

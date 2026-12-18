@@ -10,7 +10,7 @@ import unittest
 from unittest.mock import patch
 
 import fitz
-import batch
+from hmu import batch
 
 
 def simulate_python_310(case):
@@ -179,7 +179,7 @@ class QueueDeletionTests(QueueFixture):
 
     def test_failed_disk_cleanup_is_retryable_and_cannot_be_claimed(self):
         ident, src, work = self.enqueue('a.pdf')
-        with patch('batch.shutil.rmtree', side_effect=PermissionError('file busy')):
+        with patch('shutil.rmtree', side_effect=PermissionError('file busy')):
             result = batch.delete_jobs(self.db, [ident])
         self.assertEqual(result['deleted'], [])
         self.assertTrue(result['skipped'])
@@ -309,7 +309,7 @@ class QueueDeletionTests(QueueFixture):
         ident, source, work = self.enqueue('a.pdf')
         copy = self.root / 'copy.pdf'
         copy.write_bytes(source.read_bytes())
-        with patch('batch.shutil.rmtree', side_effect=PermissionError('file busy')):
+        with patch('shutil.rmtree', side_effect=PermissionError('file busy')):
             batch.delete_jobs(self.db, [ident])
         other = batch.enqueue(self.db, [copy])[0]
         self.assertEqual(batch.get_job(self.db, other)['state'], 'QUEUED')
@@ -325,7 +325,7 @@ class QueueDeletionTests(QueueFixture):
 
     def test_cancel_cannot_revive_partially_deleted_work(self):
         ident, _, _ = self.enqueue('a.pdf')
-        with patch('batch.shutil.rmtree', side_effect=PermissionError('file busy')):
+        with patch('shutil.rmtree', side_effect=PermissionError('file busy')):
             batch.delete_jobs(self.db, [ident])
         with self.assertRaises(ValueError):
             batch.cancel_job(self.db, ident)
@@ -336,7 +336,7 @@ class QueueDeletionTests(QueueFixture):
 
     def test_cancel_during_removal_cannot_leave_a_ghost_row(self):
         ident, _, work = self.enqueue('a.pdf')
-        remove = batch.shutil.rmtree
+        remove = shutil.rmtree
         cancelled = []
 
         def concurrent_cancel(path, **kw):
@@ -347,7 +347,7 @@ class QueueDeletionTests(QueueFixture):
                 cancelled.append('blocked')
             remove(path, **kw)
 
-        with patch('batch.shutil.rmtree', side_effect=concurrent_cancel):
+        with patch('shutil.rmtree', side_effect=concurrent_cancel):
             result = batch.delete_jobs(self.db, [ident])
         self.assertEqual(cancelled, ['blocked'])
         self.assertEqual(result['deleted'], [ident])
@@ -357,7 +357,7 @@ class QueueDeletionTests(QueueFixture):
 
 class QueueReleaseTests(QueueFixture):
     def completed(self, name='input/a.pdf', *, approve=True, text='Clinical stable'):
-        import batch_worker
+        from hmu.batch import worker as batch_worker
         from hmu.jobs import store
 
         source = self.source(name, text)
@@ -477,7 +477,7 @@ class QueueReleaseTests(QueueFixture):
                     if fake:
                         raise fake
 
-                with patch('batch.shutil.copyfile', side_effect=bad_copy), self.assertRaises((OSError, ValueError)):
+                with patch('shutil.copyfile', side_effect=bad_copy), self.assertRaises((OSError, ValueError)):
                     batch.release_folder(self.db, [str(src)], self.root / 'delivery')
                 self.assertEqual(list((self.root / 'delivery').iterdir()), [])
                 self.assertEqual(batch.get_job(self.db, a)['state'], 'NEEDS_REVIEW')

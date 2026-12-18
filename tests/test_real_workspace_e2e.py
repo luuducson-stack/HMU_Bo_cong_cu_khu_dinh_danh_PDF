@@ -15,8 +15,8 @@ if str(BASE_DIR) not in sys.path:
     sys.path.insert(0, str(BASE_DIR))
 
 import app
-import batch
-import batch_worker
+from hmu import batch
+from hmu.batch import worker as batch_worker
 import delivery
 from hmu.jobs import store
 from hmu import qc

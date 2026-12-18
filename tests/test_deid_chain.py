@@ -821,7 +821,8 @@ class TextRuleTests(unittest.TestCase):
         self.assertEqual(values, {'MEDICAL_RECORD_ID': ['HS-2026-77'], 'PATIENT_ID': []})  # caller's dict untouched
 
 
-import batch, batch_worker
+from hmu import batch
+from hmu.batch import worker as batch_worker
 from hmu import qc as output_qc
 import hmu
 from hmu.detect import names, pipeline
@@ -1194,7 +1195,7 @@ class EngineIntegrationTests(unittest.TestCase):
             pass
 
         with (
-            patch.object(batch, 'snapshot_source', return_value=src),
+            patch('hmu.batch.store.snapshot_source', return_value=src),
             patch.object(pipeline, 'prepare', side_effect=Stop) as prepare,
         ):
             with self.assertRaises(Stop):

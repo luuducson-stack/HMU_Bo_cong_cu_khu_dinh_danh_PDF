@@ -10,7 +10,7 @@ import threading
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import batch
+from hmu import batch
 from hmu import system
 import hmu
 from hmu import fingerprint as code_fingerprint
@@ -82,7 +82,7 @@ def run_batch_benchmark(manifest: Path, destination: Path, *, jobs: int, ocr_wor
         'max_sample_gap_seconds': max((b['seconds'] - a['seconds'] for a, b in zip(samples, samples[1:])), default=0),
         'disk_bytes': sum(p.stat().st_size for p in destination.rglob('*') if p.is_file()),
         'policy': hmu.POLICY,
-        'code_hashes': code_fingerprint.code_hashes(('batch.py',) + code_fingerprint.PROCESSING),
+        'code_hashes': code_fingerprint.code_hashes(('hmu/batch/**/*.py',) + code_fingerprint.PROCESSING),
         'cases': [
             dict(
                 case_id=c['case_id'],

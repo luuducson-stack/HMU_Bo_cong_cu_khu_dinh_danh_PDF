@@ -13,8 +13,8 @@ import unittest
 from unittest.mock import patch
 
 import app
-import batch
-import batch_worker
+from hmu import batch
+from hmu.batch import worker as batch_worker
 import delivery
 from hmu.jobs import store
 from delivery import deid_key, index_deidentified, init_desktop_workspace, plan_root_sources

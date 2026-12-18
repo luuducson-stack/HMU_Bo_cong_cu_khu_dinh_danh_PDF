@@ -138,7 +138,8 @@ class Conflict(ValueError):
 
 def create_server(root: Path, active: Path | None = None, port: int = 0, repo_dir: Path | None = None):
     """Create a loopback-only server. The caller owns serve/shutdown lifecycle."""
-    import copy, math, batch, time
+    import copy, math, time
+    from hmu import batch
     from contextlib import ExitStack
 
     root = Path(root).resolve()

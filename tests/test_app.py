@@ -229,7 +229,8 @@ class AppTests(unittest.TestCase):
             self.assertEqual(self.req('GET', '/state')[1]['review']['job_id'], d['job_id'])
 
     def test_batch_delete_requires_token_clears_active_and_keeps_original(self):
-        import batch, batch_worker
+        from hmu import batch
+        from hmu.batch import worker as batch_worker
         from unittest.mock import patch
 
         source = self.root / 'queue_input.pdf'
@@ -252,7 +253,8 @@ class AppTests(unittest.TestCase):
         self.assertFalse(Path(row['job_dir']).exists())
 
     def test_folder_release_route_exports_reviewed_and_lists_unreviewed_without_private_package_names(self):
-        import batch, batch_worker
+        from hmu import batch
+        from hmu.batch import worker as batch_worker
         from hmu.jobs import store
         from unittest.mock import patch
 
@@ -311,7 +313,8 @@ class AppTests(unittest.TestCase):
         self.assertEqual(self.req('POST', '/batch/open_job', {'queue_id': ident})[0], 400)
 
     def test_batch_review_is_available_while_another_file_is_preparing(self):
-        import batch, batch_worker
+        from hmu import batch
+        from hmu.batch import worker as batch_worker
         from unittest.mock import patch
 
         sources = []
@@ -356,7 +359,8 @@ class AppTests(unittest.TestCase):
 
     def test_batch_qc_after_unexported_edits_is_stale_not_an_error(self):
         """dot18: a file masked by hand and saved returned HTTP 400 until re-exported."""
-        import batch, batch_worker
+        from hmu import batch
+        from hmu.batch import worker as batch_worker
         from unittest.mock import patch
 
         source = self.root / 'case.pdf'
@@ -1058,7 +1062,7 @@ class AppTests(unittest.TestCase):
             raw.decode('utf-8')
 
     def test_batch_status_includes_updated_and_error_detail(self):
-        import batch
+        from hmu import batch
 
         source = self.root / 'fail_case.pdf'
         source.write_bytes(self.pdf())
@@ -1089,7 +1093,7 @@ class AppTests(unittest.TestCase):
         self.assertEqual(item.get('error_detail'), err_detail)
 
     def test_batch_status_reports_how_many_pages_a_reviewer_has_approved(self):
-        import batch
+        from hmu import batch
 
         source = self.root / 'reviewed_case.pdf'
         source.write_bytes(self.pdf())
@@ -1106,7 +1110,7 @@ class AppTests(unittest.TestCase):
         )  # the queue list says "đã duyệt trang" from this number
 
     def test_create_server_recovers_stuck_batch_queue_when_unlocked(self):
-        import batch
+        from hmu import batch
 
         custom_root = self.root / 'recover_jobs'
         db = custom_root / 'batch' / 'queue.sqlite3'
@@ -1287,7 +1291,8 @@ class AppTests(unittest.TestCase):
                 holder.join(timeout=2.0)
 
     def test_batch_retry_single_and_bulk_starts_background_and_allows_opening_failed_with_review(self):
-        import batch, batch_worker
+        from hmu import batch
+        from hmu.batch import worker as batch_worker
         from unittest.mock import patch
 
         s1 = self.root / 'retry_1.pdf'
@@ -1321,7 +1326,7 @@ class AppTests(unittest.TestCase):
         self.assertEqual(opened['queue_id'], ids[0])
 
         # Single retry and bulk retry both resume queue and start background coordinator
-        with patch('batch.start_background', return_value=9999) as mock_bg:
+        with patch('hmu.batch.start_background', return_value=9999) as mock_bg:
             code, ret1 = self.req('POST', '/batch/retry', {'queue_id': ids[0]})
             self.assertEqual(code, 200, ret1)
             self.assertTrue(ret1.get('queued'))

@@ -10,7 +10,7 @@ import unittest
 
 import fitz
 
-import batch
+from hmu import batch
 from hmu.detect import page_rules
 from hmu.detect import pipeline
 from hmu.jobs import store

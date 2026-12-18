@@ -4,7 +4,7 @@ import hashlib
 import json
 from pathlib import Path
 
-import batch
+from hmu import batch
 from hmu.detect import page_rules
 from hmu.jobs import store
 from hmu.errors import vi_message

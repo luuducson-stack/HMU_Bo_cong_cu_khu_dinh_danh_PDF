@@ -13,7 +13,7 @@ PROCESSING = (
     'hmu/detect/**/*.py',
     'hmu/ocr/**/*.py',
     'hmu/qc.py',
-    'batch_worker.py',
+    'hmu/batch/worker.py',
 )
 VERIFIER = (
     'hmu/__init__.py',

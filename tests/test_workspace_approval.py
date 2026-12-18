@@ -2,6 +2,7 @@ import http.client
 import json
 import os
 from pathlib import Path
+import shutil
 import sqlite3
 import tempfile
 import threading
@@ -11,8 +12,8 @@ from unittest.mock import patch
 import fitz
 
 import app
-import batch
-import batch_worker
+from hmu import batch
+from hmu.batch import worker as batch_worker
 from hmu.jobs import store
 from fakes import patch_prepare_ocr
 from delivery import init_desktop_workspace
@@ -297,7 +298,7 @@ class ApproveWorkspaceTests(WorkspaceFixture):
         self.ready()
         with batch._db(self.db) as con:
             con.execute("UPDATE jobs SET state='FAILED'")
-        with patch.object(batch, '_workspace_snapshot', wraps=batch._workspace_snapshot) as snap:
+        with patch('hmu.batch.workspace._workspace_snapshot', wraps=batch._workspace_snapshot) as snap:
             info = batch.workspace_issues(self.db, self.data_root)
             files = [dict(f, category='NEEDS_EYE', scan_pages=[1]) for f in info['files']]
             snap.side_effect = lambda *a: (dict(info, files=files), {f['id']: None for f in files})
@@ -318,7 +319,7 @@ class ApproveWorkspaceTests(WorkspaceFixture):
                 raise ValueError('Cảnh báo đã thay đổi trong lúc duyệt; xem lại danh sách')
             return real(db, entry, *args)
 
-        with patch('batch._approve_file', approve_one):
+        with patch('hmu.batch.workspace._approve_file', approve_one):
             out = self.approve(info)
         record = Path(out['report']).read_text(encoding='utf8')
         for leak in ('output_verification_private', 'bi_mat', 'Errno', self.root.name):
@@ -415,7 +416,7 @@ class ApproveWorkspaceTests(WorkspaceFixture):
                 raise sqlite3.OperationalError('database is locked')
             return real(db, ident, **kwargs)
 
-        return patch('batch.set_stage_result', commit)
+        return patch('hmu.batch.workspace.set_stage_result', commit)
 
     def test_database_error_rolls_the_file_back_and_continues(self):
         info = self.ready()
@@ -461,7 +462,7 @@ class ApproveWorkspaceTests(WorkspaceFixture):
                 raise TypeError('unexpected')
             return real(*args)
 
-        with patch('batch._approve_file', approve_one), self.assertRaises(TypeError):
+        with patch('hmu.batch.workspace._approve_file', approve_one), self.assertRaises(TypeError):
             self.approve(info)
         for text in ('BS A', info['digest'], 'a.pdf', 'b.pdf', 'c.pdf', 'tr.1 PATIENT_NAME', 'dự kiến'):
             self.assertIn(text, seen[0])
@@ -483,7 +484,7 @@ class ApproveWorkspaceTests(WorkspaceFixture):
             change()
             return result
 
-        with patch('batch._workspace_snapshot', snapshot):
+        with patch('hmu.batch.workspace._workspace_snapshot', snapshot):
             out = self.approve(info)
         self.assertEqual(out['approved'], 2)
         self.assertEqual(out['accepted_files'], [])
@@ -565,7 +566,7 @@ class ReleaseRobustnessTests(WorkspaceFixture):
         other = self.data_root / '9900000002_TRAN_THI_B'
         self.add_processed(make_pdf(other / 'x.pdf', 'Phieu x'))
         self.approve(batch.workspace_issues(self.db, self.data_root))
-        out, real = self.root / 'out', batch.shutil.copyfile
+        out, real = self.root / 'out', shutil.copyfile
 
         def flaky(src, dst, *a, **k):
             if '.pending_' in str(dst) and Path(dst).name == 'x.pdf':  # second patient's file
@@ -698,7 +699,7 @@ class WorkspaceHttpTests(unittest.TestCase):
         self.assertEqual(status, 400)
         self.assertIn('Chưa khởi tạo workspace', answer['error'])
         ws = init_desktop_workspace('WS', internal_root=self.root / 'jobs', desktop_base=self.root)
-        with patch('batch.approve_workspace', return_value={'approved': 1}) as approve:
+        with patch('hmu.batch.approve_workspace', return_value={'approved': 1}) as approve:
             self.assertEqual(self.post('/batch/approve_workspace', body), (200, {'approved': 1}))
         self.assertEqual(approve.call_args.args[1], Path(ws['data_root']))
         self.assertEqual(approve.call_args.kwargs, dict(body, report_dir=Path(ws['workspace_dir'])))
@@ -707,7 +708,7 @@ class WorkspaceHttpTests(unittest.TestCase):
         init_desktop_workspace('WS', internal_root=self.root / 'jobs', desktop_base=self.root)
         status, _, body = self.get('/batch/workspace_issues')
         self.assertEqual((status, json.loads(body)['files']), (200, []))
-        with patch('batch.issue_crop_png', return_value=b'\x89PNG') as crop:
+        with patch('hmu.batch.issue_crop_png', return_value=b'\x89PNG') as crop:
             self.assertEqual(
                 self.get('/batch/issue_crop?queue_id=q&finding_id=unreadable%3A1'), (200, 'image/png', b'\x89PNG')
             )

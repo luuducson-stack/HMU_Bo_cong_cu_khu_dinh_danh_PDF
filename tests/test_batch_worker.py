@@ -7,13 +7,13 @@ import unittest
 from unittest.mock import patch
 
 import fitz
-import batch
+from hmu import batch
 
 
 class WorkerTests(unittest.TestCase):
     def setUp(self):
-        self.assertIsNotNone(importlib.util.find_spec('batch_worker'), 'Per-file pipeline worker is missing')
-        import batch_worker
+        self.assertIsNotNone(importlib.util.find_spec('hmu.batch.worker'), 'Per-file pipeline worker is missing')
+        from hmu.batch import worker as batch_worker
 
         self.worker = batch_worker
         self.temp = tempfile.TemporaryDirectory()

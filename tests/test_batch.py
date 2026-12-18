@@ -80,8 +80,8 @@ class BatchTests(unittest.TestCase):
         )
 
     def setUp(self):
-        self.assertIsNotNone(importlib.util.find_spec('batch'), 'Durable independent-file queue is missing')
-        import batch
+        self.assertIsNotNone(importlib.util.find_spec('hmu.batch'), 'Durable independent-file queue is missing')
+        from hmu import batch
 
         self.batch = batch
         self.temp = tempfile.TemporaryDirectory()
@@ -346,7 +346,8 @@ class BatchTests(unittest.TestCase):
         self.assertEqual(job.get('target_folder'), str((data_deidentified / 'BA001_NguyenVanA').resolve()))
 
     def test_release_folder_routes_to_cloned_patient_folders_without_mixing_and_handles_collision(self):
-        import json, fitz, batch_worker, delivery
+        import json, fitz, delivery
+        from hmu.batch import worker as batch_worker
         from hmu.jobs import store
         from unittest.mock import patch
 
@@ -495,7 +496,7 @@ class BatchTests(unittest.TestCase):
         p4 = self.root / 'batch4_bad.pdf'
         p4.write_bytes(b'corrupt pdf bytes')
 
-        with patch.object(self.batch, '_db', wraps=self.batch._db) as mock_db:
+        with patch('hmu.batch.store._db', wraps=self.batch._db) as mock_db:
             ids = self.batch.enqueue(self.db, [p1, p2, p3, p4])
             self.assertEqual(mock_db.call_count, 1)
 

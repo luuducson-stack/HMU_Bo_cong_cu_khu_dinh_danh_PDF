@@ -16,8 +16,8 @@ from unittest.mock import patch
 import fitz
 
 import app
-import batch
-import batch_worker
+from hmu import batch
+from hmu.batch import worker as batch_worker
 from hmu.detect import names, pipeline, proposals
 from hmu.jobs import store
 from hmu.pdf import export as pdf_export, text as pdf_text

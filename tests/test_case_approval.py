@@ -3,7 +3,7 @@ from pathlib import Path
 from unittest.mock import patch
 import fitz
 import app
-import batch
+from hmu import batch
 import case_approval
 
 URL = '/case/approval_summary?job_id='
@@ -187,7 +187,7 @@ class CaseApprovalTests(unittest.TestCase):
             'POST', '/case/approve', {**self.ident(d), 'reviewer': 'BS A', 'consent': True, 'digest': 'x'}
         )
         self.assertEqual(code, 400, r)
-        import batch_worker
+        from hmu.batch import worker as batch_worker
 
         source = self.root / 'q.pdf'
         with fitz.open() as doc:
