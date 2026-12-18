@@ -568,7 +568,7 @@ class BatchTests(unittest.TestCase):
 
     def test_source_locked_by_another_program_is_reported_once_in_vietnamese(self):
         from unittest.mock import MagicMock
-        from error_pipeline import record_error_event
+        from hmu.errors import record_error_event
 
         self.db = self.root / 'jobs' / 'batch' / 'queue.sqlite3'
         source = self.pdf()

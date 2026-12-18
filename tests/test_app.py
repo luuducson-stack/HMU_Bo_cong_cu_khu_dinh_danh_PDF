@@ -781,7 +781,7 @@ class AppTests(unittest.TestCase):
 
         sum_root = self.root / 'shutdown_sum_root'
         sum_root.mkdir(parents=True, exist_ok=True)
-        from error_pipeline import record_error_event
+        from hmu.errors import record_error_event
 
         record_error_event(sum_root, ValueError('Test error during session'), stage='HTTP_API')
         with patch('sys.argv', ['app.py', '--root', str(sum_root), '--port', '8769', '--no-browser']):

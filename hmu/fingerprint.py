@@ -1,0 +1,22 @@
+"""Which source files make up the processing code, the verifier and the rules, and their content hashes."""
+
+import hashlib
+
+from hmu import REPO_ROOT
+
+# Paths relative to the repo root, or globs such as 'dir/**/*.py'.
+PROCESSING = ('engine.py', 'deid_rules.py', 'hmu_recognizers.py', 'ocr_helper.py', 'output_qc.py', 'batch_worker.py')
+VERIFIER = ('output_qc.py', 'engine.py', 'deid_rules.py', 'hmu_recognizers.py', 'ocr_helper.py')
+RULES = ('deid_rules.py',)
+
+
+def code_hashes(patterns: tuple[str, ...]) -> dict[str, str]:
+    """Map posix path (relative to the repo root, sorted) to the sha256 of the file content."""
+    found = {}
+    for pattern in patterns:
+        paths = sorted(REPO_ROOT.glob(pattern))
+        if not paths:
+            raise FileNotFoundError(f'fingerprint pattern matches no file: {pattern}')
+        for path in paths:
+            found[path.relative_to(REPO_ROOT).as_posix()] = hashlib.sha256(path.read_bytes()).hexdigest()
+    return dict(sorted(found.items()))

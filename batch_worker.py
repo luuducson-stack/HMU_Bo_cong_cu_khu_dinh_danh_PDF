@@ -9,25 +9,15 @@ import sys
 import time
 
 import batch
+from hmu import POLICY
+from hmu import fingerprint as code_fingerprint
 
 
 def processing_fingerprint(row):
-    import engine
-
     return dict(
         source_sha256=row['source_sha256'],
-        policy=engine.POLICY,
-        code_hashes={
-            name: engine.sha(Path(__file__).with_name(name))
-            for name in (
-                'engine.py',
-                'deid_rules.py',
-                'hmu_recognizers.py',
-                'ocr_helper.py',
-                'output_qc.py',
-                'batch_worker.py',
-            )
-        },
+        policy=POLICY,
+        code_hashes=code_fingerprint.code_hashes(code_fingerprint.PROCESSING),
     )
 
 
@@ -72,7 +62,7 @@ def folder_deid_values(row):
     if row.get('job_dir'):
         try:
             listing = sorted((p.name, p.stat().st_size, p.stat().st_mtime_ns) for p in folder.glob('*.pdf'))
-            rules = engine.sha(Path(__file__).with_name('deid_rules.py'))  # new rules can find new values
+            rules = code_fingerprint.code_hashes(code_fingerprint.RULES)  # new rules can find new values
             key = hashlib.sha256(json.dumps([str(folder.resolve()), listing, rules]).encode()).hexdigest()
             cache = Path(row['job_dir']).parent.parent / 'folder_values_private' / f'{key}.json'
             return json.loads(cache.read_text(encoding='utf8'))
@@ -249,7 +239,7 @@ def _process_job(row, *, ocr_workers, render_workers):
             progress_cb=lambda msg: progress('VERIFYING', msg),
         )
     timings['verify'] = time.perf_counter() - phase
-    if any(engine.sha(Path(__file__).with_name(n)) != h for n, h in code_hashes.items()):
+    if code_fingerprint.code_hashes(code_fingerprint.PROCESSING) != code_hashes:
         raise ValueError('Processing code changed during this job; result requires a fresh run')
     result = dict(
         state='NEEDS_REVIEW',
@@ -288,7 +278,7 @@ def main():
         process_job(request['job'], ocr_workers=request['ocr_workers'], render_workers=request['render_workers'])
     except Exception as exc:
         import engine
-        from error_pipeline import record_error_event
+        from hmu.errors import record_error_event
 
         row = request['job']
         job_dir = Path(row['job_dir'])

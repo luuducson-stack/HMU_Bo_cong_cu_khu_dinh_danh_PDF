@@ -13,7 +13,7 @@ import sqlite3
 import threading
 import time
 import batch_runtime
-from error_pipeline import record_error_event, vi_message
+from hmu.errors import record_error_event, vi_message
 
 
 RUNNING = {'PREPARING', 'EXPORTING', 'VERIFYING'}

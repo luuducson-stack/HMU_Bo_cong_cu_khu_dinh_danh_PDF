@@ -33,10 +33,7 @@ from hmu_recognizers import (
 )
 from ocr_helper import ocr_pdf_pages, ocr_pdf_regions, ocr_settings_fingerprint
 import deid_rules
-
-VERSION = 'HMU-PDF-Workflow-2.0'
-POLICY = 'remove_names_dob_phone_address_staff_signatures_ids_codes_header_keep_age_gender_clinical_geometry_v21'
-fitz.TOOLS.set_small_glyph_heights(True)
+from hmu import VERSION, POLICY
 
 
 def sha(path):

@@ -12,7 +12,7 @@ from delivery import (
     preclone_patient_folders,
     plan_root_sources,
 )
-from error_pipeline import record_error_event, get_error_report
+from hmu.errors import record_error_event, get_error_report
 import fitz
 import updater
 import case_approval

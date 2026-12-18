@@ -219,7 +219,7 @@ class WorkerTests(unittest.TestCase):
                 self.assertEqual(result['states']['READY'], 0)
 
     def test_record_error_event_file_error_classification_and_persistence(self):
-        from error_pipeline import record_error_event
+        from hmu.errors import record_error_event
 
         err = record_error_event(
             self.root,
@@ -242,7 +242,7 @@ class WorkerTests(unittest.TestCase):
         self.assertEqual(report['errors'][0]['id'], err['id'])
 
     def test_record_error_event_code_error_traceback_extraction(self):
-        from error_pipeline import record_error_event
+        from hmu.errors import record_error_event
 
         def failing_operation():
             raise TypeError("Invalid operation in engine pipeline")

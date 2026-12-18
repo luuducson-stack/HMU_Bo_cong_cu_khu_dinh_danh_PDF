@@ -7,7 +7,7 @@ from pathlib import Path
 import batch
 import deid_rules
 import engine
-from error_pipeline import vi_message
+from hmu.errors import vi_message
 
 CATEGORIES = ('READY_TO_APPROVE', 'NEEDS_EYE', 'APPROVED')
 

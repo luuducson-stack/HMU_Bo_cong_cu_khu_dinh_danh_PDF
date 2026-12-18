@@ -10,7 +10,7 @@ import unittest
 import fitz
 
 import engine
-from error_pipeline import record_error_event, vi_message
+from hmu.errors import record_error_event, vi_message
 from test_queue_qc_improvements import make_pdf
 
 VIETNAMESE = re.compile(r'[ạảãàáâầấẩẫậăằắẳẵặèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵđ]', re.I)

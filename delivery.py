@@ -13,7 +13,7 @@ import unicodedata
 
 import engine
 from batch_runtime import is_junction
-from error_pipeline import vi_message
+from hmu.errors import vi_message
 from engine import export, save_json
 
 _WINDOWS_RESERVED_NAMES = {

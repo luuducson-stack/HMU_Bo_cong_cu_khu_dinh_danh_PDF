@@ -13,6 +13,7 @@ import fitz
 import deid_rules
 import engine
 import hmu_recognizers as recognizers
+from hmu import fingerprint
 from ocr_helper import ocr_pdf_pages, ocr_settings_fingerprint
 
 PII_TYPES = {
@@ -38,11 +39,8 @@ IMAGE_FRAME_KINDS = {'CODE_IMAGE', 'HOSPITAL_LOGO'}
 
 
 def verifier_fingerprint():
-    digest = hashlib.sha256()
-    for name in ('output_qc.py', 'engine.py', 'deid_rules.py', 'hmu_recognizers.py', 'ocr_helper.py'):
-        digest.update(Path(__file__).with_name(name).read_bytes())
-    digest.update(json.dumps(ocr_settings_fingerprint(), sort_keys=True).encode())
-    return digest.hexdigest()
+    parts = [fingerprint.code_hashes(fingerprint.VERIFIER), ocr_settings_fingerprint()]
+    return hashlib.sha256(json.dumps(parts, sort_keys=True).encode()).hexdigest()
 
 
 def _review_digest(review):
