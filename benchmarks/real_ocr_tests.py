@@ -5,6 +5,7 @@
 Tests fake the OCR with patch(...); a patch that stops matching after a module move still passes but runs the slow
 real OCR. Diff this list before and after a move. Popen is only observed: the real one always runs.
 """
+
 import subprocess
 import sys
 import unittest

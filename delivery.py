@@ -1,4 +1,5 @@
 """Publish completed PDF folders and export a reviewed local case."""
+
 from contextlib import contextmanager
 import json
 import os
@@ -16,9 +17,28 @@ from error_pipeline import vi_message
 from engine import export, save_json
 
 _WINDOWS_RESERVED_NAMES = {
-    'CON', 'PRN', 'AUX', 'NUL',
-    'COM1', 'COM2', 'COM3', 'COM4', 'COM5', 'COM6', 'COM7', 'COM8', 'COM9',
-    'LPT1', 'LPT2', 'LPT3', 'LPT4', 'LPT5', 'LPT6', 'LPT7', 'LPT8', 'LPT9'
+    'CON',
+    'PRN',
+    'AUX',
+    'NUL',
+    'COM1',
+    'COM2',
+    'COM3',
+    'COM4',
+    'COM5',
+    'COM6',
+    'COM7',
+    'COM8',
+    'COM9',
+    'LPT1',
+    'LPT2',
+    'LPT3',
+    'LPT4',
+    'LPT5',
+    'LPT6',
+    'LPT7',
+    'LPT8',
+    'LPT9',
 }
 
 
@@ -56,17 +76,17 @@ def resolve_desktop_path(override_base: Path | None = None) -> Path:
                     ("Data1", wintypes.DWORD),
                     ("Data2", wintypes.WORD),
                     ("Data3", wintypes.WORD),
-                    ("Data4", wintypes.BYTE * 8)
+                    ("Data4", wintypes.BYTE * 8),
                 ]
 
             desktop_guid = GUID(
-                0xB4BFCC3A,
-                0xDB2C,
-                0x424C,
-                (wintypes.BYTE * 8)(0xB0, 0x29, 0x7F, 0xE9, 0x9A, 0x87, 0xC6, 0x41)
+                0xB4BFCC3A, 0xDB2C, 0x424C, (wintypes.BYTE * 8)(0xB0, 0x29, 0x7F, 0xE9, 0x9A, 0x87, 0xC6, 0x41)
             )
             p_path = wintypes.LPWSTR()
-            if ctypes.windll.shell32.SHGetKnownFolderPath(ctypes.byref(desktop_guid), 0, None, ctypes.byref(p_path)) == 0:
+            if (
+                ctypes.windll.shell32.SHGetKnownFolderPath(ctypes.byref(desktop_guid), 0, None, ctypes.byref(p_path))
+                == 0
+            ):
                 if p_path.value:
                     val = Path(p_path.value).resolve()
                     ctypes.windll.ole32.CoTaskMemFree(p_path)
@@ -145,12 +165,7 @@ def get_workspace_config(internal_root: Path) -> dict | None:
     return None
 
 
-def preclone_patient_folders(
-    input_paths: list[Path],
-    destination_root: Path,
-    *,
-    data_root: Path | None = None
-) -> dict:
+def preclone_patient_folders(input_paths: list[Path], destination_root: Path, *, data_root: Path | None = None) -> dict:
     destination_root = Path(destination_root).resolve()
     destination_root.mkdir(parents=True, exist_ok=True)
     resolved_data_root = Path(data_root).resolve() if data_root is not None else None
@@ -182,7 +197,9 @@ def preclone_patient_folders(
         excluded = {'hmu_jobs', '.git', '.venv', 'exports', '.export_staging', 'data_deidentified'}
         result = []
         for directory, children, files in os.walk(folder, followlinks=False):
-            children[:] = [n for n in sorted(children) if n.lower() not in excluded and not Path(directory, n).is_symlink()]
+            children[:] = [
+                n for n in sorted(children) if n.lower() not in excluded and not Path(directory, n).is_symlink()
+            ]
             for name in sorted(files):
                 p = Path(directory, name)
                 if p.suffix.lower() == '.pdf' and not p.is_symlink() and p.resolve().is_relative_to(folder):
@@ -234,11 +251,13 @@ def open_in_explorer(target_path: Path | str) -> bool:
         raise ValueError(f'Đường dẫn không tồn tại: {target_path}')
     if sys.platform == 'win32':
         import subprocess
+
         subprocess.Popen(['explorer', str(target_path)])
         return True
     else:
         try:
             import subprocess
+
             cmd = 'xdg-open' if sys.platform != 'darwin' else 'open'
             subprocess.Popen([cmd, str(target_path)])
             return True
@@ -257,15 +276,17 @@ def publish_folder(destination):
         yield staging, folder
         staging.rename(folder)
     finally:
-        if (staging.exists() and staging.resolve().parent == destination
-                and not staging.is_symlink() and not is_junction(staging)):
+        if (
+            staging.exists()
+            and staging.resolve().parent == destination
+            and not staging.is_symlink()
+            and not is_junction(staging)
+        ):
             shutil.rmtree(staging)
 
 
 def resolve_target_folder_with_copy(
-    base_dest: Path,
-    folder_name: str,
-    expected_pdfs: list[str] | None = None
+    base_dest: Path, folder_name: str, expected_pdfs: list[str] | None = None
 ) -> tuple[Path, bool, str | None]:
     """Resolve destination folder, using base_dest/folder_name if empty, or creating _CopyN if colliding."""
     base_dest = Path(base_dest).resolve()
@@ -327,52 +348,81 @@ def check_export_path_length(folders, rel_paths):
             longest = max(longest, len(str(target)))
             over = max(over, len(str(target)) - 259, len(str(target.parent)) - 247)
     if over > 0:
-        raise ValueError(f'Đường dẫn xuất quá dài ({longest} ký tự; Windows chỉ cho khoảng 259): rút gọn thư mục nhận '
-                         f'ít nhất {over} ký tự, ví dụ chọn C:\\HMU_XUAT')
+        raise ValueError(
+            f'Đường dẫn xuất quá dài ({longest} ký tự; Windows chỉ cho khoảng 259): rút gọn thư mục nhận '
+            f'ít nhất {over} ký tự, ví dụ chọn C:\\HMU_XUAT'
+        )
 
 
 def source_pdf_name(name):
-    filename=PureWindowsPath(name)
-    if (filename.name!=name or filename.suffix.lower()!='.pdf' or filename.is_reserved()
-            or re.search(r'[<>:"/\\|?*\x00-\x1f]',name)):
+    filename = PureWindowsPath(name)
+    if (
+        filename.name != name
+        or filename.suffix.lower() != '.pdf'
+        or filename.is_reserved()
+        or re.search(r'[<>:"/\\|?*\x00-\x1f]', name)
+    ):
         raise ValueError('Tên PDF nguồn không hợp lệ để xuất')
     return name
 
 
 def export_reviewed_folder(owner, destination, *, internal_root, progress_cb=None):
-    if not isinstance(destination,str) or not destination.strip().strip('"'):
+    if not isinstance(destination, str) or not destination.strip().strip('"'):
         raise ValueError('Nhập thư mục nhận PDF đã duyệt')
-    owner=Path(owner).resolve();dest=Path(destination.strip().strip('"')).resolve()
-    internal=Path(internal_root).resolve()
-    if dest.is_relative_to(internal) and not dest.is_relative_to(internal/'delivered'):
+    owner = Path(owner).resolve()
+    dest = Path(destination.strip().strip('"')).resolve()
+    internal = Path(internal_root).resolve()
+    if dest.is_relative_to(internal) and not dest.is_relative_to(internal / 'delivered'):
         raise ValueError('Chọn thư mục nhận nằm ngoài dữ liệu làm việc nội bộ')
-    if dest.is_relative_to(owner):raise ValueError('Không xuất vào dữ liệu làm việc đang mở')
-    manifest_path=owner/'case_manifest.json';is_case=manifest_path.exists()
+    if dest.is_relative_to(owner):
+        raise ValueError('Không xuất vào dữ liệu làm việc đang mở')
+    manifest_path = owner / 'case_manifest.json'
+    is_case = manifest_path.exists()
     case_manifest_data = json.loads(manifest_path.read_text(encoding='utf8')) if is_case else None
-    items = case_manifest_data['files'] if is_case else [dict(index=1,sub_job='')]
-    approved=[];pending=[];indices=set();names=set()
+    items = case_manifest_data['files'] if is_case else [dict(index=1, sub_job='')]
+    approved = []
+    pending = []
+    indices = set()
+    names = set()
     for item in items:
-        index=item['index'];job=(owner/item['sub_job']).resolve()
-        if type(index) is not int or index<1 or index in indices:raise ValueError('Invalid case file index')
-        if not job.is_relative_to(owner) or (is_case and job==owner):raise ValueError('Invalid sub-job path')
-        indices.add(index);name=item.get('source_name','PDF đang mở')
+        index = item['index']
+        job = (owner / item['sub_job']).resolve()
+        if type(index) is not int or index < 1 or index in indices:
+            raise ValueError('Invalid case file index')
+        if not job.is_relative_to(owner) or (is_case and job == owner):
+            raise ValueError('Invalid sub-job path')
+        indices.add(index)
+        name = item.get('source_name', 'PDF đang mở')
         try:
-            review=engine.ensure_job(job)
-            name=item.get('source_name',review.get('original_name',review.get('source_file',name)))
+            review = engine.ensure_job(job)
+            name = item.get('source_name', review.get('original_name', review.get('source_file', name)))
             if not all(p['reviewed'] for p in review['pages']):
-                raise engine.ReviewError('Cần duyệt tất cả trang trước khi xuất',pages=[p['page'] for p in review['pages'] if not p['reviewed']])
-            if not re.fullmatch(r'[A-Za-z0-9_-]{1,64}',review['study_id']):raise ValueError('Invalid research ID')
-        except (OSError,ValueError,RuntimeError,KeyError) as exc:
-            where=getattr(exc,'where',None) or {}
-            pending.append(dict(index=index if is_case else None,source_name=name,reason=vi_message(str(exc),where),
-                                where={**where,'file':name}))
+                raise engine.ReviewError(
+                    'Cần duyệt tất cả trang trước khi xuất',
+                    pages=[p['page'] for p in review['pages'] if not p['reviewed']],
+                )
+            if not re.fullmatch(r'[A-Za-z0-9_-]{1,64}', review['study_id']):
+                raise ValueError('Invalid research ID')
+        except (OSError, ValueError, RuntimeError, KeyError) as exc:
+            where = getattr(exc, 'where', None) or {}
+            pending.append(
+                dict(
+                    index=index if is_case else None,
+                    source_name=name,
+                    reason=vi_message(str(exc), where),
+                    where={**where, 'file': name},
+                )
+            )
             continue
         source_pdf_name(name)
-        if name.casefold() in names:raise ValueError('Trùng tên PDF nguồn; không thể xuất chung mà giữ nguyên tên')
+        if name.casefold() in names:
+            raise ValueError('Trùng tên PDF nguồn; không thể xuất chung mà giữ nguyên tên')
         names.add(name.casefold())
-        approved.append((job,name))
+        approved.append((job, name))
     if not approved:
-        return dict(directory=None,outputs=[],count=0,pending=pending,copied_for_comparison=False,original_directory=None)
+        return dict(
+            directory=None, outputs=[], count=0, pending=pending, copied_for_comparison=False, original_directory=None
+        )
 
     folder_name = ''
     if is_case and case_manifest_data:
@@ -414,15 +464,17 @@ def export_reviewed_folder(owner, destination, *, internal_root, progress_cb=Non
             out, qc = export(job, draft=False, output_path=staging / name, progress_cb=progress_cb)
             if engine.sha(out) != qc['output_sha256']:
                 raise ValueError('Output hash mismatch')
-            records.append(dict(
-                pdf=name,
-                qc=out.with_suffix('.qc.json').name,
-                output_sha256=qc['output_sha256'],
-                job_id=qc['job_id'],
-                revision=qc['revision'],
-                pages=qc['pages'],
-                status=qc['status'],
-            ))
+            records.append(
+                dict(
+                    pdf=name,
+                    qc=out.with_suffix('.qc.json').name,
+                    output_sha256=qc['output_sha256'],
+                    job_id=qc['job_id'],
+                    revision=qc['revision'],
+                    pages=qc['pages'],
+                    status=qc['status'],
+                )
+            )
         save_json(staging / 'manifest.json', dict(files=records))
 
         if target_folder.exists():
@@ -432,8 +484,12 @@ def export_reviewed_folder(owner, destination, *, internal_root, progress_cb=Non
                 pass
         staging.rename(target_folder)
     finally:
-        if (staging.exists() and staging.resolve().parent == staging_parent
-                and not staging.is_symlink() and not is_junction(staging)):
+        if (
+            staging.exists()
+            and staging.resolve().parent == staging_parent
+            and not staging.is_symlink()
+            and not is_junction(staging)
+        ):
             shutil.rmtree(staging)
 
     return dict(
@@ -467,8 +523,11 @@ def index_deidentified(dest):
         rel_dir = here.relative_to(dest)
         if rel_dir.parts:
             folders.add(deid_key(rel_dir.as_posix()))
-        files.update(deid_key((rel_dir / n).as_posix()) for n in names
-                     if n.lower().endswith('.pdf') and not (here / n).is_symlink())
+        files.update(
+            deid_key((rel_dir / n).as_posix())
+            for n in names
+            if n.lower().endswith('.pdf') and not (here / n).is_symlink()
+        )
     return {'folders': folders, 'files': files}
 
 
@@ -513,11 +572,24 @@ def plan_root_sources(data_root, dest, sources):
             group['status'] = 'NEW'
     if data_root.is_dir():
         for child in sorted(data_root.iterdir()):
-            if (child.is_dir() and child.name not in groups and not child.name.startswith('.')
-                    and child.name.lower() not in _ROOT_SKIP and not _is_link(child)):
+            if (
+                child.is_dir()
+                and child.name not in groups
+                and not child.name.startswith('.')
+                and child.name.lower() not in _ROOT_SKIP
+                and not _is_link(child)
+            ):
                 groups[child.name] = dict(name=child.name, total=0, existing=0, missing=0, status='NO_PDF')
     folders = sorted(groups.values(), key=lambda g: (g['name'].casefold(), g['name']))
-    counts = {status: sum(g['status'] == status for g in folders) for status in ('NEW', 'EMPTY_TARGET', 'PARTIAL', 'DONE', 'NO_PDF')}
-    counts.update(new_files=len(new_sources), existing_files=sum(g['existing'] for g in folders),
-                  total_files=sum(g['total'] for g in folders))
-    return dict(data_root=str(data_root), data_deidentified=str(dest), folders=folders, new_sources=new_sources, counts=counts)
+    counts = {
+        status: sum(g['status'] == status for g in folders)
+        for status in ('NEW', 'EMPTY_TARGET', 'PARTIAL', 'DONE', 'NO_PDF')
+    }
+    counts.update(
+        new_files=len(new_sources),
+        existing_files=sum(g['existing'] for g in folders),
+        total_files=sum(g['total'] for g in folders),
+    )
+    return dict(
+        data_root=str(data_root), data_deidentified=str(dest), folders=folders, new_sources=new_sources, counts=counts
+    )

@@ -4,6 +4,7 @@ Usage: python benchmarks/compare_outputs.py <Data_Root> <out.jsonl> LABEL=<Data_
 For every text-layer word of each source page, decides per output whether it is still visible or masked
 (pixels), tags the word (NAME from folder, PHONE, BHYT, TIME, GENDER, OTHER), and writes one JSON line per file.
 Scan pages (images, no words) get the changed pixel share per output. Values stay local (patient data)."""
+
 import json, re, sys, unicodedata
 from pathlib import Path
 import fitz
@@ -47,13 +48,15 @@ def state(maps, w, h, r):
     ink = kept = dark_o = 0
     for y in range(y0, y1):
         a, b = y * w + x0, y * w + x1
-        ink += s.count(1, a, b); kept += both.count(1, a, b); dark_o += o.count(1, a, b)
+        ink += s.count(1, a, b)
+        kept += both.count(1, a, b)
+        dark_o += o.count(1, a, b)
     n = (x1 - x0) * (y1 - y0)
     if not ink:
         return None
-    if dark_o > .85 * n and ink < .6 * n:  # filled black box
+    if dark_o > 0.85 * n and ink < 0.6 * n:  # filled black box
         return 'masked'
-    return 'shown' if kept >= .5 * ink else 'masked'
+    return 'shown' if kept >= 0.5 * ink else 'masked'
 
 
 def changed_share(src, out):
@@ -65,7 +68,8 @@ def changed_share(src, out):
 
 
 def main():
-    root = Path(sys.argv[1]); dest = open(sys.argv[2], 'w', encoding='utf8')
+    root = Path(sys.argv[1])
+    dest = open(sys.argv[2], 'w', encoding='utf8')
     outs = [a.split('=', 1) for a in sys.argv[3:] if '=' in a]
     limit = int(sys.argv[sys.argv.index('--limit') + 1]) if '--limit' in sys.argv else None
     for i, sp in enumerate(sorted(root.rglob('*.pdf'))[:limit]):
@@ -87,7 +91,8 @@ def main():
                     if pn < len(doc):
                         pix = gray(doc[pn], (spx.width, spx.height))
                         if pix:
-                            opx[label] = pix; maps[label] = binary(spx, pix)
+                            opx[label] = pix
+                            maps[label] = binary(spx, pix)
                 words = page.get_text('words')
                 prec = dict(n=pn + 1, words=len(words))
                 if len(words) < 10 and page.get_images():
@@ -98,8 +103,19 @@ def main():
                     t = w[4]
                     nb = (k > 0 and folded[k - 1] in toks) or (k + 1 < len(words) and folded[k + 1] in toks)
                     # A label ("Tuổi:") folds like a name token ("TƯƠI") but is not part of the name.
-                    tag = ('NAME' if folded[k] in toks and nb and not t.endswith(':') else 'PHONE' if PH.match(t) else 'BHYT' if BH.match(t)
-                           else 'TIME' if TIME.match(t) else 'GENDER' if t in ('Nam', 'Nữ') else 'OTHER')
+                    tag = (
+                        'NAME'
+                        if folded[k] in toks and nb and not t.endswith(':')
+                        else 'PHONE'
+                        if PH.match(t)
+                        else 'BHYT'
+                        if BH.match(t)
+                        else 'TIME'
+                        if TIME.match(t)
+                        else 'GENDER'
+                        if t in ('Nam', 'Nữ')
+                        else 'OTHER'
+                    )
                     r = fitz.Rect(w[:4]) * page.rotation_matrix * fitz.Matrix(DPI / 72, DPI / 72)
                     st = {k2: state(m, spx.width, spx.height, r) for k2, m in maps.items()}
                     tagged.append([t, tag, w[5], w[6], st])
@@ -107,7 +123,8 @@ def main():
                 rec['pages'].append(prec)
         for d in docs.values():
             d.close()
-        dest.write(json.dumps(rec, ensure_ascii=False) + '\n'); dest.flush()
+        dest.write(json.dumps(rec, ensure_ascii=False) + '\n')
+        dest.flush()
         print(i, flush=True)  # no folder name: it carries the patient's name
 
 

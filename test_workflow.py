@@ -1,68 +1,116 @@
-import unittest,tempfile,json,hashlib
+import unittest, tempfile, json, hashlib
 from pathlib import Path
 import fitz
-from engine import prepare,export,save_json,apply_review_to_page,span_rects,prepare_case,export_case,approve_all_pages
+from engine import (
+    prepare,
+    export,
+    save_json,
+    apply_review_to_page,
+    span_rects,
+    prepare_case,
+    export_case,
+    approve_all_pages,
+)
 from ocr_helper import ocr_pdf_pages
+
 
 class WorkflowTests(unittest.TestCase):
     def setUp(self):
-        self.temp=tempfile.TemporaryDirectory();self.root=Path(self.temp.name)
-        self.source=self.root/'input.pdf';d=fitz.open();p=d.new_page(width=500,height=300)
-        p.insert_text((30,50),'Ho ten: Nguyen Van An',fontsize=12)
-        p.insert_text((30,100),'Clinical: C34 / C71.9 / D38.1',fontsize=12)
-        p.insert_text((30,130),'Creatinin 95; Glucose 5.2',fontsize=12)
-        d.set_metadata({'author':'PERSON PRIVATE'});d.embfile_add('secret.txt',b'SECRET ID')
-        d.save(self.source);d.close()
-        self.job=self.root/'job';self.data=prepare(self.source,self.job)
-    def tearDown(self):self.temp.cleanup()
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name)
+        self.source = self.root / 'input.pdf'
+        d = fitz.open()
+        p = d.new_page(width=500, height=300)
+        p.insert_text((30, 50), 'Ho ten: Nguyen Van An', fontsize=12)
+        p.insert_text((30, 100), 'Clinical: C34 / C71.9 / D38.1', fontsize=12)
+        p.insert_text((30, 130), 'Creatinin 95; Glucose 5.2', fontsize=12)
+        d.set_metadata({'author': 'PERSON PRIVATE'})
+        d.embfile_add('secret.txt', b'SECRET ID')
+        d.save(self.source)
+        d.close()
+        self.job = self.root / 'job'
+        self.data = prepare(self.source, self.job)
+
+    def tearDown(self):
+        self.temp.cleanup()
+
     def test_export_requires_review(self):
-        with self.assertRaises(ValueError):export(self.job)
+        with self.assertRaises(ValueError):
+            export(self.job)
+
     def test_redaction_and_rebuild(self):
         # Manual rectangle selects patient text but leaves clinical lines.
-        self.data['pages'][0]['manual_rects']=[[25,35,210,54]]
-        self.data['pages'][0]['reviewed']=True;save_json(self.job/'review.json',self.data)
-        original_hash=hashlib.sha256(self.source.read_bytes()).hexdigest()
-        out,qc=export(self.job)
+        self.data['pages'][0]['manual_rects'] = [[25, 35, 210, 54]]
+        self.data['pages'][0]['reviewed'] = True
+        save_json(self.job / 'review.json', self.data)
+        original_hash = hashlib.sha256(self.source.read_bytes()).hexdigest()
+        out, qc = export(self.job)
         with fitz.open(out) as d:
-            self.assertEqual(d[0].get_text(),'');self.assertEqual(d.embfile_count(),0)
-            self.assertNotIn('PERSON PRIVATE',str(d.metadata));self.assertTrue(d[0].get_images())
+            self.assertEqual(d[0].get_text(), '')
+            self.assertEqual(d.embfile_count(), 0)
+            self.assertNotIn('PERSON PRIVATE', str(d.metadata))
+            self.assertTrue(d[0].get_images())
             # Output has a white patient region and still has visible clinical ink.
-            blank=d[0].get_pixmap(dpi=200,clip=fitz.Rect(26,35,209,54))
-            self.assertGreater(sum(blank.samples)/len(blank.samples),254)
-            clinical=d[0].get_pixmap(dpi=200,clip=fitz.Rect(25,85,300,135))
-            self.assertLess(sum(clinical.samples)/len(clinical.samples),253)
-        self.assertEqual(hashlib.sha256(self.source.read_bytes()).hexdigest(),original_hash)
+            blank = d[0].get_pixmap(dpi=200, clip=fitz.Rect(26, 35, 209, 54))
+            self.assertGreater(sum(blank.samples) / len(blank.samples), 254)
+            clinical = d[0].get_pixmap(dpi=200, clip=fitz.Rect(25, 85, 300, 135))
+            self.assertLess(sum(clinical.samples) / len(clinical.samples), 253)
+        self.assertEqual(hashlib.sha256(self.source.read_bytes()).hexdigest(), original_hash)
         self.assertFalse(qc['source_objects_copied'])
+
     def test_modified_working_pdf_rejected(self):
-        with (self.job/'working_private.pdf').open('ab') as f:f.write(b'changed')
-        with self.assertRaises(ValueError):export(self.job,True)
+        with (self.job / 'working_private.pdf').open('ab') as f:
+            f.write(b'changed')
+        with self.assertRaises(ValueError):
+            export(self.job, True)
+
     def test_rectangle_outside_page_rejected(self):
-        self.data['pages'][0]['manual_rects']=[[-1,0,100,100]]
-        save_json(self.job/'review.json',self.data)
-        with self.assertRaises(ValueError):export(self.job,True)
+        self.data['pages'][0]['manual_rects'] = [[-1, 0, 100, 100]]
+        save_json(self.job / 'review.json', self.data)
+        with self.assertRaises(ValueError):
+            export(self.job, True)
+
     def test_metadata_and_page_structure(self):
-        self.assertEqual(len(self.data['pages']),1)
+        self.assertEqual(len(self.data['pages']), 1)
         self.assertTrue(all(q['rects'] for q in self.data['pages'][0]['proposals']))
         self.assertFalse(any(q['clinical_overlap'] for q in self.data['pages'][0]['proposals']))
 
     def test_image_padding_does_not_erase_clinical_text(self):
-        d=fitz.open();p=d.new_page(width=300,height=200)
-        p.insert_text((40,90),'Clinical C34')
-        pix=fitz.Pixmap(fitz.csRGB,fitz.IRect(0,0,100,100),True)
-        pix.clear_with(255);pix.set_alpha(bytes(10000))
-        p.insert_image(fitz.Rect(30,30,150,130),stream=pix.tobytes('png'))
-        before=p.get_text()
-        state={'proposals':[{'kind':'IMAGE_REVIEW','selected':True,'rects':[[30,30,150,130]],'clinical_overlap':False}],'manual_rects':[]}
-        rects,removed,fallback=apply_review_to_page(p,state,1)
-        self.assertEqual(p.get_text(),before);self.assertEqual(removed,[0]);self.assertEqual(fallback,[])
+        d = fitz.open()
+        p = d.new_page(width=300, height=200)
+        p.insert_text((40, 90), 'Clinical C34')
+        pix = fitz.Pixmap(fitz.csRGB, fitz.IRect(0, 0, 100, 100), True)
+        pix.clear_with(255)
+        pix.set_alpha(bytes(10000))
+        p.insert_image(fitz.Rect(30, 30, 150, 130), stream=pix.tobytes('png'))
+        before = p.get_text()
+        state = {
+            'proposals': [
+                {'kind': 'IMAGE_REVIEW', 'selected': True, 'rects': [[30, 30, 150, 130]], 'clinical_overlap': False}
+            ],
+            'manual_rects': [],
+        }
+        rects, removed, fallback = apply_review_to_page(p, state, 1)
+        self.assertEqual(p.get_text(), before)
+        self.assertEqual(removed, [0])
+        self.assertEqual(fallback, [])
         d.close()
+
     def test_selected_annotation_preserves_underlying_text(self):
-        d=fitz.open();p=d.new_page(width=300,height=200)
-        p.insert_text((40,90),'Clinical C34')
-        a=p.add_freetext_annot(fitz.Rect(30,30,150,130),'PRIVATE NAME')
-        state={'proposals':[{'kind':'ANNOTATION_REVIEW','selected':True,'rects':[list(a.rect)],'clinical_overlap':False}],'manual_rects':[]}
-        apply_review_to_page(p,state,1)
-        self.assertIn('Clinical C34',p.get_text());self.assertFalse(list(p.annots() or []));d.close()
+        d = fitz.open()
+        p = d.new_page(width=300, height=200)
+        p.insert_text((40, 90), 'Clinical C34')
+        a = p.add_freetext_annot(fitz.Rect(30, 30, 150, 130), 'PRIVATE NAME')
+        state = {
+            'proposals': [
+                {'kind': 'ANNOTATION_REVIEW', 'selected': True, 'rects': [list(a.rect)], 'clinical_overlap': False}
+            ],
+            'manual_rects': [],
+        }
+        apply_review_to_page(p, state, 1)
+        self.assertIn('Clinical C34', p.get_text())
+        self.assertFalse(list(p.annots() or []))
+        d.close()
 
     def test_ocr_pdf_pages_on_image_only_page(self):
         # Create a PDF page with text, rasterize it to an image-only PDF (fonts=0), and test OCR char_map
@@ -202,6 +250,7 @@ class WorkflowTests(unittest.TestCase):
 
     def test_ink_expansion_and_proposal_subsumption(self):
         from engine import expand_rects_with_pixel_ink, merge_and_subsume_proposals
+
         doc = fitz.open()
         p = doc.new_page(width=500, height=200)
         # Draw "BSCKI. Dong Manh Cuong"
@@ -215,9 +264,27 @@ class WorkflowTests(unittest.TestCase):
 
         # Test Subsumption
         props = [
-            {'id': 'p1-1', 'kind': 'PATIENT_NAME', 'text': 'TRINH VAN HUONG', 'rects': [[100, 50, 200, 70]], 'selected': True},
-            {'id': 'p1-2', 'kind': 'HEALTHCARE_STAFF_NAME', 'text': 'VAN HUONG', 'rects': [[130, 50, 200, 70]], 'selected': True},
-            {'id': 'p1-3', 'kind': 'ADDRESS_VN', 'text': 'Xa Van Loc', 'rects': [[100, 100, 180, 120]], 'selected': True},
+            {
+                'id': 'p1-1',
+                'kind': 'PATIENT_NAME',
+                'text': 'TRINH VAN HUONG',
+                'rects': [[100, 50, 200, 70]],
+                'selected': True,
+            },
+            {
+                'id': 'p1-2',
+                'kind': 'HEALTHCARE_STAFF_NAME',
+                'text': 'VAN HUONG',
+                'rects': [[130, 50, 200, 70]],
+                'selected': True,
+            },
+            {
+                'id': 'p1-3',
+                'kind': 'ADDRESS_VN',
+                'text': 'Xa Van Loc',
+                'rects': [[100, 100, 180, 120]],
+                'selected': True,
+            },
         ]
         subsumed = merge_and_subsume_proposals(props)
         # Different field types retain their review identities even when nested.
@@ -227,4 +294,6 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn('Xa Van Loc', texts)
         doc.close()
 
-if __name__=='__main__':unittest.main()
+
+if __name__ == '__main__':
+    unittest.main()

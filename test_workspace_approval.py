@@ -18,7 +18,16 @@ from delivery import init_desktop_workspace
 from test_batch_manage import simulate_python_310
 from test_queue_qc_improvements import Fixture, make_pdf
 
-SECRET_FINDINGS = [dict(id='f1', page=1, kind='PATIENT_NAME', text='SECRET NAME', rects=[[30, 40, 200, 55]], reason='visible_output_candidate')]
+SECRET_FINDINGS = [
+    dict(
+        id='f1',
+        page=1,
+        kind='PATIENT_NAME',
+        text='SECRET NAME',
+        rects=[[30, 40, 200, 55]],
+        reason='visible_output_candidate',
+    )
+]
 
 
 class WorkspaceFixture(Fixture):
@@ -55,14 +64,20 @@ class WorkspaceIssuesTests(WorkspaceFixture):
     def test_blocked_first_no_text_running_counted(self):
         info = batch.workspace_issues(self.db, self.data_root)
         self.assertEqual(info['files'][0]['id'], self.ids['b'])
-        self.assertEqual(info['files'][0]['issues'], [dict(id='f1', page=1, kind='PATIENT_NAME', reason='visible_output_candidate')])
-        self.assertEqual((info['counts']['BLOCKED'], info['counts']['RUNNING'], info['counts']['READY_TO_APPROVE']), (1, 1, 1))
+        self.assertEqual(
+            info['files'][0]['issues'], [dict(id='f1', page=1, kind='PATIENT_NAME', reason='visible_output_candidate')]
+        )
+        self.assertEqual(
+            (info['counts']['BLOCKED'], info['counts']['RUNNING'], info['counts']['READY_TO_APPROVE']), (1, 1, 1)
+        )
         self.assertNotIn('SECRET', json.dumps(info, ensure_ascii=False))
 
     def test_digest_changes_when_a_warning_is_resolved(self):
         before = batch.workspace_issues(self.db, self.data_root)['digest']
         rev = engine.approve_all_pages(self.review_dir(self.ids['b']))['revision']
-        batch.resolve_finding(self.db, self.ids['b'], expected_revision=rev, finding_id='f1', reason='Đã xem vùng', reviewer='BS A')
+        batch.resolve_finding(
+            self.db, self.ids['b'], expected_revision=rev, finding_id='f1', reason='Đã xem vùng', reviewer='BS A'
+        )
         self.assertNotEqual(batch.workspace_issues(self.db, self.data_root)['digest'], before)
         self.assertEqual(self.entry(self.ids['b'])['category'], 'APPROVED')
 
@@ -99,7 +114,10 @@ class WorkspaceIssuesTests(WorkspaceFixture):
 
     def test_patterns_group_same_kind_and_reason(self):
         self.block(self.ids['a'])
-        self.assertEqual(batch.workspace_issues(self.db, self.data_root)['patterns'], [dict(kind='PATIENT_NAME', reason='visible_output_candidate', files=2)])
+        self.assertEqual(
+            batch.workspace_issues(self.db, self.data_root)['patterns'],
+            [dict(kind='PATIENT_NAME', reason='visible_output_candidate', files=2)],
+        )
 
     def test_rows_outside_data_root_are_ignored(self):
         batch.enqueue(self.db, [make_pdf(self.root / 'other' / 'x.pdf')])
@@ -124,11 +142,17 @@ class WorkspaceIssuesTests(WorkspaceFixture):
         self.assertEqual((self.entry(ident)['category'], self.entry(ident)['scan_pages']), ('READY_TO_APPROVE', []))
         self.block(ident)
         pix = fitz.Pixmap(batch.issue_crop_png(self.db, ident, 'f1'))
-        red = [(x, y) for y in range(pix.height) for x in range(pix.width)
-               if pix.pixel(x, y)[0] > 200 and pix.pixel(x, y)[1] < 100]
+        red = [
+            (x, y)
+            for y in range(pix.height)
+            for x in range(pix.width)
+            if pix.pixel(x, y)[0] > 200 and pix.pixel(x, y)[1] < 100
+        ]
         self.assertTrue(red)
         # The 170x15 pt box stays wide in display coordinates; an underotated draw would stand upright.
-        self.assertGreater(max(x for x, _ in red) - min(x for x, _ in red), 4 * (max(y for _, y in red) - min(y for _, y in red)))
+        self.assertGreater(
+            max(x for x, _ in red) - min(x for x, _ in red), 4 * (max(y for _, y in red) - min(y for _, y in red))
+        )
 
     def add_scan(self, name, image=None, text=''):
         """A processed one-page file (500x300 pt) with no warnings."""
@@ -153,6 +177,7 @@ class WorkspaceIssuesTests(WorkspaceFixture):
     def forget_scan_rules(self, ident):
         """As if prepared before the scan rules (dot18): the page has no scan_mode; QC still matches the review."""
         from output_qc import content_digest
+
         review = engine.ensure_job(self.review_dir(ident))
         for page in review['pages']:
             page.pop('scan_mode', None)
@@ -192,7 +217,8 @@ class ApproveWorkspaceTests(WorkspaceFixture):
         return batch.workspace_issues(self.db, self.data_root)
 
     def approve(self, info, **kw):
-        args = dict(reviewer='BS A', consent=True, digest=info['digest'], report_dir=self.data_root.parent); args.update(kw)
+        args = dict(reviewer='BS A', consent=True, digest=info['digest'], report_dir=self.data_root.parent)
+        args.update(kw)
         return batch.approve_workspace(self.db, self.data_root, **args)
 
     def labels(self):
@@ -204,25 +230,31 @@ class ApproveWorkspaceTests(WorkspaceFixture):
     def test_consent_and_reviewer_are_required(self):
         info = self.ready()
         for kw in (dict(consent=False), dict(consent='yes'), dict(reviewer=' '), dict(reviewer=None)):
-            with self.assertRaisesRegex(ValueError, 'Phải tích đồng ý'): self.approve(info, **kw)
+            with self.assertRaisesRegex(ValueError, 'Phải tích đồng ý'):
+                self.approve(info, **kw)
 
     def test_running_files_block_approval(self):
         info = batch.workspace_issues(self.db, self.data_root)
-        with self.assertRaisesRegex(ValueError, 'Còn 1 file đang xử lý'): self.approve(info)
+        with self.assertRaisesRegex(ValueError, 'Còn 1 file đang xử lý'):
+            self.approve(info)
 
     def test_nothing_to_approve_is_refused(self):
         self.ready()
-        with batch._db(self.db) as con: con.execute("UPDATE jobs SET state='FAILED'")
+        with batch._db(self.db) as con:
+            con.execute("UPDATE jobs SET state='FAILED'")
         with self.assertRaisesRegex(ValueError, 'Không có file nào để duyệt'):
             self.approve(batch.workspace_issues(self.db, self.data_root))
 
     def test_approval_accepts_warnings_releases_and_labels_honestly(self):
-        info = self.ready(); out = self.approve(info)
+        info = self.ready()
+        out = self.approve(info)
         self.assertEqual(out['approved'], 3)
         self.assertEqual([(f['id'], f['accepted']) for f in out['accepted_files']], [(self.ids['b'], 1)])
         report = Path(out['report']).read_text(encoding='utf8')
         self.assertTrue(report.startswith('# Danh sách cảnh báo đã đồng ý\n'))
-        self.assertIn('BS A', report); self.assertIn('tr.1 PATIENT_NAME', report); self.assertNotIn('SECRET', report)
+        self.assertIn('BS A', report)
+        self.assertIn('tr.1 PATIENT_NAME', report)
+        self.assertNotIn('SECRET', report)
         self.assertIn(info['digest'], report)
         self.assertEqual(batch.get_job(self.db, self.ids['b'])['result']['approval']['accepted'], 1)
         res = batch.release_folder(self.db, [str(self.data_root)], self.root / 'out')
@@ -230,10 +262,14 @@ class ApproveWorkspaceTests(WorkspaceFixture):
         folder = Path(res['exported'][0]['output']).parent
         manifest = json.loads((folder / 'manifest.json').read_text(encoding='utf8'))
         status = {Path(m['file']).name: m['qc_status'] for m in manifest['files']}
-        self.assertEqual(status, {'a.pdf': 'WORKSPACE_APPROVED', 'b.pdf': 'ACCEPTED_WARNINGS', 'c.pdf': 'WORKSPACE_APPROVED'})
+        self.assertEqual(
+            status, {'a.pdf': 'WORKSPACE_APPROVED', 'b.pdf': 'ACCEPTED_WARNINGS', 'c.pdf': 'WORKSPACE_APPROVED'}
+        )
         qc = json.loads((folder / 'qc.json').read_text(encoding='utf8'))['files']
-        self.assertEqual({(q['status'], q['approved_by']) for q in qc},
-                         {('WORKSPACE_APPROVED', 'BS A'), ('ACCEPTED_WARNINGS', 'BS A')})
+        self.assertEqual(
+            {(q['status'], q['approved_by']) for q in qc},
+            {('WORKSPACE_APPROVED', 'BS A'), ('ACCEPTED_WARNINGS', 'BS A')},
+        )
         self.assertEqual({(q['human_reviewed_pages'], q['approved_pages']) for q in qc}, {(0, 1)})
         self.assertNotIn('SECRET', json.dumps(out, ensure_ascii=False))
 
@@ -258,7 +294,8 @@ class ApproveWorkspaceTests(WorkspaceFixture):
 
     def test_only_unseen_scan_files_left_is_refused_with_the_reason(self):
         self.ready()
-        with batch._db(self.db) as con: con.execute("UPDATE jobs SET state='FAILED'")
+        with batch._db(self.db) as con:
+            con.execute("UPDATE jobs SET state='FAILED'")
         with patch.object(batch, '_workspace_snapshot', wraps=batch._workspace_snapshot) as snap:
             info = batch.workspace_issues(self.db, self.data_root)
             files = [dict(f, category='NEEDS_EYE', scan_pages=[1]) for f in info['files']]
@@ -290,8 +327,10 @@ class ApproveWorkspaceTests(WorkspaceFixture):
         self.assertIn('Cảnh báo đã thay đổi trong lúc duyệt; xem lại danh sách', refused)
 
     def test_second_approval_with_old_digest_is_refused(self):
-        info = self.ready(); self.approve(info)
-        with self.assertRaisesRegex(ValueError, 'đã thay đổi'): self.approve(info)
+        info = self.ready()
+        self.approve(info)
+        with self.assertRaisesRegex(ValueError, 'đã thay đổi'):
+            self.approve(info)
 
     def test_second_approval_does_not_forget_accepted_warnings(self):
         self.approve(self.ready())
@@ -325,7 +364,9 @@ class ApproveWorkspaceTests(WorkspaceFixture):
     def test_release_without_a_marker_is_still_human_reviewed(self):
         engine.approve_all_pages(self.review_dir(self.ids['a']))
         manifest, qc = self.release_one(self.ids['a'])
-        self.assertEqual((manifest['qc_status'], qc['status'], qc['human_reviewed_pages']), ('HUMAN_REVIEWED', 'HUMAN_REVIEWED', 1))
+        self.assertEqual(
+            (manifest['qc_status'], qc['status'], qc['human_reviewed_pages']), ('HUMAN_REVIEWED', 'HUMAN_REVIEWED', 1)
+        )
         self.assertNotIn('approved_pages', qc)
 
     def test_content_edit_after_bulk_approval_is_labelled_edited(self):
@@ -338,7 +379,9 @@ class ApproveWorkspaceTests(WorkspaceFixture):
 
         def run():
             with patch('output_qc.ocr_pdf_pages', return_value=ocr):
-                batch.finish_worker(self.db, ident, batch_worker.process_job(batch.claim_next(self.db), ocr_workers=1, render_workers=1))
+                batch.finish_worker(
+                    self.db, ident, batch_worker.process_job(batch.claim_next(self.db), ocr_workers=1, render_workers=1)
+                )
 
         ident = batch.enqueue(self.db, [source])[0]
         run()
@@ -350,7 +393,10 @@ class ApproveWorkspaceTests(WorkspaceFixture):
         batch.reprocess_job(self.db, ident, expected_revision=review['revision'])
         run()
         manifest, qc = self.release_one(ident)
-        self.assertEqual((manifest['qc_status'], qc['status'], qc['human_reviewed_pages']), ('BULK_THEN_EDITED', 'BULK_THEN_EDITED', 0))
+        self.assertEqual(
+            (manifest['qc_status'], qc['status'], qc['human_reviewed_pages']),
+            ('BULK_THEN_EDITED', 'BULK_THEN_EDITED', 0),
+        )
         self.assertNotIn('approved_by', qc)
 
     def untouched(self, ident):
@@ -440,14 +486,24 @@ class ApproveWorkspaceTests(WorkspaceFixture):
             out = self.approve(info)
         self.assertEqual(out['approved'], 2)
         self.assertEqual(out['accepted_files'], [])
-        self.assertEqual(out['skipped'], [dict(id=self.ids['b'], source_name='b.pdf',
-                                               reason='Cảnh báo đã thay đổi trong lúc duyệt; xem lại danh sách')])
+        self.assertEqual(
+            out['skipped'],
+            [
+                dict(
+                    id=self.ids['b'],
+                    source_name='b.pdf',
+                    reason='Cảnh báo đã thay đổi trong lúc duyệt; xem lại danh sách',
+                )
+            ],
+        )
         job_dir = self.review_dir(self.ids['b']).parent
         self.assertFalse((job_dir / 'decisions_private.json').exists())
         self.assertFalse((job_dir / 'workspace_approval_private.json').exists())
 
     def test_new_warning_after_snapshot_skips_the_file(self):
-        self.changed_after_snapshot(lambda: self.block(self.ids['b'], findings=SECRET_FINDINGS + [{**SECRET_FINDINGS[0], 'id': 'f2'}]))
+        self.changed_after_snapshot(
+            lambda: self.block(self.ids['b'], findings=SECRET_FINDINGS + [{**SECRET_FINDINGS[0], 'id': 'f2'}])
+        )
         self.assertEqual([i['id'] for i in self.entry(self.ids['b'])['issues']], ['f1', 'f2'])
 
     def test_replaced_pdf_after_snapshot_skips_the_file(self):
@@ -460,7 +516,8 @@ class ApproveWorkspaceTests(WorkspaceFixture):
 
     def test_failed_file_is_skipped_and_named(self):
         info = self.ready()
-        with batch._db(self.db) as con: con.execute("UPDATE jobs SET state='FAILED' WHERE id=?", (self.ids['a'],))
+        with batch._db(self.db) as con:
+            con.execute("UPDATE jobs SET state='FAILED' WHERE id=?", (self.ids['a'],))
         out = self.approve(batch.workspace_issues(self.db, self.data_root))
         self.assertEqual([s['id'] for s in out['skipped']], [self.ids['a']])
         self.assertIn('## Không duyệt', Path(out['report']).read_text(encoding='utf8'))
@@ -468,10 +525,11 @@ class ApproveWorkspaceTests(WorkspaceFixture):
 
 class ReleaseRobustnessTests(WorkspaceFixture):
     """Export edge cases found by the 2026-12-09 functional test (synthetic PDFs only)."""
+
     approve = ApproveWorkspaceTests.approve
 
     def approved(self):
-        while (row := batch.claim_next(self.db)):
+        while row := batch.claim_next(self.db):
             batch.finish_worker(self.db, row['id'], self.process(row))
         info = batch.workspace_issues(self.db, self.data_root)
         return self.approve(info)
@@ -481,6 +539,7 @@ class ReleaseRobustnessTests(WorkspaceFixture):
 
     def test_loose_pdf_in_data_root_goes_beside_the_patient_folders(self):
         from delivery import preclone_patient_folders
+
         loose = make_pdf(self.data_root / 'loose.pdf', 'Phieu le')
         pre = preclone_patient_folders([self.data_root], self.dest(), data_root=self.data_root)
         batch.enqueue(self.db, [loose], target_folders=pre['mappings'])
@@ -506,10 +565,12 @@ class ReleaseRobustnessTests(WorkspaceFixture):
         self.add_processed(make_pdf(other / 'x.pdf', 'Phieu x'))
         self.approve(batch.workspace_issues(self.db, self.data_root))
         out, real = self.root / 'out', batch.shutil.copyfile
+
         def flaky(src, dst, *a, **k):
             if '.pending_' in str(dst) and Path(dst).name == 'x.pdf':  # second patient's file
                 raise OSError(13, 'simulated lock')
             return real(src, dst, *a, **k)
+
         with patch('shutil.copyfile', flaky), self.assertRaises(OSError):
             batch.release_folder(self.db, [str(self.data_root)], out)
         self.assertTrue(batch.get_job(self.db, self.ids['a'])['result'].get('release'))
@@ -532,6 +593,7 @@ class ReleaseRobustnessTests(WorkspaceFixture):
     @unittest.skipUnless(os.name == 'nt', 'the path limit is a Windows rule')
     def test_overlong_path_is_refused_before_creating_folders_and_says_how_much_to_cut(self):
         import re
+
         self.approved()
         dest = self.long_dest(270)
         with self.assertRaises(ValueError) as ctx:
@@ -559,7 +621,9 @@ class ReleaseRobustnessTests(WorkspaceFixture):
     @unittest.skipUnless(os.name == 'nt', 'the path limit is a Windows rule')
     def test_collision_copy_name_that_overflows_is_refused_without_touching_the_first_export(self):
         self.approved()
-        first = batch.release_folder(self.db, [str(self.data_root)], self.long_dest(251))  # folder 245 characters: just fits
+        first = batch.release_folder(
+            self.db, [str(self.data_root)], self.long_dest(251)
+        )  # folder 245 characters: just fits
         folder = Path(first['directory'])
         before = sorted(p.name for p in folder.iterdir())
         with self.assertRaises(ValueError) as ctx:
@@ -571,7 +635,10 @@ class ReleaseRobustnessTests(WorkspaceFixture):
     def test_releasing_the_same_file_twice_reuses_the_hand_over(self):
         self.approved()
         with batch._db(self.db) as con:
-            con.execute('UPDATE jobs SET target_folder=? WHERE id=?', (str(self.dest() / '9900000001_NGUYEN_VAN_A'), self.ids['a']))
+            con.execute(
+                'UPDATE jobs SET target_folder=? WHERE id=?',
+                (str(self.dest() / '9900000001_NGUYEN_VAN_A'), self.ids['a']),
+            )
         rev = json.loads((self.review_dir(self.ids['a']) / 'review.json').read_text(encoding='utf8'))['revision']
         first = batch.release_job(self.db, self.ids['a'], expected_revision=rev, destination=self.root / 'delivered')
         again = batch.release_job(self.db, self.ids['a'], expected_revision=rev, destination=self.root / 'delivered')
@@ -580,6 +647,7 @@ class ReleaseRobustnessTests(WorkspaceFixture):
 
     def test_sub_folders_inside_a_patient_folder_are_kept(self):
         from delivery import preclone_patient_folders
+
         nested = make_pdf(self.folder / 'Phieu' / 'a.pdf', 'Phieu long')
         pre = preclone_patient_folders([self.data_root], self.dest(), data_root=self.data_root)
         batch.enqueue(self.db, [nested], target_folders=pre['mappings'])
@@ -639,7 +707,9 @@ class WorkspaceHttpTests(unittest.TestCase):
         status, _, body = self.get('/batch/workspace_issues')
         self.assertEqual((status, json.loads(body)['files']), (200, []))
         with patch('batch.issue_crop_png', return_value=b'\x89PNG') as crop:
-            self.assertEqual(self.get('/batch/issue_crop?queue_id=q&finding_id=unreadable%3A1'), (200, 'image/png', b'\x89PNG'))
+            self.assertEqual(
+                self.get('/batch/issue_crop?queue_id=q&finding_id=unreadable%3A1'), (200, 'image/png', b'\x89PNG')
+            )
         self.assertEqual(crop.call_args.args[1:], ('q', 'unreadable:1'))
         status, ctype, body = self.get('/batch/issue_crop?queue_id=bad&finding_id=f1')
         self.assertEqual((status, ctype), (400, 'application/json'))

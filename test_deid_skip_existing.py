@@ -1,4 +1,5 @@
 """Workspace mode only takes and exports what Data_Deidentified does not hold yet (synthetic PDFs only)."""
+
 import hashlib
 import http.client
 import json
@@ -62,7 +63,9 @@ class DeidIndexTests(unittest.TestCase):
         touch(self.dd / '.pending_x' / 'c.pdf')
         touch(self.dd / 'loose.pdf')
         idx = index_deidentified(self.dd)
-        self.assertEqual(idx['files'], {deid_key(k) for k in ('BN_01/a.pdf', 'BN_01/Phiếu/b.PDF', 'BN_01_Copy1/a.pdf', 'loose.pdf')})
+        self.assertEqual(
+            idx['files'], {deid_key(k) for k in ('BN_01/a.pdf', 'BN_01/Phiếu/b.PDF', 'BN_01_Copy1/a.pdf', 'loose.pdf')}
+        )
         self.assertEqual(idx['folders'], {deid_key(k) for k in ('BN_01', 'BN_01/Phiếu', 'BN_02', 'BN_01_Copy1')})
 
     @unittest.skipUnless(os.name == 'nt', 'junctions are a Windows feature')
@@ -109,15 +112,28 @@ class PlanRootSourcesTests(unittest.TestCase):
         touch(self.data_root / 'NO_PDF' / 'ghi_chu.txt', b'x')
         plan = self.plan()
         status = {f['name']: f['status'] for f in plan['folders']}
-        self.assertEqual(status, {'DONE': 'DONE', 'EMPTY_1': 'EMPTY_TARGET', 'EMPTY_2': 'EMPTY_TARGET', 'NEW_1': 'NEW',
-                                  'NO_PDF': 'NO_PDF', 'PART': 'PARTIAL'})
+        self.assertEqual(
+            status,
+            {
+                'DONE': 'DONE',
+                'EMPTY_1': 'EMPTY_TARGET',
+                'EMPTY_2': 'EMPTY_TARGET',
+                'NEW_1': 'NEW',
+                'NO_PDF': 'NO_PDF',
+                'PART': 'PARTIAL',
+            },
+        )
         self.assertEqual([f['name'] for f in plan['folders']], sorted(status))
         part = self.by_name(plan)['PART']
         self.assertEqual((part['total'], part['existing'], part['missing']), (2, 1, 1))
-        self.assertEqual(plan['counts'], dict(NEW=1, EMPTY_TARGET=2, PARTIAL=1, DONE=1, NO_PDF=1,
-                                              new_files=4, existing_files=2, total_files=6))
-        self.assertEqual(sorted(p.relative_to(self.data_root).as_posix() for p in plan['new_sources']),
-                         ['EMPTY_1/a.pdf', 'EMPTY_2/a.pdf', 'NEW_1/a.pdf', 'PART/b.pdf'])
+        self.assertEqual(
+            plan['counts'],
+            dict(NEW=1, EMPTY_TARGET=2, PARTIAL=1, DONE=1, NO_PDF=1, new_files=4, existing_files=2, total_files=6),
+        )
+        self.assertEqual(
+            sorted(p.relative_to(self.data_root).as_posix() for p in plan['new_sources']),
+            ['EMPTY_1/a.pdf', 'EMPTY_2/a.pdf', 'NEW_1/a.pdf', 'PART/b.pdf'],
+        )
         self.assertEqual(plan['data_root'], str(self.data_root))
         self.assertEqual(plan['data_deidentified'], str(self.dd))
 
@@ -146,7 +162,9 @@ class PlanRootSourcesTests(unittest.TestCase):
         self.src('BN/a.pdf')
         touch(self.dd / 'BN' / 'Phieu' / 'a.pdf')
         folder = self.plan()['folders'][0]
-        self.assertEqual((folder['status'], folder['total'], folder['existing'], folder['missing']), ('PARTIAL', 2, 1, 1))
+        self.assertEqual(
+            (folder['status'], folder['total'], folder['existing'], folder['missing']), ('PARTIAL', 2, 1, 1)
+        )
 
     def test_destination_folder_with_other_pdfs_is_partial_not_new(self):
         self.src('BN/a.pdf')
@@ -228,10 +246,14 @@ class ReleaseSkipExistingTests(ReleaseFixture):
         self.assertEqual(len(res['already']), 3)
         self.assertEqual({a['id'] for a in res['already']}, set(self.ids.values()))
         self.assertTrue(all(a['stale'] is False for a in res['already']))
-        self.assertEqual(Path(next(a for a in res['already'] if a['id'] == self.ids['BN_02/a.pdf'])['target']),
-                         self.dd / 'BN_02' / 'a.pdf')
+        self.assertEqual(
+            Path(next(a for a in res['already'] if a['id'] == self.ids['BN_02/a.pdf'])['target']),
+            self.dd / 'BN_02' / 'a.pdf',
+        )
         # The UI lists "BN_02/a.pdf", not just "a.pdf": the same file name exists in every patient folder.
-        self.assertEqual(sorted(a['rel'] for a in res['already']), sorted(['BN_01/a.pdf', 'BN_01/b.pdf', 'BN_02/a.pdf']))
+        self.assertEqual(
+            sorted(a['rel'] for a in res['already']), sorted(['BN_01/a.pdf', 'BN_01/b.pdf', 'BN_02/a.pdf'])
+        )
         self.assertEqual(self.copies(), [])
 
     def test_a_deleted_file_is_written_back_beside_its_untouched_neighbour(self):
@@ -274,8 +296,10 @@ class ReleaseSkipExistingTests(ReleaseFixture):
             con.execute("UPDATE jobs SET state='NEEDS_REVIEW' WHERE id=?", (self.ids['BN_01/a.pdf'],))
         res = self.release(skip_existing=True)
         self.assertEqual(res['exported'], [])
-        self.assertEqual(sorted((a['id'], a['stale']) for a in res['already']),
-                         sorted((i, i == self.ids['BN_01/a.pdf']) for i in self.ids.values()))
+        self.assertEqual(
+            sorted((a['id'], a['stale']) for a in res['already']),
+            sorted((i, i == self.ids['BN_01/a.pdf']) for i in self.ids.values()),
+        )
         self.assertEqual({a['id']: a['state'] for a in res['already']}[self.ids['BN_01/a.pdf']], 'NEEDS_REVIEW')
 
     def test_a_folder_in_another_unicode_form_gets_no_twin_and_keeps_its_sub_folders(self):
@@ -347,8 +371,10 @@ class ReplacedSourceTests(ReleaseFixture):
     def test_an_export_left_behind_by_a_replaced_source_is_flagged(self):
         self.replace()
         res = self.release(skip_existing=True)
-        self.assertEqual({a['id']: (a['stale'], a['source_changed']) for a in res['already']},
-                         {i: (i == self.old, i == self.old) for i in self.ids.values()})
+        self.assertEqual(
+            {a['id']: (a['stale'], a['source_changed']) for a in res['already']},
+            {i: (i == self.old, i == self.old) for i in self.ids.values()},
+        )
         entry = self.listed()[self.old]
         self.assertEqual(entry['category'], 'NOT_EXPORTABLE')
         self.assertIn('đã đổi nội dung', entry['reason'])
@@ -358,14 +384,18 @@ class ReplacedSourceTests(ReleaseFixture):
         new = self.add('BN_02', 'a.pdf', 'Phieu BAN MOI')
         self.assertNotEqual(new, self.old)
         res = self.release(skip_existing=True)
-        self.assertEqual([(a['id'], a['source_changed']) for a in res['already'] if a['rel'] == 'BN_02/a.pdf'],
-                         [(new, True)], 'one entry for the file, and it says the destination holds the old content')
+        self.assertEqual(
+            [(a['id'], a['source_changed']) for a in res['already'] if a['rel'] == 'BN_02/a.pdf'],
+            [(new, True)],
+            'one entry for the file, and it says the destination holds the old content',
+        )
         self.assertNotIn(self.old, self.listed(), 'the replaced row no longer waits in the workspace list')
         self.out.unlink()
         res = self.release(skip_existing=True)
         self.assertEqual(([e['id'] for e in res['exported']], res['pending']), ([new], []))
-        self.assertEqual([p.relative_to(self.dd).as_posix() for p in self.dd.rglob('a.pdf') if 'BN_02' in p.parts],
-                         ['BN_02/a.pdf'])
+        self.assertEqual(
+            [p.relative_to(self.dd).as_posix() for p in self.dd.rglob('a.pdf') if 'BN_02' in p.parts], ['BN_02/a.pdf']
+        )
         self.assertEqual([f['case_id'] for f in self.manifest('BN_02')], ['CASE_' + new[:16]])
 
     def test_putting_the_first_content_back_makes_the_first_row_current_again(self):
@@ -420,7 +450,7 @@ class SkipExistingHttpTests(unittest.TestCase):
         return ws
 
     def process_all(self):
-        while (row := batch.claim_next(self.db)):
+        while row := batch.claim_next(self.db):
             with patch('output_qc.ocr_pdf_pages', return_value={1: ('Clinical C34 / Glucose 5.2', [])}):
                 res = batch_worker.process_job(row, ocr_workers=1, render_workers=1)
             batch.finish_worker(self.db, row['id'], res)
@@ -442,7 +472,10 @@ class SkipExistingHttpTests(unittest.TestCase):
         status, plan = self.post('/batch/scan_root', {})
         self.assertEqual(status, 200)
         self.assertNotIn('new_sources', plan)
-        self.assertEqual((plan['counts']['NEW'], plan['counts']['DONE'], plan['counts']['new_files'], plan['counts']['total_files']), (1, 1, 1, 2))
+        self.assertEqual(
+            (plan['counts']['NEW'], plan['counts']['DONE'], plan['counts']['new_files'], plan['counts']['total_files']),
+            (1, 1, 1, 2),
+        )
         self.assertEqual(plan['queued'], 0)
         self.assertEqual(plan['data_root'], str(self.data_root))
         self.assertEqual(batch.list_jobs(self.db), [], 'a preview adds nothing to the queue')
@@ -468,7 +501,10 @@ class SkipExistingHttpTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(len(res['ids']), 2)
         jobs = batch.list_jobs(self.db)
-        self.assertEqual([Path(j['source_path']) for j in jobs], [self.data_root / 'BN_01' / 'b.pdf', self.data_root / 'BN_03' / 'a.pdf'])
+        self.assertEqual(
+            [Path(j['source_path']) for j in jobs],
+            [self.data_root / 'BN_01' / 'b.pdf', self.data_root / 'BN_03' / 'a.pdf'],
+        )
         self.assertEqual(res['scan']['counts']['new_files'], 2)
         self.assertEqual(res['scan']['counts']['DONE'], 1)
         self.assertNotIn('new_sources', res['scan'])
@@ -520,7 +556,9 @@ class SkipExistingHttpTests(unittest.TestCase):
         self.assertEqual(plan['changed'], ['BN_01/a.pdf'])
         (self.dd / 'BN_01' / 'a.pdf').unlink()
         _, plan = self.post('/batch/scan_root', {})
-        self.assertEqual((plan['changed'], plan['counts']['new_files'], plan['queued'], plan['queued_ready']), ([], 1, 0, 0))
+        self.assertEqual(
+            (plan['changed'], plan['counts']['new_files'], plan['queued'], plan['queued_ready']), ([], 1, 0, 0)
+        )
         _, res = self.post('/batch/enqueue', {'paths': ['x'], 'skip_existing': True})
         self.assertEqual(len(batch.list_jobs(self.db)), 2)
         self.assertEqual(batch.get_job(self.db, res['ids'][0])['state'], 'QUEUED')
@@ -545,7 +583,9 @@ class SkipExistingHttpTests(unittest.TestCase):
         touch(self.dd / 'BN_01' / 'a.pdf')
         status, res = self.post('/batch/enqueue', {'paths': [str(self.data_root)]})
         self.assertEqual((status, len(res['ids']), self.counts(res), 'scan' in res), (200, 1, (1, 0, 1), False))
-        self.assertEqual([Path(j['source_path']) for j in batch.list_jobs(self.db)], [self.data_root / 'BN_02' / 'a.pdf'])
+        self.assertEqual(
+            [Path(j['source_path']) for j in batch.list_jobs(self.db)], [self.data_root / 'BN_02' / 'a.pdf']
+        )
 
     def test_plain_enqueue_twice_adds_no_second_row_and_counts_queued(self):
         self.workspace()

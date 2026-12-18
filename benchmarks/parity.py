@@ -1,8 +1,9 @@
 """Redaction-output parity: record what is masked on a synthetic corpus, then diff two recordings.
 
-    parity.py snapshot OUT.json     build the corpus, prepare + draft-export every case, write OUT.json
-    parity.py compare A.json B.json print PARITY OK (exit 0) or every difference (exit 1)
+parity.py snapshot OUT.json     build the corpus, prepare + draft-export every case, write OUT.json
+parity.py compare A.json B.json print PARITY OK (exit 0) or every difference (exit 1)
 """
+
 import hashlib
 import json
 import sys
@@ -14,17 +15,35 @@ sys.path.insert(0, str(ROOT))
 from benchmarks.benchmark_workflow import build_pdf  # noqa: E402
 
 # Same (pages, kind) as benchmark_workflow.main; 'case' is a folder of 50 two-page files.
-CASES = {'native10': (10, 'native'), 'scan50': (50, 'scan'), 'mixed10': (10, 'mixed'), 'vector20': (20, 'vector'),
-         'case50': (100, 'case'), 'watermark10': (10, 'watermark'), 'largephoto2': (2, 'largephoto')}
+CASES = {
+    'native10': (10, 'native'),
+    'scan50': (50, 'scan'),
+    'mixed10': (10, 'mixed'),
+    'vector20': (20, 'vector'),
+    'case50': (100, 'case'),
+    'watermark10': (10, 'watermark'),
+    'largephoto2': (2, 'largephoto'),
+}
 
 
 def _record(job, output_pdf):
     import fitz
+
     review = json.loads((Path(job) / 'review.json').read_text(encoding='utf8'))
-    pages = [{'page': p['page'],
-              'proposals': sorted(([q['kind'], q.get('rule', ''), [round(v, 2) for v in r], q['selected']]
-                                   for q in p['proposals'] for r in q['rects']), key=json.dumps)}
-             for p in review['pages']]
+    pages = [
+        {
+            'page': p['page'],
+            'proposals': sorted(
+                (
+                    [q['kind'], q.get('rule', ''), [round(v, 2) for v in r], q['selected']]
+                    for q in p['proposals']
+                    for r in q['rects']
+                ),
+                key=json.dumps,
+            ),
+        }
+        for p in review['pages']
+    ]
     with fitz.open(output_pdf) as out:
         rasters = [hashlib.sha256(pg.get_pixmap(dpi=72, alpha=False).samples).hexdigest() for pg in out]
     return {'pages': pages, 'raster_sha256': rasters}
@@ -32,6 +51,7 @@ def _record(job, output_pdf):
 
 def snapshot(out):
     import engine  # Task 10 moves this import
+
     result = {}
     with tempfile.TemporaryDirectory(prefix='hmu_parity_') as temp:
         temp = Path(temp)
@@ -68,7 +88,9 @@ def compare(a, b):
         for n in sorted(pa.keys() | pb.keys()):
             if pa.get(n) != pb.get(n):
                 sa, sb = ({json.dumps(x) for x in (p.get(n) or [])} for p in (pa, pb))
-                diffs.append(f'{key} page {n}: proposals differ; only in A {sorted(sa - sb)}; only in B {sorted(sb - sa)}')
+                diffs.append(
+                    f'{key} page {n}: proposals differ; only in A {sorted(sa - sb)}; only in B {sorted(sb - sa)}'
+                )
         ra, rb = left[key]['raster_sha256'], right[key]['raster_sha256']
         if len(ra) != len(rb):
             diffs.append(f'{key}: output has {len(ra)} pages in A, {len(rb)} in B')

@@ -1,4 +1,5 @@
 """Duyệt cả ca (Ca đang mở): duyệt mọi trang của các file trong một ca thư mục sau khi người duyệt xem danh sách."""
+
 import hashlib
 import json
 from pathlib import Path
@@ -14,12 +15,17 @@ CATEGORIES = ('READY_TO_APPROVE', 'NEEDS_EYE', 'APPROVED')
 def _scan_pages(job: Path, review: dict) -> list:
     """Pages a person has not approved that look like scans/photos (same rule as the workspace approval, batch.py)."""
     import fitz
+
     job = Path(job)
     with fitz.open(job / 'working_private.pdf') as doc:
         return [
-            pn for pn, page in enumerate(doc, 1)
-            if not review['pages'][pn - 1].get('reviewed') and review['pages'][pn - 1].get('scan_mode') != 'FULL_MASK'
-            and deid_rules.is_scan_page(page, json.loads((job / 'analysis_private' / f'{pn}.json').read_text(encoding='utf8'))['native_length'])
+            pn
+            for pn, page in enumerate(doc, 1)
+            if not review['pages'][pn - 1].get('reviewed')
+            and review['pages'][pn - 1].get('scan_mode') != 'FULL_MASK'
+            and deid_rules.is_scan_page(
+                page, json.loads((job / 'analysis_private' / f'{pn}.json').read_text(encoding='utf8'))['native_length']
+            )
         ]
 
 
@@ -42,15 +48,28 @@ def case_summary(owner: Path) -> dict:
             review = engine.ensure_job(job)
             unreviewed = sum(not p.get('reviewed') for p in review['pages'])
             scans = _scan_pages(job, review) if unreviewed else []
-        files.append(dict(
-            index=item['index'], name=item['source_name'], job_id=review['job_id'], revision=review['revision'],
-            pages=len(review['pages']), unreviewed=unreviewed, scan_pages=scans,
-            unselected=sum(not q.get('selected') for p in review['pages'] for q in p.get('proposals', [])),
-            category='APPROVED' if not unreviewed else 'NEEDS_EYE' if scans else 'READY_TO_APPROVE'))
-    signature = sorted(([f['index'], f['job_id'], f['revision'], f['unreviewed'], f['scan_pages'], f['category']] for f in files),
-                       key=lambda s: str(s[0]))
-    return dict(digest=hashlib.sha256(json.dumps(signature).encode()).hexdigest(),
-                counts={c: sum(f['category'] == c for f in files) for c in CATEGORIES}, files=files)
+        files.append(
+            dict(
+                index=item['index'],
+                name=item['source_name'],
+                job_id=review['job_id'],
+                revision=review['revision'],
+                pages=len(review['pages']),
+                unreviewed=unreviewed,
+                scan_pages=scans,
+                unselected=sum(not q.get('selected') for p in review['pages'] for q in p.get('proposals', [])),
+                category='APPROVED' if not unreviewed else 'NEEDS_EYE' if scans else 'READY_TO_APPROVE',
+            )
+        )
+    signature = sorted(
+        ([f['index'], f['job_id'], f['revision'], f['unreviewed'], f['scan_pages'], f['category']] for f in files),
+        key=lambda s: str(s[0]),
+    )
+    return dict(
+        digest=hashlib.sha256(json.dumps(signature).encode()).hexdigest(),
+        counts={c: sum(f['category'] == c for f in files) for c in CATEGORIES},
+        files=files,
+    )
 
 
 def approve_case(owner: Path, *, reviewer, consent, digest) -> dict:
@@ -62,7 +81,11 @@ def approve_case(owner: Path, *, reviewer, consent, digest) -> dict:
     if digest != info['digest']:
         raise ValueError('Danh sách file trong ca đã thay đổi; xem lại danh sách rồi xác nhận lại')
     todo = [f for f in info['files'] if f['category'] == 'READY_TO_APPROVE']
-    scans = [dict(index=f['index'], source_name=f['name'], reason=batch.SCAN_PAGES_REASON) for f in info['files'] if f['category'] == 'NEEDS_EYE']
+    scans = [
+        dict(index=f['index'], source_name=f['name'], reason=batch.SCAN_PAGES_REASON)
+        for f in info['files']
+        if f['category'] == 'NEEDS_EYE'
+    ]
     if not todo:
         raise ValueError(batch.SCAN_PAGES_REASON if scans else 'Không có file nào cần duyệt trong ca')
     jobs = {item['index']: job for item, job in _items(owner)}

@@ -1,0 +1,9 @@
+line-length = 120
+# ruff 0.17 also reformats the code blocks inside *.md; the plans/docs are not Python sources.
+extend-exclude = ["*.md"]
+
+[format]
+quote-style = "preserve"
+
+[lint.per-file-ignores]
+"__init__.py" = ["F401"]

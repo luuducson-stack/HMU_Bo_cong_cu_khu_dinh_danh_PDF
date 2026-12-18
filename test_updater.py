@@ -1,4 +1,5 @@
 """Tests of the release-zip updater (updater.py since 98c11b0); the network is replaced by a fake _fetch."""
+
 import io
 import sys
 import tempfile
@@ -55,8 +56,18 @@ class UpdaterTestCase(unittest.TestCase):
         self.assertTrue(updater.ZIP_URL.endswith('/zip/refs/heads/dev-2.0'))
 
     def test_apply_writes_changed_files_skips_protected_paths_and_rolls_back(self):
-        out = self.apply(release(SHA1, {'app.py': 'VERSION = 2\n', 'new.py': 'x = 1\n', 'MO_CONG_CU.bat': 'evil',
-                                        'HMU_JOBS/x.json': '{}', '.venv/y.py': 'z'}))
+        out = self.apply(
+            release(
+                SHA1,
+                {
+                    'app.py': 'VERSION = 2\n',
+                    'new.py': 'x = 1\n',
+                    'MO_CONG_CU.bat': 'evil',
+                    'HMU_JOBS/x.json': '{}',
+                    '.venv/y.py': 'z',
+                },
+            )
+        )
         self.assertEqual((out['status'], out['to_commit'], out['changed_files']), ('updated', SHA1, 2))
         self.assertEqual((self.repo / 'app.py').read_text(encoding='utf-8'), 'VERSION = 2\n')
         self.assertEqual((self.repo / 'MO_CONG_CU.bat').read_text(encoding='utf-8'), 'old launcher')
@@ -72,8 +83,10 @@ class UpdaterTestCase(unittest.TestCase):
         self.assertFalse(updater.current_version(self.state)['can_rollback'])
 
     def test_failed_smoke_test_restores_the_old_files(self):
-        with patch.object(updater, '_fetch', return_value=release(SHA1, {'app.py': 'VERSION = 2\n'})), \
-                patch.object(updater, '_run_smoke_test', side_effect=RuntimeError('import failed')):
+        with (
+            patch.object(updater, '_fetch', return_value=release(SHA1, {'app.py': 'VERSION = 2\n'})),
+            patch.object(updater, '_run_smoke_test', side_effect=RuntimeError('import failed')),
+        ):
             with self.assertRaisesRegex(updater.UpdateError, 'đã khôi phục bản cũ'):
                 updater.apply_update(self.repo, self.state, run_pip=False)
         self.assertEqual((self.repo / 'app.py').read_text(encoding='utf-8'), 'VERSION = 1\n')

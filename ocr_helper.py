@@ -3,6 +3,7 @@
 Converts textless/scanned/vector-curve PDF pages into (text, chars) maps
 compatible with engine.char_map(page) and engine.span_rects(chars, a, b).
 """
+
 import concurrent.futures
 import functools
 import hashlib
@@ -40,12 +41,15 @@ if ($null -eq $engine) {throw 'OCR unavailable'}
 [Console]::WriteLine([Windows.Media.Ocr.OcrEngine]::MaxImageDimension)
 """
     try:
-        result = subprocess.run(['powershell','-NoProfile','-Command',query],capture_output=True,text=True,timeout=15,check=True)
+        result = subprocess.run(
+            ['powershell', '-NoProfile', '-Command', query], capture_output=True, text=True, timeout=15, check=True
+        )
         language = result.stdout.strip()
     except (OSError, subprocess.SubprocessError):
         language = 'OCR_UNAVAILABLE'
-    data = [hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),dpi,platform.platform(),language]
+    data = [hashlib.sha256(Path(__file__).read_bytes()).hexdigest(), dpi, platform.platform(), language]
     return hashlib.sha256(json.dumps(data).encode()).hexdigest()
+
 
 _PS_OCR_SCRIPT = r"""
 param(
@@ -164,7 +168,12 @@ def build_char_map_from_ocr_words(
         for w_idx, w in enumerate(row):
             if w_idx > 0:
                 prev = row[w_idx - 1]
-                space_bbox = (prev["x1"], min(prev["y0"], w["y0"]), max(prev["x1"] + 1.0, w["x0"]), max(prev["y1"], w["y1"]))
+                space_bbox = (
+                    prev["x1"],
+                    min(prev["y0"], w["y0"]),
+                    max(prev["x1"] + 1.0, w["x0"]),
+                    max(prev["y1"], w["y1"]),
+                )
                 chars.append((offset, line_id, space_bbox, " "))
                 text_parts.append(" ")
                 offset += 1
@@ -180,7 +189,12 @@ def build_char_map_from_ocr_words(
                 text_parts.append(ch)
                 offset += 1
         last = row[-1]
-        nl_bbox = (min(page_width,last["x1"]), max(0,min(page_height,last["y0"])), min(page_width, last["x1"] + 1.0), min(page_height,last["y1"]))
+        nl_bbox = (
+            min(page_width, last["x1"]),
+            max(0, min(page_height, last["y0"])),
+            min(page_width, last["x1"] + 1.0),
+            min(page_height, last["y1"]),
+        )
         chars.append((offset, line_id, nl_bbox, "\n"))
         text_parts.append("\n")
         offset += 1
@@ -197,41 +211,54 @@ def _tile_origins(length, limit=4096, overlap=256):
 def _deduplicate_words(words):
     kept = []
     for word in words:
-        rect = fitz.Rect(word['x'], word['y'], word['x']+word['w'], word['y']+word['h'])
-        if any(word['t'].casefold() == previous['t'].casefold() and
-               (rect & other).get_area() / max(1, min(rect.get_area(), other.get_area())) >= .8
-               for previous, other in kept):
+        rect = fitz.Rect(word['x'], word['y'], word['x'] + word['w'], word['y'] + word['h'])
+        if any(
+            word['t'].casefold() == previous['t'].casefold()
+            and (rect & other).get_area() / max(1, min(rect.get_area(), other.get_area())) >= 0.8
+            for previous, other in kept
+        ):
             continue
         kept.append((word, rect))
     return [word for word, _ in kept]
 
 
 def _read_ocr_process(proc, timeout, on_line):
-    events=queue.Queue(); errors=[]
+    events = queue.Queue()
+    errors = []
+
     def stdout():
         try:
-            for line in proc.stdout: events.put(line)
-        finally: events.put(None)
+            for line in proc.stdout:
+                events.put(line)
+        finally:
+            events.put(None)
+
     def stderr():
         errors.extend(proc.stderr.readlines())
-    readers=[threading.Thread(target=stdout,daemon=True),threading.Thread(target=stderr,daemon=True)]
-    for reader in readers: reader.start()
-    deadline=time.monotonic()+timeout
+
+    readers = [threading.Thread(target=stdout, daemon=True), threading.Thread(target=stderr, daemon=True)]
+    for reader in readers:
+        reader.start()
+    deadline = time.monotonic() + timeout
     try:
         while True:
-            line=events.get(timeout=max(.001,deadline-time.monotonic()))
-            if line is None: break
+            line = events.get(timeout=max(0.001, deadline - time.monotonic()))
+            if line is None:
+                break
             on_line(line.strip())
-        proc.wait(timeout=max(.001,deadline-time.monotonic()))
-    except (queue.Empty,subprocess.TimeoutExpired):
-        proc.kill();proc.wait()
+        proc.wait(timeout=max(0.001, deadline - time.monotonic()))
+    except (queue.Empty, subprocess.TimeoutExpired):
+        proc.kill()
+        proc.wait()
         raise RuntimeError(f'OCR batch exceeded {timeout}s')
     except Exception:
-        if proc.poll() is None: proc.kill()
+        if proc.poll() is None:
+            proc.kill()
         proc.wait()
         raise
     finally:
-        for reader in readers: reader.join(timeout=5)
+        for reader in readers:
+            reader.join(timeout=5)
     return ''.join(errors)
 
 
@@ -241,7 +268,9 @@ def ocr_pdf_pages(
     dpi: int = 200,
     progress_cb: Optional[Callable[[int, int], None]] = None,
     pre_rendered_dir: Optional[Path] = None,
-    *, max_workers: Optional[int] = None, timeout: int = 120,
+    *,
+    max_workers: Optional[int] = None,
+    timeout: int = 120,
 ) -> Dict[int, Tuple[str, List[Tuple[int, int, Tuple[float, float, float, float], str]]]]:
     if max_workers is not None and (type(max_workers) is not int or not 1 <= max_workers <= 6):
         raise ValueError('OCR workers must be between 1 and 6')
@@ -261,11 +290,13 @@ def ocr_pdf_pages(
                 page.set_rotation(0)
                 pre_img = Path(pre_rendered_dir) / f"{pno}.png" if pre_rendered_dir and not rotation else None
                 if pre_img and pre_img.is_file():
-                    with pre_img.open('rb') as png: header = png.read(24)
+                    with pre_img.open('rb') as png:
+                        header = png.read(24)
                     if len(header) != 24 or header[:8] != b'\x89PNG\r\n\x1a\n' or header[12:16] != b'IHDR':
                         raise ValueError('Invalid prerendered PNG')
                     width, height = struct.unpack('>II', header[16:24])
-                    if not width or not height: raise ValueError('Empty prerendered PNG')
+                    if not width or not height:
+                        raise ValueError('Empty prerendered PNG')
                     pix = fitz.Pixmap(str(pre_img)) if width > 4096 or height > 4096 else None
                 else:
                     pix = page.get_pixmap(dpi=dpi, alpha=False)
@@ -279,13 +310,13 @@ def ocr_pdf_pages(
                         key = f'{pno}_{x}_{y}'
                         path = pre_img
                         if width > 4096 or height > 4096:
-                            bounds = fitz.IRect(x,y,min(x+4096,pix.width),min(y+4096,pix.height))
+                            bounds = fitz.IRect(x, y, min(x + 4096, pix.width), min(y + 4096, pix.height))
                             tile = fitz.Pixmap(pix.colorspace, bounds, pix.alpha)
                             tile.copy(pix, bounds)
                             tile.set_origin(0, 0)
                             path = tmp / f'{key}.png'
                             tile.save(path)
-                        manifest.append({'page':pno, 'key':key, 'x':x, 'y':y, 'path':str(path.resolve())})
+                        manifest.append({'page': pno, 'key': key, 'x': x, 'y': y, 'path': str(path.resolve())})
 
         script_path = tmp / "run_ocr.ps1"
         script_path.write_text(_PS_OCR_SCRIPT, encoding="utf-8")
@@ -304,22 +335,37 @@ def ocr_pdf_pages(
             o_path = tmp / f"ocr_out_{b_idx}.json"
             m_path.write_text(json.dumps(batch_items, ensure_ascii=False), encoding="utf-8")
             with subprocess.Popen(
-                ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script_path),
-                 "-ManifestPath", str(m_path), "-OutputPath", str(o_path)],
+                [
+                    "powershell",
+                    "-NoProfile",
+                    "-ExecutionPolicy",
+                    "Bypass",
+                    "-File",
+                    str(script_path),
+                    "-ManifestPath",
+                    str(m_path),
+                    "-OutputPath",
+                    str(o_path),
+                ],
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 text=True,
                 encoding="utf-8",
                 errors="replace",
             ) as proc:
+
                 def live_progress(line):
-                    if not line.startswith('PAGE_DONE:'): return
-                    pno=int(line.split(':',1)[1])
-                    if pno not in needed_tiles: raise RuntimeError('Unexpected OCR page')
+                    if not line.startswith('PAGE_DONE:'):
+                        return
+                    pno = int(line.split(':', 1)[1])
+                    if pno not in needed_tiles:
+                        raise RuntimeError('Unexpected OCR page')
                     with lock:
-                        completed_tiles[pno]+=1
-                        cur=sum(completed_tiles[p] >= count for p,count in needed_tiles.items())
-                    if progress_cb: progress_cb(cur,total)
+                        completed_tiles[pno] += 1
+                        cur = sum(completed_tiles[p] >= count for p, count in needed_tiles.items())
+                    if progress_cb:
+                        progress_cb(cur, total)
+
                 stderr_txt = _read_ocr_process(proc, timeout, live_progress)
                 ret = proc.returncode
             if ret != 0:
@@ -329,7 +375,10 @@ def ocr_pdf_pages(
                 raise RuntimeError('OCR returned incomplete page tiles')
             with lock:
                 completed_keys.update(result)
-                cur = sum(all(item['key'] in completed_keys for item in manifest if item['page'] == pno) for pno in page_numbers)
+                cur = sum(
+                    all(item['key'] in completed_keys for item in manifest if item['page'] == pno)
+                    for pno in page_numbers
+                )
             if progress_cb:
                 progress_cb(cur, total)
             return result
@@ -349,9 +398,11 @@ def ocr_pdf_pages(
         page_tiles = [item for item in manifest if item['page'] == pno]
         for item in page_tiles:
             for word in raw_out[item['key']] or []:
-                words.append({**word,'x':word['x']+item['x'],'y':word['y']+item['y']})
+                words.append({**word, 'x': word['x'] + item['x'], 'y': word['y'] + item['y']})
         pw, ph, pix_w, pix_h = page_dims[pno]
-        text, chars = build_char_map_from_ocr_words(_deduplicate_words(words) if len(page_tiles)>1 else words, pw, ph, pix_w, pix_h)
+        text, chars = build_char_map_from_ocr_words(
+            _deduplicate_words(words) if len(page_tiles) > 1 else words, pw, ph, pix_w, pix_h
+        )
         # Pages were rendered at rotation 0, so these already are native coordinates.
         results[pno] = (text, chars)
     return results
@@ -363,29 +414,51 @@ def ocr_pdf_regions(pdf_path, regions, *, dpi=200, progress_cb=None, max_workers
         return {}
     if type(dpi) is not int or not 150 <= dpi <= 600:
         raise ValueError('OCR DPI must be between 150 and 600')
-    transforms=[];keys=set()
+    transforms = []
+    keys = set()
     with tempfile.TemporaryDirectory() as td:
-        path=Path(td)/'regions.pdf'
+        path = Path(td) / 'regions.pdf'
         with fitz.open(pdf_path) as source, fitz.open() as tiles:
             for region in regions:
-                key=region['key'];pn=region['page'];rotation=region['rotation'];values=region['rect']
-                if not isinstance(key,str) or not key or key in keys or type(pn) is not int or not 1<=pn<=len(source):
+                key = region['key']
+                pn = region['page']
+                rotation = region['rotation']
+                values = region['rect']
+                if (
+                    not isinstance(key, str)
+                    or not key
+                    or key in keys
+                    or type(pn) is not int
+                    or not 1 <= pn <= len(source)
+                ):
                     raise ValueError('Invalid OCR region identity')
-                if rotation not in (0,90,270) or len(values)!=4 or not all(isinstance(v,(int,float)) and math.isfinite(v) for v in values):
+                if (
+                    rotation not in (0, 90, 270)
+                    or len(values) != 4
+                    or not all(isinstance(v, (int, float)) and math.isfinite(v) for v in values)
+                ):
                     raise ValueError('Invalid OCR region geometry')
-                page=source[pn-1];page.set_rotation(0);rect=fitz.Rect(values)
+                page = source[pn - 1]
+                page.set_rotation(0)
+                rect = fitz.Rect(values)
                 if rect.is_empty or not page.rect.contains(rect):
                     raise ValueError('OCR region outside page')
-                matrix=fitz.Matrix(dpi/72,dpi/72).prerotate(rotation)
-                pix=page.get_pixmap(matrix=matrix,clip=rect,alpha=False)
-                tile=tiles.new_page(width=pix.width*72/dpi,height=pix.height*72/dpi)
-                tile.insert_image(tile.rect,stream=pix.tobytes('png'))
-                transforms.append((key,matrix,pix.x,pix.y));keys.add(key)
+                matrix = fitz.Matrix(dpi / 72, dpi / 72).prerotate(rotation)
+                pix = page.get_pixmap(matrix=matrix, clip=rect, alpha=False)
+                tile = tiles.new_page(width=pix.width * 72 / dpi, height=pix.height * 72 / dpi)
+                tile.insert_image(tile.rect, stream=pix.tobytes('png'))
+                transforms.append((key, matrix, pix.x, pix.y))
+                keys.add(key)
             tiles.save(path)
-        maps=ocr_pdf_pages(path,list(range(1,len(regions)+1)),dpi=dpi,progress_cb=progress_cb,max_workers=max_workers)
-    results={}
-    for pn,(key,matrix,x,y) in enumerate(transforms,1):
-        text,chars=maps[pn]
-        to_pixels=fitz.Matrix(dpi/72,0,0,dpi/72,x,y)
-        results[key]=(text,[(off,line,tuple(fitz.Rect(bb)*to_pixels*~matrix),ch) for off,line,bb,ch in chars])
+        maps = ocr_pdf_pages(
+            path, list(range(1, len(regions) + 1)), dpi=dpi, progress_cb=progress_cb, max_workers=max_workers
+        )
+    results = {}
+    for pn, (key, matrix, x, y) in enumerate(transforms, 1):
+        text, chars = maps[pn]
+        to_pixels = fitz.Matrix(dpi / 72, 0, 0, dpi / 72, x, y)
+        results[key] = (
+            text,
+            [(off, line, tuple(fitz.Rect(bb) * to_pixels * ~matrix), ch) for off, line, bb, ch in chars],
+        )
     return results

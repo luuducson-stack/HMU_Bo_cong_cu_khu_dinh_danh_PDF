@@ -167,14 +167,10 @@ def _run_smoke_test(repo_dir: Path, smoke_modules: tuple[str, ...] | None = None
             raise RuntimeError(f'Lỗi cú pháp trong {rel}: {exc}') from exc
 
     if bad_files:
-        raise RuntimeError(
-            f'Phát hiện file mã nguồn bị hỏng (0xFF/null bytes): {", ".join(bad_files)}'
-        )
+        raise RuntimeError(f'Phát hiện file mã nguồn bị hỏng (0xFF/null bytes): {", ".join(bad_files)}')
 
     if smoke_modules is None:
-        modules_to_test = tuple(
-            mod for mod in DEFAULT_CORE_MODULES if (repo_dir / f'{mod}.py').is_file()
-        )
+        modules_to_test = tuple(mod for mod in DEFAULT_CORE_MODULES if (repo_dir / f'{mod}.py').is_file())
     else:
         modules_to_test = tuple(smoke_modules)
 
@@ -203,7 +199,11 @@ def _is_protected(rel: str) -> bool:
     """Paths the updater must never write: patient data, the venv, and the launcher that is running right now."""
     low = rel.lower()  # Windows paths ignore case and trailing dots/spaces, so compare in that normal form
     top = low.split('/', 1)[0].rstrip('. ')
-    return low == 'mo_cong_cu.bat' or top.startswith(('hmu_jobs', 'ket_qua_test')) or top in ('.venv', '.git', '.superpowers')
+    return (
+        low == 'mo_cong_cu.bat'
+        or top.startswith(('hmu_jobs', 'ket_qua_test'))
+        or top in ('.venv', '.git', '.superpowers')
+    )
 
 
 def _read_release(data: bytes) -> tuple[str, dict[str, bytes]]:
@@ -259,14 +259,21 @@ def apply_update(
     if sha == old:
         return {'status': 'noop', 'from_commit': old, 'to_commit': sha, 'pip_installed': False, 'changed_files': 0}
 
-    changed = {rel: data for rel, data in files.items() if not (repo / rel).is_file() or (repo / rel).read_bytes() != data}
+    changed = {
+        rel: data for rel, data in files.items() if not (repo / rel).is_file() or (repo / rel).read_bytes() != data
+    }
     backup_new = state_dir / (BACKUP_DIRNAME + '.new')
     shutil.rmtree(backup_new, ignore_errors=True)
     replaced = [rel for rel in changed if (repo / rel).is_file()]
     for rel in replaced:
         (backup_new / 'files' / rel).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(repo / rel, backup_new / 'files' / rel)
-    manifest = {'from_commit': old, 'to_commit': sha, 'replaced': replaced, 'added': [rel for rel in changed if rel not in replaced]}
+    manifest = {
+        'from_commit': old,
+        'to_commit': sha,
+        'replaced': replaced,
+        'added': [rel for rel in changed if rel not in replaced],
+    }
     backup_new.mkdir(parents=True, exist_ok=True)
     (backup_new / 'manifest.json').write_text(json.dumps(manifest, ensure_ascii=False), encoding='utf-8')
 
@@ -287,8 +294,16 @@ def apply_update(
 
     shutil.rmtree(state_dir / BACKUP_DIRNAME, ignore_errors=True)
     os.replace(backup_new, state_dir / BACKUP_DIRNAME)
-    _write_updater_state(state_dir, {'commit': sha, 'previous_commit': old, 'installed_at': datetime.now(timezone.utc).isoformat()})
-    return {'status': 'updated', 'from_commit': old, 'to_commit': sha, 'pip_installed': pip_installed, 'changed_files': len(changed)}
+    _write_updater_state(
+        state_dir, {'commit': sha, 'previous_commit': old, 'installed_at': datetime.now(timezone.utc).isoformat()}
+    )
+    return {
+        'status': 'updated',
+        'from_commit': old,
+        'to_commit': sha,
+        'pip_installed': pip_installed,
+        'changed_files': len(changed),
+    }
 
 
 def rollback(
@@ -311,5 +326,7 @@ def rollback(
     except Exception as exc:
         raise UpdateError(f'Quay lại bản trước thất bại: {exc}') from exc
     shutil.rmtree(backup, ignore_errors=True)
-    _write_updater_state(state_dir, {'commit': manifest['from_commit'], 'installed_at': datetime.now(timezone.utc).isoformat()})
+    _write_updater_state(
+        state_dir, {'commit': manifest['from_commit'], 'installed_at': datetime.now(timezone.utc).isoformat()}
+    )
     return {'status': 'rolled_back', 'to_commit': manifest['from_commit']}

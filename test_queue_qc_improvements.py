@@ -3,6 +3,7 @@
 Findings fixed here: batch mode lost the patient-folder seeds, draft export crashed on clinical overlap,
 blocked files did not say which field/page blocked them, and non-git installs spammed the error report.
 """
+
 import copy
 import json
 from pathlib import Path
@@ -114,8 +115,11 @@ def words_line(words, y0=100, height=10, start=50, space=3):
     for word in words:
         x0 = x
         for ch in word:
-            chars.append((offset, 1, (x, y0, x + 5, y0 + height), ch)); x += 5; offset += 1
-        boxes.append(fitz.Rect(x0, y0, x, y0 + height)); x += space
+            chars.append((offset, 1, (x, y0, x + 5, y0 + height), ch))
+            x += 5
+            offset += 1
+        boxes.append(fitz.Rect(x0, y0, x, y0 + height))
+        x += space
     return chars, boxes
 
 
@@ -152,8 +156,15 @@ class QcFeedbackTests(Fixture):
     """Output OCR still reads a labelled identifier the source analysis missed: mask it, export again, verify once more."""
 
     def finding(self, **kw):
-        return dict(page=1, kind='ADDRESS_VN', text='Xa Phu Ha Noi', rects=[[40, 200, 120, 215]], rule='v20_strict_field',
-                    reason='visible_output_candidate', **kw)
+        return dict(
+            page=1,
+            kind='ADDRESS_VN',
+            text='Xa Phu Ha Noi',
+            rects=[[40, 200, 120, 215]],
+            rule='v20_strict_field',
+            reason='visible_output_candidate',
+            **kw,
+        )
 
     def job(self):
         job = self.root / 'job'
@@ -191,7 +202,9 @@ class QcFeedbackTests(Fixture):
             native = engine.char_map(doc[0])
         with patch('output_qc.ocr_pdf_pages', return_value={1: native}):
             result = batch_worker.process_job(row, ocr_workers=1, render_workers=1)
-        self.assertTrue(result['qc_feedback'], 'a labelled address still readable on the output must trigger one fix-up pass')
+        self.assertTrue(
+            result['qc_feedback'], 'a labelled address still readable on the output must trigger one fix-up pass'
+        )
         self.assertTrue(all(i['rule'] == 'v20_strict_field' for i in result['qc_feedback']))
         self.assertEqual(result['state'], 'NEEDS_REVIEW')
 
@@ -212,11 +225,37 @@ class QcFeedbackTests(Fixture):
         self.assertEqual(ocr.call_count, 3, 'verify, fix-up verify, second fix-up verify: never a third pass')
 
     def test_unlabelled_candidates_are_left_for_a_human(self):
-        self.assertEqual(batch_worker.feedback_candidates([
-            dict(page=1, kind='PERSON_NAME_UNCLASSIFIED', rule='v20_unlabelled_person_review:CONTEXT_REQUIRED_REVIEW', reason='visible_output_candidate', rects=[[1, 1, 5, 5]]),
-            dict(page=1, kind='PATIENT_NAME', rule='v20_strict_field:GEOMETRY_REQUIRED_REVIEW', reason='visible_output_candidate', rects=[[1, 1, 5, 5]]),
-            dict(page=1, kind='ADDRESS_VN', rule='v20_strict_field', reason='unselected_source_candidate', rects=[[1, 1, 5, 5]]),
-            dict(page=1, kind='ADDRESS_VN', rule='v20_strict_field', reason='visible_output_candidate', rects=[])]), [])
+        self.assertEqual(
+            batch_worker.feedback_candidates(
+                [
+                    dict(
+                        page=1,
+                        kind='PERSON_NAME_UNCLASSIFIED',
+                        rule='v20_unlabelled_person_review:CONTEXT_REQUIRED_REVIEW',
+                        reason='visible_output_candidate',
+                        rects=[[1, 1, 5, 5]],
+                    ),
+                    dict(
+                        page=1,
+                        kind='PATIENT_NAME',
+                        rule='v20_strict_field:GEOMETRY_REQUIRED_REVIEW',
+                        reason='visible_output_candidate',
+                        rects=[[1, 1, 5, 5]],
+                    ),
+                    dict(
+                        page=1,
+                        kind='ADDRESS_VN',
+                        rule='v20_strict_field',
+                        reason='unselected_source_candidate',
+                        rects=[[1, 1, 5, 5]],
+                    ),
+                    dict(
+                        page=1, kind='ADDRESS_VN', rule='v20_strict_field', reason='visible_output_candidate', rects=[]
+                    ),
+                ]
+            ),
+            [],
+        )
 
 
 class ClinicalOverlapTests(Fixture):
@@ -279,8 +318,22 @@ class BlockedFileDetailTests(Fixture):
         qc_path = job / 'output_verification_private.json'
         qc = json.loads(qc_path.read_text(encoding='utf8'))
         qc['findings'] = [
-            dict(id='f1', page=1, kind='PATIENT_NAME', text='SECRET PATIENT NAME', rects=[], reason='visible_output_candidate'),
-            dict(id='f2', page=1, kind='ADDRESS_VN', text='SECRET ADDRESS', rects=[], reason='unselected_source_candidate'),
+            dict(
+                id='f1',
+                page=1,
+                kind='PATIENT_NAME',
+                text='SECRET PATIENT NAME',
+                rects=[],
+                reason='visible_output_candidate',
+            ),
+            dict(
+                id='f2',
+                page=1,
+                kind='ADDRESS_VN',
+                text='SECRET ADDRESS',
+                rects=[],
+                reason='unselected_source_candidate',
+            ),
         ]
         qc['unreadable_pages'] = []
         qc['status'] = 'NEEDS_REVIEW'
@@ -290,14 +343,41 @@ class BlockedFileDetailTests(Fixture):
     def test_polling_summary_lists_page_kind_reason_but_never_text(self):
         ident, _, _ = self.blocked_job()
         with batch._db(self.db) as con:
-            con.execute('UPDATE jobs SET result_json=json_set(result_json,?,json(?)) WHERE id=?',
-                        ('$.verification.findings', json.dumps([
-                            dict(id='f1', page=1, kind='PATIENT_NAME', text='SECRET PATIENT NAME', rects=[], reason='visible_output_candidate'),
-                            dict(id='f2', page=3, kind='ADDRESS_VN', text='SECRET ADDRESS', rects=[], reason='unselected_source_candidate')]), ident))
+            con.execute(
+                'UPDATE jobs SET result_json=json_set(result_json,?,json(?)) WHERE id=?',
+                (
+                    '$.verification.findings',
+                    json.dumps(
+                        [
+                            dict(
+                                id='f1',
+                                page=1,
+                                kind='PATIENT_NAME',
+                                text='SECRET PATIENT NAME',
+                                rects=[],
+                                reason='visible_output_candidate',
+                            ),
+                            dict(
+                                id='f2',
+                                page=3,
+                                kind='ADDRESS_VN',
+                                text='SECRET ADDRESS',
+                                rects=[],
+                                reason='unselected_source_candidate',
+                            ),
+                        ]
+                    ),
+                    ident,
+                ),
+            )
         summary = batch.list_jobs(self.db, details=False)[0]
-        self.assertEqual(summary['result']['verification']['issues'], [
-            dict(page=1, kind='PATIENT_NAME', reason='visible_output_candidate'),
-            dict(page=3, kind='ADDRESS_VN', reason='unselected_source_candidate')])
+        self.assertEqual(
+            summary['result']['verification']['issues'],
+            [
+                dict(page=1, kind='PATIENT_NAME', reason='visible_output_candidate'),
+                dict(page=3, kind='ADDRESS_VN', reason='unselected_source_candidate'),
+            ],
+        )
         self.assertNotIn('SECRET', json.dumps(summary))
 
     def test_blocked_release_names_page_and_field_of_every_unresolved_warning(self):
@@ -306,16 +386,26 @@ class BlockedFileDetailTests(Fixture):
         self.assertEqual(out['exported'], [])
         pending = out['pending'][0]
         self.assertEqual(pending['id'], ident)
-        self.assertEqual(pending['issues'], [
-            dict(page=1, kind='PATIENT_NAME', reason='visible_output_candidate'),
-            dict(page=1, kind='ADDRESS_VN', reason='unselected_source_candidate')])
+        self.assertEqual(
+            pending['issues'],
+            [
+                dict(page=1, kind='PATIENT_NAME', reason='visible_output_candidate'),
+                dict(page=1, kind='ADDRESS_VN', reason='unselected_source_candidate'),
+            ],
+        )
         self.assertNotIn('SECRET', json.dumps(out))
 
     def test_resolved_warnings_are_not_listed_as_blocking(self):
         ident, source, job = self.blocked_job()
         review = engine.ensure_job(job)
-        batch.resolve_finding(self.db, ident, expected_revision=review['revision'], finding_id='f1',
-                              reason='Verified clinical text', reviewer='tester')
+        batch.resolve_finding(
+            self.db,
+            ident,
+            expected_revision=review['revision'],
+            finding_id='f1',
+            reason='Verified clinical text',
+            reviewer='tester',
+        )
         out = batch.release_folder(self.db, [str(source.parent)], self.root / 'delivery')
         self.assertEqual([i['kind'] for i in out['pending'][0]['issues']], ['ADDRESS_VN'])
 
@@ -324,7 +414,9 @@ class CoordinatorNoiseTests(Fixture):
     def test_second_coordinator_exits_quietly_when_one_is_already_running(self):
         batch._ensure_schema(self.db)
         with batch.queue_lock(self.db):
-            self.assertEqual(batch.run_if_idle(self.db, jobs=1, ocr_workers=1, render_workers=1), {'already_running': True})
+            self.assertEqual(
+                batch.run_if_idle(self.db, jobs=1, ocr_workers=1, render_workers=1), {'already_running': True}
+            )
 
 
 if __name__ == '__main__':

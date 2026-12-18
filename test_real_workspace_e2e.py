@@ -55,10 +55,12 @@ class RealWorkspaceE2ETests(unittest.TestCase):
         c.close()
         return code, json.loads(raw.decode('utf-8')) if 'json' in ctype else raw
 
-    def create_real_patient_pdf(self, path: Path, title: str, name: str, birth_year: int, address: str, doctor: str, extra_text: str):
+    def create_real_patient_pdf(
+        self, path: Path, title: str, name: str, birth_year: int, address: str, doctor: str, extra_text: str
+    ):
         path.parent.mkdir(parents=True, exist_ok=True)
         doc = fitz.open()
-        page = doc.new_page(width=595, height=842) # A4 size
+        page = doc.new_page(width=595, height=842)  # A4 size
 
         # Insert realistic hospital header and patient info
         page.insert_text((50, 50), "BỆNH VIỆN ĐẠI HỌC Y HÀ NỘI", fontsize=14)
@@ -86,10 +88,9 @@ class RealWorkspaceE2ETests(unittest.TestCase):
         # 1. Desktop Workspace Manager: Khởi tạo Workspace động ngoài Desktop
         # ---------------------------------------------------------------------
         ws_name = "HMU_Dot1_TimMach_RealTest"
-        code, ws_init = self.req('POST', '/workspace/init', {
-            'workspace_name': ws_name,
-            'desktop_base': str(desktop_dir)
-        })
+        code, ws_init = self.req(
+            'POST', '/workspace/init', {'workspace_name': ws_name, 'desktop_base': str(desktop_dir)}
+        )
         self.assertEqual(code, 200, ws_init)
         self.assertEqual(ws_init['workspace_name'], ws_name)
 
@@ -123,24 +124,40 @@ class RealWorkspaceE2ETests(unittest.TestCase):
         ba3_pdf1 = ba3_dir / 'ho_so.pdf'
 
         hash_ba1_pdf1 = self.create_real_patient_pdf(
-            ba1_pdf1, "BỆNH ÁN NỘI KHOA", "NGUYỄN VĂN AN", 1985,
-            "Số 1 Tôn Thất Tùng, Đống Đa, Hà Nội", "ThS. BS. Trần Văn Bình",
-            "Tăng huyết áp nguyên phát I10. Xơ vữa mạch vành."
+            ba1_pdf1,
+            "BỆNH ÁN NỘI KHOA",
+            "NGUYỄN VĂN AN",
+            1985,
+            "Số 1 Tôn Thất Tùng, Đống Đa, Hà Nội",
+            "ThS. BS. Trần Văn Bình",
+            "Tăng huyết áp nguyên phát I10. Xơ vữa mạch vành.",
         )
         hash_ba1_pdf2 = self.create_real_patient_pdf(
-            ba1_pdf2, "PHIẾU XÉT NGHIỆM SINH HÓA", "NGUYỄN VĂN AN", 1985,
-            "Số 1 Tôn Thất Tùng, Đống Đa, Hà Nội", "BS. Lê Quốc Cường",
-            "Đường huyết: 5.2 mmol/L. Triglycerid: 1.8 mmol/L. Men gan bình thường."
+            ba1_pdf2,
+            "PHIẾU XÉT NGHIỆM SINH HÓA",
+            "NGUYỄN VĂN AN",
+            1985,
+            "Số 1 Tôn Thất Tùng, Đống Đa, Hà Nội",
+            "BS. Lê Quốc Cường",
+            "Đường huyết: 5.2 mmol/L. Triglycerid: 1.8 mmol/L. Men gan bình thường.",
         )
         hash_ba2_pdf1 = self.create_real_patient_pdf(
-            ba2_pdf1, "BỆNH ÁN NỘI TIẾT", "TRẦN THỊ BÌNH", 1990,
-            "Phường Hàng Bài, Hoàn Kiếm, Hà Nội", "PGS. TS. Nguyễn Thu Cúc",
-            "Đái tháo đường type 2 E11. Chỉ định theo dõi đường huyết mao mạch."
+            ba2_pdf1,
+            "BỆNH ÁN NỘI TIẾT",
+            "TRẦN THỊ BÌNH",
+            1990,
+            "Phường Hàng Bài, Hoàn Kiếm, Hà Nội",
+            "PGS. TS. Nguyễn Thu Cúc",
+            "Đái tháo đường type 2 E11. Chỉ định theo dõi đường huyết mao mạch.",
         )
         hash_ba3_pdf1 = self.create_real_patient_pdf(
-            ba3_pdf1, "HỒ SƠ KHÁM TIM MẠCH", "PHẠM VĂN CHUNG", 1978,
-            "Quận Cầu Giấy, Hà Nội", "BS. Vũ Hải Nam",
-            "Thiếu máu cơ tim cục bộ I25. Đang dùng aspirin và statin."
+            ba3_pdf1,
+            "HỒ SƠ KHÁM TIM MẠCH",
+            "PHẠM VĂN CHUNG",
+            1978,
+            "Quận Cầu Giấy, Hà Nội",
+            "BS. Vũ Hải Nam",
+            "Thiếu máu cơ tim cục bộ I25. Đang dùng aspirin và statin.",
         )
 
         self.assertNotEqual(hash_ba1_pdf1, hash_ba2_pdf1, "Two to_bia.pdf files must have distinct source hashes")
@@ -150,10 +167,7 @@ class RealWorkspaceE2ETests(unittest.TestCase):
         # ---------------------------------------------------------------------
         # Nạp 2 bệnh án BN01 và BN02 vào batch
         batch_inputs = [str(ba1_dir), str(ba2_dir)]
-        code, enq_res = self.req('POST', '/batch/enqueue', {
-            'paths': batch_inputs,
-            'destination': str(data_deid)
-        })
+        code, enq_res = self.req('POST', '/batch/enqueue', {'paths': batch_inputs, 'destination': str(data_deid)})
         self.assertEqual(code, 200, enq_res)
         self.assertEqual(len(enq_res['ids']), 3, "Must enqueue 3 PDF files from 2 patient cases")
 
@@ -164,8 +178,12 @@ class RealWorkspaceE2ETests(unittest.TestCase):
 
         self.assertTrue(target_ba1_dir.is_dir(), "Pre-cloned BN01 folder must exist")
         self.assertTrue(target_ba2_dir.is_dir(), "Pre-cloned BN02 folder must exist")
-        self.assertEqual(len(list(target_ba1_dir.iterdir())), 0, "Pre-cloned BN01 must be completely empty before export")
-        self.assertEqual(len(list(target_ba2_dir.iterdir())), 0, "Pre-cloned BN02 must be completely empty before export")
+        self.assertEqual(
+            len(list(target_ba1_dir.iterdir())), 0, "Pre-cloned BN01 must be completely empty before export"
+        )
+        self.assertEqual(
+            len(list(target_ba2_dir.iterdir())), 0, "Pre-cloned BN02 must be completely empty before export"
+        )
 
         # Kiểm tra SQLite jobs table: target_folder được map chính xác 1:1
         batch_db = self.jobs_dir / 'batch' / 'queue.sqlite3'
@@ -206,23 +224,31 @@ class RealWorkspaceE2ETests(unittest.TestCase):
             # Resolve any findings through the real HTTP API endpoint
             findings = res['verification'].get('findings', [])
             for f in findings:
-                code, rf_res = self.req('POST', '/batch/resolve_finding', {
-                    'queue_id': row['id'],
-                    'revision': approved_state['revision'],
-                    'finding_id': f['id'],
-                    'reason': 'Đã đối chiếu hồ sơ gốc và xác nhận an toàn',
-                    'reviewer': 'Bác sĩ kiểm duyệt HMU'
-                })
+                code, rf_res = self.req(
+                    'POST',
+                    '/batch/resolve_finding',
+                    {
+                        'queue_id': row['id'],
+                        'revision': approved_state['revision'],
+                        'finding_id': f['id'],
+                        'reason': 'Đã đối chiếu hồ sơ gốc và xác nhận an toàn',
+                        'reviewer': 'Bác sĩ kiểm duyệt HMU',
+                    },
+                )
                 self.assertEqual(code, 200, rf_res)
 
             for pn in res['verification'].get('unreadable_pages', []):
-                code, rf_res = self.req('POST', '/batch/resolve_finding', {
-                    'queue_id': row['id'],
-                    'revision': approved_state['revision'],
-                    'finding_id': f'unreadable:{pn}',
-                    'reason': 'Đã kiểm tra thủ công toàn trang scan',
-                    'reviewer': 'Bác sĩ kiểm duyệt HMU'
-                })
+                code, rf_res = self.req(
+                    'POST',
+                    '/batch/resolve_finding',
+                    {
+                        'queue_id': row['id'],
+                        'revision': approved_state['revision'],
+                        'finding_id': f'unreadable:{pn}',
+                        'reason': 'Đã kiểm tra thủ công toàn trang scan',
+                        'reviewer': 'Bác sĩ kiểm duyệt HMU',
+                    },
+                )
                 self.assertEqual(code, 200, rf_res)
 
             # Verify AUDIT_SUMMARY.md was generated by engine
@@ -236,10 +262,9 @@ class RealWorkspaceE2ETests(unittest.TestCase):
         # ---------------------------------------------------------------------
         # 5. Xuất Hàng Loạt Lần 1: Định tuyến 1:1 về đúng folder đã clone
         # ---------------------------------------------------------------------
-        code, rel_res = self.req('POST', '/batch/release_folder', {
-            'paths': [str(data_root)],
-            'destination': str(data_deid)
-        })
+        code, rel_res = self.req(
+            'POST', '/batch/release_folder', {'paths': [str(data_root)], 'destination': str(data_deid)}
+        )
         self.assertEqual(code, 200, rel_res)
         self.assertEqual(rel_res['pending'], [], f"Pending items: {rel_res.get('pending')}")
         self.assertEqual(len(rel_res['exported']), 3)
@@ -260,7 +285,9 @@ class RealWorkspaceE2ETests(unittest.TestCase):
         # Hai file to_bia.pdf trùng tên ở 2 bệnh án khác nhau KHÔNG ĐƯỢC ĐÈ NHAU
         hash_out_ba1_pdf1 = hashlib.sha256(out_ba1_pdf1.read_bytes()).hexdigest()
         hash_out_ba2_pdf1 = hashlib.sha256(out_ba2_pdf1.read_bytes()).hexdigest()
-        self.assertNotEqual(hash_out_ba1_pdf1, hash_out_ba2_pdf1, "Deidentified to_bia.pdf of BN01 and BN02 must be distinct")
+        self.assertNotEqual(
+            hash_out_ba1_pdf1, hash_out_ba2_pdf1, "Deidentified to_bia.pdf of BN01 and BN02 must be distinct"
+        )
 
         # ---------------------------------------------------------------------
         # 6. Trích Xuất & Kiểm Chứng Báo Cáo Nghiệm Thu Thật Trên Đĩa (100% Thật)
@@ -285,7 +312,9 @@ class RealWorkspaceE2ETests(unittest.TestCase):
         self.assertIn('to_bia.pdf', files_ba1)
         self.assertIn('xet_nghiem.pdf', files_ba1)
         self.assertEqual(files_ba1['to_bia.pdf']['output_hash'], hash_out_ba1_pdf1)
-        self.assertEqual(files_ba1['xet_nghiem.pdf']['output_hash'], hashlib.sha256(out_ba1_pdf2.read_bytes()).hexdigest())
+        self.assertEqual(
+            files_ba1['xet_nghiem.pdf']['output_hash'], hashlib.sha256(out_ba1_pdf2.read_bytes()).hexdigest()
+        )
 
         files_ba2 = {f['file']: f for f in manifest_ba2['files']}
         self.assertIn('to_bia.pdf', files_ba2)
@@ -304,10 +333,9 @@ class RealWorkspaceE2ETests(unittest.TestCase):
         # 7. Xuất Lại Lần 2 Vào Data_Deidentified Của Workspace: Chỉ Xuất Cái Chưa Có, Không Sinh _Copy
         #    (thay đổi hành vi có chủ ý: chế độ workspace không còn bản sao đối chiếu _CopyN)
         # ---------------------------------------------------------------------
-        code, rel_res2 = self.req('POST', '/batch/release_folder', {
-            'paths': [str(data_root)],
-            'destination': str(data_deid)
-        })
+        code, rel_res2 = self.req(
+            'POST', '/batch/release_folder', {'paths': [str(data_root)], 'destination': str(data_deid)}
+        )
         self.assertEqual(code, 200, rel_res2)
         self.assertEqual(rel_res2['exported'], [], "Everything is already in Data_Deidentified: nothing to export")
         self.assertEqual(len(rel_res2['already']), 3)
@@ -326,10 +354,9 @@ class RealWorkspaceE2ETests(unittest.TestCase):
 
         # Xóa 1 file đã xuất rồi xuất lại: chỉ file thiếu được ghi vào thư mục cũ, file kia giữ nguyên
         out_ba1_pdf2.unlink()
-        code, rel_res3 = self.req('POST', '/batch/release_folder', {
-            'paths': [str(data_root)],
-            'destination': str(data_deid)
-        })
+        code, rel_res3 = self.req(
+            'POST', '/batch/release_folder', {'paths': [str(data_root)], 'destination': str(data_deid)}
+        )
         self.assertEqual(code, 200, rel_res3)
         self.assertEqual(len(rel_res3['exported']), 1)
         self.assertEqual(len(rel_res3['already']), 2)
@@ -339,16 +366,16 @@ class RealWorkspaceE2ETests(unittest.TestCase):
         self.assertEqual(hashlib.sha256(out_ba1_pdf1.read_bytes()).hexdigest(), hash_out_ba1_pdf1)
         manifest_ba1_after = {f['file']: f for f in json.loads(manifest_ba1_path.read_text(encoding='utf-8'))['files']}
         self.assertEqual(sorted(manifest_ba1_after), ['to_bia.pdf', 'xet_nghiem.pdf'])
-        self.assertEqual(manifest_ba1_after['xet_nghiem.pdf']['output_hash'], hashlib.sha256(out_ba1_pdf2.read_bytes()).hexdigest())
+        self.assertEqual(
+            manifest_ba1_after['xet_nghiem.pdf']['output_hash'], hashlib.sha256(out_ba1_pdf2.read_bytes()).hexdigest()
+        )
 
         # ---------------------------------------------------------------------
         # 8. Kiểm thử Single-Case Local Workflow (/open_path & /export_folder)
         # ---------------------------------------------------------------------
-        code, open_res = self.req('POST', '/open_path', {
-            'path': str(ba3_dir),
-            'study_id': 'CASE_BN03',
-            'destination': str(data_deid)
-        })
+        code, open_res = self.req(
+            'POST', '/open_path', {'path': str(ba3_dir), 'study_id': 'CASE_BN03', 'destination': str(data_deid)}
+        )
         self.assertEqual(code, 200, open_res)
         target_ba3_dir = data_deid / 'BN03_PhamVanChung'
         self.assertTrue(target_ba3_dir.is_dir(), "Pre-cloned BN03 folder must exist")
@@ -356,19 +383,22 @@ class RealWorkspaceE2ETests(unittest.TestCase):
 
         # Approve all pages
         review_state = open_res['review']
-        code, app_res = self.req('POST', '/approve_all', {
-            'job_id': review_state['job_id'],
-            'revision': review_state['revision']
-        })
+        code, app_res = self.req(
+            'POST', '/approve_all', {'job_id': review_state['job_id'], 'revision': review_state['revision']}
+        )
         self.assertEqual(code, 200, app_res)
         approved_review = app_res['review']
 
         # Xuất folder lần 1
-        code, exp_res1 = self.req('POST', '/export_folder', {
-            'job_id': approved_review['job_id'],
-            'revision': approved_review['revision'],
-            'destination': str(data_deid)
-        })
+        code, exp_res1 = self.req(
+            'POST',
+            '/export_folder',
+            {
+                'job_id': approved_review['job_id'],
+                'revision': approved_review['revision'],
+                'destination': str(data_deid),
+            },
+        )
         self.assertEqual(code, 200, exp_res1)
         self.assertEqual(Path(exp_res1['directory']).resolve(), target_ba3_dir.resolve())
         self.assertFalse(exp_res1.get('copied_for_comparison', False))
@@ -376,11 +406,15 @@ class RealWorkspaceE2ETests(unittest.TestCase):
         self.assertTrue((target_ba3_dir / 'manifest.json').is_file())
 
         # Xuất folder lần 2 -> tạo bản sao BN03_PhamVanChung_Copy1
-        code, exp_res2 = self.req('POST', '/export_folder', {
-            'job_id': approved_review['job_id'],
-            'revision': approved_review['revision'],
-            'destination': str(data_deid)
-        })
+        code, exp_res2 = self.req(
+            'POST',
+            '/export_folder',
+            {
+                'job_id': approved_review['job_id'],
+                'revision': approved_review['revision'],
+                'destination': str(data_deid),
+            },
+        )
         self.assertEqual(code, 200, exp_res2)
         copy_ba3_dir = data_deid / 'BN03_PhamVanChung_Copy1'
         self.assertEqual(Path(exp_res2['directory']).resolve(), copy_ba3_dir.resolve())
@@ -399,7 +433,11 @@ class RealWorkspaceE2ETests(unittest.TestCase):
         print(f"📁 Data_Deidentified: {data_deid}")
         print("-" * 90)
 
-        for p_name, p_dir in [("Bệnh án 1", target_ba1_dir), ("Bệnh án 2", target_ba2_dir), ("Bệnh án 3 (Local)", target_ba3_dir)]:
+        for p_name, p_dir in [
+            ("Bệnh án 1", target_ba1_dir),
+            ("Bệnh án 2", target_ba2_dir),
+            ("Bệnh án 3 (Local)", target_ba3_dir),
+        ]:
             m_file = p_dir / 'manifest.json'
             q_file = p_dir / 'qc.json'
             m_data = json.loads(m_file.read_text(encoding='utf-8')) if m_file.exists() else {}

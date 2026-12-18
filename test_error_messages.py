@@ -1,4 +1,5 @@
 """Vietnamese error messages that say WHERE the problem is (page, region, code) — requested 10/11/2026."""
+
 import ast
 import json
 from pathlib import Path
@@ -53,8 +54,10 @@ class LocatedExportErrors(unittest.TestCase):
             self.assertIn(part, message)
 
     def test_message_without_details_still_gives_the_page(self):
-        self.assertEqual(vi_message('Clinical overlap on page 2; correct the selected region'),
-                         'Trang 2: vùng che chạm vào chữ lâm sàng cần giữ. Hãy bỏ chọn hoặc thu hẹp vùng che rồi xuất lại.')
+        self.assertEqual(
+            vi_message('Clinical overlap on page 2; correct the selected region'),
+            'Trang 2: vùng che chạm vào chữ lâm sàng cần giữ. Hãy bỏ chọn hoặc thu hẹp vùng che rồi xuất lại.',
+        )
 
 
 class Catalogue(unittest.TestCase):
@@ -68,11 +71,18 @@ class Catalogue(unittest.TestCase):
                 if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
                     yield module, node.lineno, arg.value
                 elif isinstance(arg, ast.JoinedStr):  # f-string: fill every {…} with 1
-                    yield module, node.lineno, ''.join(p.value if isinstance(p, ast.Constant) else '1' for p in arg.values)
+                    yield (
+                        module,
+                        node.lineno,
+                        ''.join(p.value if isinstance(p, ast.Constant) else '1' for p in arg.values),
+                    )
 
     def test_every_raised_message_has_an_explicit_vietnamese_translation(self):
-        missing = [(m, n, text) for m, n, text in self.raised_messages()
-                   if not VIETNAMESE.search(text) and (vi_message(text) == text or vi_message(text).startswith('Lỗi hệ thống'))]
+        missing = [
+            (m, n, text)
+            for m, n, text in self.raised_messages()
+            if not VIETNAMESE.search(text) and (vi_message(text) == text or vi_message(text).startswith('Lỗi hệ thống'))
+        ]
         self.assertEqual(missing, [], 'add these English messages to error_pipeline._CATALOGUE')
 
     def test_unknown_english_text_still_comes_out_in_vietnamese(self):
@@ -97,7 +107,9 @@ class RecordedErrors(unittest.TestCase):
         self.assertIn('PDF trống', record['root_cause'])
 
     def test_file_locked_by_another_program_says_to_close_it_and_is_not_a_code_bug(self):
-        locked = PermissionError(13, 'Permission denied', r'C:\data\Phieu.pdf')  # what open() raises for a sharing violation
+        locked = PermissionError(
+            13, 'Permission denied', r'C:\data\Phieu.pdf'
+        )  # what open() raises for a sharing violation
         record = record_error_event(None, locked, stage='BATCH_WORKER', source_file='Phieu.pdf')
         self.assertEqual(record['category'], 'FILE_ERROR')
         for text in (record['message'], record['root_cause']):
@@ -122,7 +134,9 @@ class RecordedErrors(unittest.TestCase):
             broken = Path(folder) / 'bad.pdf'
             broken.write_bytes(b'not a real pdf at all')
             with self.assertRaises(Exception) as caught:
-                fitz.open(broken)  # the real library error: "Failed to open file '...'" caused by "code=7: no objects found"
+                fitz.open(
+                    broken
+                )  # the real library error: "Failed to open file '...'" caused by "code=7: no objects found"
         record = record_error_event(None, caught.exception, stage='BATCH_ENQUEUE', category='FILE_ERROR')
         for text in (record['message'], record['root_cause']):
             self.assertIn('PDF', text)
@@ -135,7 +149,13 @@ class RecordedErrors(unittest.TestCase):
         self.assertEqual((record['category'], record['source_file']), ('FILE_ERROR', 'a.pdf'))
 
     def test_record_carries_where_and_a_vietnamese_located_message(self):
-        error = engine.ReviewError('Clinical overlap on page 2; correct the selected region', page=2, kind='SIGNATURE_IMAGE', code='N15', file='a.pdf')
+        error = engine.ReviewError(
+            'Clinical overlap on page 2; correct the selected region',
+            page=2,
+            kind='SIGNATURE_IMAGE',
+            code='N15',
+            file='a.pdf',
+        )
         record = record_error_event(None, error, stage='EXPORT')
         self.assertEqual(record['where'], dict(page=2, kind='SIGNATURE_IMAGE', code='N15', file='a.pdf'))
         self.assertIn('Trang 2', record['message'])

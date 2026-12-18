@@ -1,4 +1,5 @@
 """Build the standalone review page served by all HMU versions."""
+
 from pathlib import Path
 
 

@@ -3,6 +3,7 @@
 Captures, classifies (FILE_ERROR vs CODE_ERROR vs CONFLICT_ERROR),
 extracts codebase traceback frames, and persists structured errors to error_report.json.
 """
+
 from datetime import datetime
 from pathlib import Path
 import json
@@ -17,9 +18,16 @@ CATEGORY_CODE_ERROR = "CODE_ERROR"
 CATEGORY_CONFLICT_ERROR = "CONFLICT_ERROR"
 
 _PROJECT_FILES = {
-    'app.py', 'batch.py', 'batch_worker.py', 'batch_runtime.py',
-    'delivery.py', 'engine.py', 'hmu_recognizers.py', 'ocr_helper.py',
-    'output_qc.py', 'error_pipeline.py',
+    'app.py',
+    'batch.py',
+    'batch_worker.py',
+    'batch_runtime.py',
+    'delivery.py',
+    'engine.py',
+    'hmu_recognizers.py',
+    'ocr_helper.py',
+    'output_qc.py',
+    'error_pipeline.py',
 }
 
 _REPORT_LOCK = threading.Lock()
@@ -87,7 +95,11 @@ def classify_error(exc: BaseException | str, stage: str | None = None, message: 
     if 'xung đột' in msg_str or 'đang xử lý tác vụ' in msg_str or 'đang chạy hàng đợi' in msg_str:
         return CATEGORY_CONFLICT_ERROR
 
-    if isinstance(exc, (FileNotFoundError, PermissionError)) or exc_type in {'FileNotFoundError', 'FileDataError', 'EmptyFileError'}:
+    if isinstance(exc, (FileNotFoundError, PermissionError)) or exc_type in {
+        'FileNotFoundError',
+        'FileDataError',
+        'EmptyFileError',
+    }:
         return CATEGORY_FILE_ERROR
 
     file_err_keywords = (
@@ -114,7 +126,9 @@ def classify_error(exc: BaseException | str, stage: str | None = None, message: 
     if any(kw in msg_str for kw in file_err_keywords):
         return CATEGORY_FILE_ERROR
 
-    if stage in {'OPEN_PATH', 'WORKSPACE', 'WORKSPACE_INIT'} and ('không' in msg_str or 'invalid' in msg_str or 'lỗi' in msg_str or 'tên' in msg_str):
+    if stage in {'OPEN_PATH', 'WORKSPACE', 'WORKSPACE_INIT'} and (
+        'không' in msg_str or 'invalid' in msg_str or 'lỗi' in msg_str or 'tên' in msg_str
+    ):
         return CATEGORY_FILE_ERROR
 
     return CATEGORY_CODE_ERROR
@@ -124,12 +138,26 @@ _VIETNAMESE = re.compile(r'[ạảãàáâầấẩẫậăằắẳẵặèé�
 
 # Region kinds as the reviewer knows them, for the "where" details of an error.
 _KIND_VI = {
-    'MANUAL': 'vùng khoanh tay', 'SIGNATURE_IMAGE': 'vùng ký / ảnh chữ ký', 'IMAGE_REVIEW': 'ảnh trên trang',
-    'PATIENT_NAME': 'họ tên bệnh nhân', 'PATIENT_NAME_REVIEW': 'họ tên bệnh nhân', 'RELATIVE_NAME': 'tên người thân',
-    'HEALTHCARE_STAFF_NAME': 'tên nhân viên y tế', 'PERSON_NAME': 'họ tên', 'PERSON_NAME_UNCLASSIFIED': 'họ tên (chưa phân loại)',
-    'DATE_OF_BIRTH': 'ngày sinh', 'YEAR_OF_BIRTH': 'năm sinh', 'ADDRESS_VN': 'địa chỉ', 'PHONE_NUMBER_VN': 'số điện thoại',
-    'NATIONAL_ID': 'CCCD/CMND', 'HEALTH_INSURANCE_ID': 'mã BHYT', 'EMAIL': 'email', 'WATERMARK_TEXT': 'watermark',
-    'BARCODE_CANDIDATE': 'mã vạch', 'QR_CANDIDATE': 'mã QR', 'ACCESS_CREDENTIAL': 'mã truy cập',
+    'MANUAL': 'vùng khoanh tay',
+    'SIGNATURE_IMAGE': 'vùng ký / ảnh chữ ký',
+    'IMAGE_REVIEW': 'ảnh trên trang',
+    'PATIENT_NAME': 'họ tên bệnh nhân',
+    'PATIENT_NAME_REVIEW': 'họ tên bệnh nhân',
+    'RELATIVE_NAME': 'tên người thân',
+    'HEALTHCARE_STAFF_NAME': 'tên nhân viên y tế',
+    'PERSON_NAME': 'họ tên',
+    'PERSON_NAME_UNCLASSIFIED': 'họ tên (chưa phân loại)',
+    'DATE_OF_BIRTH': 'ngày sinh',
+    'YEAR_OF_BIRTH': 'năm sinh',
+    'ADDRESS_VN': 'địa chỉ',
+    'PHONE_NUMBER_VN': 'số điện thoại',
+    'NATIONAL_ID': 'CCCD/CMND',
+    'HEALTH_INSURANCE_ID': 'mã BHYT',
+    'EMAIL': 'email',
+    'WATERMARK_TEXT': 'watermark',
+    'BARCODE_CANDIDATE': 'mã vạch',
+    'QR_CANDIDATE': 'mã QR',
+    'ACCESS_CREDENTIAL': 'mã truy cập',
 }
 
 # (full-match English pattern, Vietnamese template). Every user-facing `raise` message of the code base is listed here;
@@ -138,7 +166,10 @@ _CATALOGUE = [
     (r'Preview requires opaque RGB', 'Ảnh xem trước phải là RGB không trong suốt.'),
     (r'Render workers must be 1 or 2', 'Số tiến trình dựng trang phải là 1 hoặc 2.'),
     (r'Incomplete rendered page map', 'Dựng trang chưa đủ: thiếu một số trang.'),
-    (r'Text-to-geometry mismatch.*', 'Chữ và vị trí chữ trên trang không khớp; trang cần trích xuất bằng cách khác (OCR).'),
+    (
+        r'Text-to-geometry mismatch.*',
+        'Chữ và vị trí chữ trên trang không khớp; trang cần trích xuất bằng cách khác (OCR).',
+    ),
     (r'Audit snapshot changed', 'Bản duyệt đã thay đổi trong lúc lập báo cáo kiểm; hãy thử lại.'),
     (r'Redaction policy changed.*', 'Chính sách khử định danh đã đổi; hãy xử lý lại từ PDF gốc.'),
     (r'Working PDF changed.*', 'PDF làm việc đã bị thay đổi; từ chối xuất để tránh sai lệch.'),
@@ -154,10 +185,19 @@ _CATALOGUE = [
     (r'Page text changed since preparation', 'Chữ trên trang đã thay đổi so với lúc xử lý ban đầu.'),
     (r'Invalid rectangles?', 'Vùng chọn không hợp lệ.'),
     (r'Rectangle outside page', 'Vùng chọn nằm ngoài trang.'),
-    (r'UNSAFE_WATERMARK_REMOVAL on page (\d+)', r'Trang \1: không thể gỡ watermark một cách an toàn; cần kiểm tra lại.'),
+    (
+        r'UNSAFE_WATERMARK_REMOVAL on page (\d+)',
+        r'Trang \1: không thể gỡ watermark một cách an toàn; cần kiểm tra lại.',
+    ),
     (r'Export DPI must be between 150 and 600', 'DPI xuất phải từ 150 đến 600.'),
-    (r'Review all pages, or export a draft for review', 'Chưa duyệt hết các trang. Hãy duyệt tất cả trang hoặc xuất PDF thử (bản nháp) để xem lại.'),
-    (r'Review all files before exporting the case', 'Chưa duyệt hết các file trong ca. Hãy duyệt hết hoặc xuất PDF thử (bản nháp).'),
+    (
+        r'Review all pages, or export a draft for review',
+        'Chưa duyệt hết các trang. Hãy duyệt tất cả trang hoặc xuất PDF thử (bản nháp) để xem lại.',
+    ),
+    (
+        r'Review all files before exporting the case',
+        'Chưa duyệt hết các file trong ca. Hãy duyệt hết hoặc xuất PDF thử (bản nháp).',
+    ),
     (r'SOURCE_RECHECK_REQUIRED.*', 'Cần kiểm lại nguồn: hãy xử lý lại từ đúng PDF gốc.'),
     (r'Invalid sub-job(?: path)?', 'Đường dẫn file con trong ca không hợp lệ.'),
     (r'Invalid case file index', 'Số thứ tự file trong ca không hợp lệ.'),
@@ -185,7 +225,10 @@ _CATALOGUE = [
     (r'Invalid queue job ID', 'Mã mục hàng đợi không hợp lệ.'),
     (r'Unknown queue job', 'Không tìm thấy mục trong hàng đợi.'),
     (r'Queue state changed', 'Trạng thái hàng đợi đã thay đổi; hãy thử lại.'),
-    (r'Worker cannot publish READY or duplicate decisions', 'Tiến trình xử lý không được tự đặt trạng thái "Đã bàn giao" hoặc "Trùng".'),
+    (
+        r'Worker cannot publish READY or duplicate decisions',
+        'Tiến trình xử lý không được tự đặt trạng thái "Đã bàn giao" hoặc "Trùng".',
+    ),
     (r'Source snapshot changed', 'Bản sao nguồn đã bị thay đổi.'),
     (r'Source changed since enqueue', 'File nguồn đã thay đổi kể từ khi thêm vào hàng đợi.'),
     (r'Source changed during copy', 'File nguồn thay đổi trong lúc sao chép.'),
@@ -219,8 +262,10 @@ _CATALOGUE = [
     (r'(?i)failed to open file.*', 'Không mở được PDF: file hỏng, trống hoặc không phải PDF.'),
     (r'(?i)code=\d+: no objects found', 'Không đọc được nội dung PDF: file hỏng hoặc không phải PDF.'),
     (r'.*\[WinError 32\].*', 'File đang được chương trình khác sử dụng; hãy đóng rồi thử lại.'),
-    (r'.*\[WinError 5\].*|.*Permission denied.*',
-     'Không truy cập được file: file đang được chương trình khác mở hoặc khóa (diệt virus, Acrobat…), hoặc không có quyền. Hãy đóng file rồi thử lại.'),
+    (
+        r'.*\[WinError 5\].*|.*Permission denied.*',
+        'Không truy cập được file: file đang được chương trình khác mở hoặc khóa (diệt virus, Acrobat…), hoặc không có quyền. Hãy đóng file rồi thử lại.',
+    ),
     (r'Cannot open empty file.*', 'PDF trống (file 0 byte, không có nội dung).'),
     (r'.*\[WinError 2\].*|.*No such file or directory.*', 'Không tìm thấy file hoặc thư mục.'),
 ]
@@ -233,16 +278,25 @@ def vi_message(text, where=None):
     page = where.get('page') or (int(m.group(1)) if (m := re.search(r'on page (\d+)', text)) else None)
     if text.startswith('Clinical overlap'):
         what, code = _KIND_VI.get(where.get('kind')), where.get('code')
-        return ((f'Trang {page}: ' if page else '') + (f'vùng che «{what}» ' if what else 'vùng che ')
-                + (f'chạm vào chữ lâm sàng cần giữ ({code})' if code else 'chạm vào chữ lâm sàng cần giữ')
-                + '. Hãy bỏ chọn hoặc thu hẹp vùng che rồi xuất lại.')
+        return (
+            (f'Trang {page}: ' if page else '')
+            + (f'vùng che «{what}» ' if what else 'vùng che ')
+            + (f'chạm vào chữ lâm sàng cần giữ ({code})' if code else 'chạm vào chữ lâm sàng cần giữ')
+            + '. Hãy bỏ chọn hoặc thu hẹp vùng che rồi xuất lại.'
+        )
     pages = where.get('pages')
     if pages and text.startswith(('Review all pages', 'Cần duyệt tất cả trang')):
-        return (f'Chưa duyệt hết các trang (còn trang {", ".join(str(n) for n in pages)}). '
-                'Hãy duyệt tất cả trang hoặc xuất PDF thử (bản nháp) để xem lại.')
+        return (
+            f'Chưa duyệt hết các trang (còn trang {", ".join(str(n) for n in pages)}). '
+            'Hãy duyệt tất cả trang hoặc xuất PDF thử (bản nháp) để xem lại.'
+        )
     if text.startswith('Review all files before exporting the case'):
         name = where.get('file')
-        return 'Chưa duyệt hết các file trong ca' + (f' (còn file «{name}»)' if name else '') + '. Hãy duyệt hết hoặc xuất PDF thử (bản nháp).'
+        return (
+            'Chưa duyệt hết các file trong ca'
+            + (f' (còn file «{name}»)' if name else '')
+            + '. Hãy duyệt hết hoặc xuất PDF thử (bản nháp).'
+        )
     for rx, template in _CATALOGUE:  # first: a Vietnamese file name inside an English system message must not hide it
         if rx.fullmatch(text):
             return rx.sub(template, text)
@@ -278,7 +332,9 @@ def record_error_event(
     where = getattr(exc, 'where', None) or None
     err_type = type(exc).__name__ if isinstance(exc, BaseException) else "Error"
     code_loc = extract_code_location(exc) if isinstance(exc, BaseException) else None
-    cat = category or (CATEGORY_FILE_ERROR if where else classify_error(exc, stage=stage, message=msg))  # located = a problem of that file
+    cat = category or (
+        CATEGORY_FILE_ERROR if where else classify_error(exc, stage=stage, message=msg)
+    )  # located = a problem of that file
     source_file = source_file or (where or {}).get('file')
     rc = _vi_chain(root_cause or extract_root_cause(exc), where)
 

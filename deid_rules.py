@@ -1,4 +1,5 @@
 """Port of /deid skill scripts 8–12 as page-level proposals; run inside engine.prepare so QC verifies them."""
+
 import math
 import re
 import unicodedata
@@ -8,15 +9,21 @@ import fitz
 
 from hmu_recognizers import SURNAMES, _strip_accents
 
-HOSP = re.compile(r'(?i)b[ệe]nh\s*vi[ệe]n|hanoi medical|university hospital|n[ơo]i tri th[ứu]c|s[ởo] y t[ếe]|tr[ưu][ờo]ng đ[ạa]i h[ọo]c|^bm\.\d|m[ẫa]u th[ưu][ờo]ng|^khoa\s+(?!/)[^:]*$|vilas|accreditation')
+HOSP = re.compile(
+    r'(?i)b[ệe]nh\s*vi[ệe]n|hanoi medical|university hospital|n[ơo]i tri th[ứu]c|s[ởo] y t[ếe]|tr[ưu][ờo]ng đ[ạa]i h[ọo]c|^bm\.\d|m[ẫa]u th[ưu][ờo]ng|^khoa\s+(?!/)[^:]*$|vilas|accreditation'
+)
 # HOSP's literal đ misses unaccented "dai hoc", so lines without any diacritic use a folded copy instead.
 _HOSP_FOLDED = re.compile(_strip_accents(HOSP.pattern))
 _HOSP_OCR = re.compile(r'(?i)b[ce]nh\s*vi[ce]\W?n|\bso\s*y\s*te\b|truong\s*dai\s*hoc|hanoi medical|university hospital')
 # One of these right before the keyword means clinical narrative ("chuyen tu benh vien ..."), not a letterhead.
-_NARRATIVE_LEAD = re.compile(r'\b(?:dieu tri tai|nhap vien tai|vao vien tai|ra vien tai|chuyen den|chuyen tu|den tu|chuyen vien tu|chuyen tuyen tu'
-                              r'|kinh chuyen|kinh gui|chuyen|gioi thieu den)[\W_]*$')
+_NARRATIVE_LEAD = re.compile(
+    r'\b(?:dieu tri tai|nhap vien tai|vao vien tai|ra vien tai|chuyen den|chuyen tu|den tu|chuyen vien tu|chuyen tuyen tu'
+    r'|kinh chuyen|kinh gui|chuyen|gioi thieu den)[\W_]*$'
+)
 
-LABEL = re.compile(r'(?i)(m[ãa]\s*s[ốo]\s*m[ẫa]u|m[ãa]\s*k[ếe]t\s*n[ốo]i|s[ốo]\s*h[ồo]\s*s[ơo]\s*/\s*s[ốo]\s*ba|(m[ãa]|s[ốo])\s*(s[ốo]\s*)?(b[ệe]nh\s*ph[ẩa]m|h[ồo]\s*s[ơo]|hs|bp))\s*[:/]?$')
+LABEL = re.compile(
+    r'(?i)(m[ãa]\s*s[ốo]\s*m[ẫa]u|m[ãa]\s*k[ếe]t\s*n[ốo]i|s[ốo]\s*h[ồo]\s*s[ơo]\s*/\s*s[ốo]\s*ba|(m[ãa]|s[ốo])\s*(s[ốo]\s*)?(b[ệe]nh\s*ph[ẩa]m|h[ồo]\s*s[ơo]|hs|bp))\s*[:/]?$'
+)
 VAL = re.compile(r'^(?=.*\d)[A-Za-z0-9][A-Za-z0-9\-/.]{3,}$')
 ID_LABEL = re.compile(r'(?i)m[ãa]\s*(nb|bn|ng[ưu][ờo]i\s*b[ệe]nh|b[ệe]nh\s*nh[âa]n|kh[áa]ch\s*h[àa]ng)\s*:?$')
 ID_VAL = re.compile(r'^\d{6,}$')
@@ -27,9 +34,12 @@ _STAMP = re.compile(
     r'|(?:19|20)\d{2}([/.\-])\d{1,2}\2\d{1,2}'  # y-m-d
     r'|\d{1,2}[/.\-](?:19|20)\d{2}'  # m/yyyy
     r'|\d{1,2}[hg]\d{2}'  # 14h30
-    r')(?!\d)')
-_UNIT = (r'(?:ui|iu|miu|mui|u|mcg|mg|ug|ng|pg|kg|g|ml|dl|ul|fl|l|mmol|umol|nmol|pmol|mol|meq|mmhg'
-         r'|(?:mm|cm|um)[23]?|m[23]|copies|cells|cfu|tb|vnd|dong)')
+    r')(?!\d)'
+)
+_UNIT = (
+    r'(?:ui|iu|miu|mui|u|mcg|mg|ug|ng|pg|kg|g|ml|dl|ul|fl|l|mmol|umol|nmol|pmol|mol|meq|mmhg'
+    r'|(?:mm|cm|um)[23]?|m[23]|copies|cells|cfu|tb|vnd|dong)'
+)
 # A number or range with its unit; the cap bounds backtracking.
 _QUANTITY = re.compile(rf'(?i)\d+(?:[.\-]\d+)*(?:/?{_UNIT}){{1,3}}')
 # Other shapes that are never a code, matched against a whole value.
@@ -37,7 +47,8 @@ _DAY = r'\d{1,2}[/.\-]\d{1,2}(?:[/.\-](?:\d{4}|\d{2}))?'
 _NOT_CODE = re.compile(
     rf'(?:{_DAY})(?:-(?:{_DAY}))*'  # what _STAMP misses: ranges without a year, mixed separators
     r'|\d+(?:\.\d+)+'  # decimals and dot-grouped amounts
-    r'|[\d./\-]*\d-\d[\d./\-]*')  # digit-hyphen-digit ranges with no letters
+    r'|[\d./\-]*\d-\d[\d./\-]*'
+)  # digit-hyphen-digit ranges with no letters
 _EDGE_PUNCT = ',.;:()'
 
 BHYT_CARD = re.compile(r'^[A-Za-z]{2}\d{10,15}$')
@@ -45,8 +56,10 @@ BHYT_LABEL = re.compile(r'(?i)b\.?h\.?y\.?t\)?:?$')
 BHYT_PART = re.compile(r'^(?:[A-Za-z]{2}\d*|\d+)$')
 # 2-3 capitals: one letter is an organism name (E.Coli, H.Pylori). The excluded prefixes start places, exams,
 # vessels, viruses, genetic and other clinical terms.
-SHORT = re.compile(r'^\(?((?!(?:TP|TX|CT|MRI|XQ|SA|XN|ECG|EKG|TM|ĐM|HCV|HBV|HAV|HEV|HIV|DNA|RNA|HP)\.)'
-                   r'[A-ZĐ]{2,3}\.[A-ZÀ-ỸĐ][a-zà-ỹđ]+)\)?[.,;]?$')
+SHORT = re.compile(
+    r'^\(?((?!(?:TP|TX|CT|MRI|XQ|SA|XN|ECG|EKG|TM|ĐM|HCV|HBV|HAV|HEV|HIV|DNA|RNA|HP)\.)'
+    r'[A-ZĐ]{2,3}\.[A-ZÀ-ỸĐ][a-zà-ỹđ]+)\)?[.,;]?$'
+)
 _CLOCK = re.compile(r'\d:\d\d')
 CAPTIONS = ('ghi ro ho ten', 'chu ky', 'ky ten', 'ky va ghi')
 _INK = bytes(value < 250 for value in range(256))  # translate table: 1 for ink, 0 for paper
@@ -54,9 +67,17 @@ _INK = bytes(value < 250 for value in range(256))  # translate table: 1 for ink,
 
 def proposal(kind: str, rects: list, text: str, rule: str, provenance: str) -> dict:
     """A review proposal without `id`; the engine assigns it."""
-    return dict(kind=kind, text=text, rule=rule, review_status='PENDING_REVIEW', score=.99,
-                rects=[[round(v, 3) for v in r] for r in rects], selected=True, clinical_overlap=False,
-                provenance=provenance)
+    return dict(
+        kind=kind,
+        text=text,
+        rule=rule,
+        review_status='PENDING_REVIEW',
+        score=0.99,
+        rects=[[round(v, 3) for v in r] for r in rects],
+        selected=True,
+        clinical_overlap=False,
+        provenance=provenance,
+    )
 
 
 def lines_of(page):
@@ -75,8 +96,16 @@ def header_proposals(page) -> list:
         x0, y0, x1, y1 = image['bbox']
         w, h = x1 - x0, y1 - y0
         # With both sides >= 80, only images up to 160 wide are logos; wider ones are pictures.
-        if y1 < .15 * height and h <= 120 and w < .5 * width and not (min(w, h) >= 80 and w > 160):
-            out.append(proposal('HOSPITAL_LOGO', [image['bbox']], 'Logo đầu trang', 'deid_hospital_logo', 'Tiêu chí /deid: logo ở đầu trang'))
+        if y1 < 0.15 * height and h <= 120 and w < 0.5 * width and not (min(w, h) >= 80 and w > 160):
+            out.append(
+                proposal(
+                    'HOSPITAL_LOGO',
+                    [image['bbox']],
+                    'Logo đầu trang',
+                    'deid_hospital_logo',
+                    'Tiêu chí /deid: logo ở đầu trang',
+                )
+            )
     return out
 
 
@@ -94,10 +123,18 @@ def header_proposals_text(page, ocr=False) -> list:
         # Form codes and unit names also sit top-right; only lines over 8 words must start in the left half. The band
         # stops at 120pt: a body sentence lower on a tall page is not a letterhead. No word cap: OCR and some forms put
         # the hospital and the national motto on one line.
-        if (box[1] < min(.14 * height, 120) and (len(words) <= 8 or box[0] < .5 * width) and match
-                and not folded.lower().startswith('phieu')
-                and not _NARRATIVE_LEAD.search(_strip_accents(nfc[:match.start()]).lower())):
-            out.append(proposal('HOSPITAL_HEADER', [box], text, 'deid_hospital_header', 'Tiêu chí /deid: tên bệnh viện ở đầu trang'))
+        if (
+            box[1] < min(0.14 * height, 120)
+            and (len(words) <= 8 or box[0] < 0.5 * width)
+            and match
+            and not folded.lower().startswith('phieu')
+            and not _NARRATIVE_LEAD.search(_strip_accents(nfc[: match.start()]).lower())
+        ):
+            out.append(
+                proposal(
+                    'HOSPITAL_HEADER', [box], text, 'deid_hospital_header', 'Tiêu chí /deid: tên bệnh viện ở đầu trang'
+                )
+            )
     return out
 
 
@@ -112,13 +149,16 @@ def _qr_like(page, bbox) -> bool:
     pixels = list(zip(s[0::3], s[1::3], s[2::3]))
     states = [1 if max(px) < 100 else 0 if min(px) > 180 else None for px in pixels]
     dark, light = states.count(1), states.count(0)
-    if (dark + light < .75 * count or not .25 * count <= dark <= .70 * count
-            or sum(max(px) - min(px) > 60 for px in pixels) > .10 * count):
+    if (
+        dark + light < 0.75 * count
+        or not 0.25 * count <= dark <= 0.70 * count
+        or sum(max(px) - min(px) > 60 for px in pixels) > 0.10 * count
+    ):
         return False
     rows = range(0, pix.height, 3)
     flips = 0
     for y in rows:
-        row = [v for v in states[y * width:(y + 1) * width] if v is not None]
+        row = [v for v in states[y * width : (y + 1) * width] if v is not None]
         flips += sum(a != b for a, b in zip(row, row[1:]))
     return flips >= 8 * len(rows)
 
@@ -130,15 +170,28 @@ def code_image_proposals(page) -> list:
         x0, y0, x1, y1 = image['bbox']
         w, h = x1 - x0, y1 - y0
         # Below the letterhead, a wide flat image may be a strip of the scan itself; masking it blanks content.
-        barcode = w >= 2.5 * h and h <= 70 and w >= 25 and (w <= .6 * width or y1 < .15 * height)
+        barcode = w >= 2.5 * h and h <= 70 and w >= 25 and (w <= 0.6 * width or y1 < 0.15 * height)
         small = min(w, h) < 80 and max(w, h) < 240 and w > 12 and h > 12  # QR codes, stamps, handwritten signatures
         # A bank, payment or invoice-lookup QR is shown big; only a near-square image that looks like a QR is checked.
-        qr = not (barcode or small) and .8 * h <= w <= 1.25 * h and min(w, h) >= 80 and max(w, h) <= 320 and _qr_like(page, image['bbox'])
-        if not (w >= .9 * width and h >= .9 * height) and (barcode or small or qr):
-            out.append(proposal('CODE_IMAGE', [image['bbox']], 'Ảnh mã QR' if qr else 'Ảnh mã vạch/QR',
-                                'deid_qr_image' if qr else 'deid_code_image',
-                                'Tiêu chí /deid: mã QR (thanh toán/ngân hàng/tra cứu) che dù lớn' if qr
-                                else 'Tiêu chí /deid: ảnh cỡ mã vạch/QR, chữ ký/con dấu'))
+        qr = (
+            not (barcode or small)
+            and 0.8 * h <= w <= 1.25 * h
+            and min(w, h) >= 80
+            and max(w, h) <= 320
+            and _qr_like(page, image['bbox'])
+        )
+        if not (w >= 0.9 * width and h >= 0.9 * height) and (barcode or small or qr):
+            out.append(
+                proposal(
+                    'CODE_IMAGE',
+                    [image['bbox']],
+                    'Ảnh mã QR' if qr else 'Ảnh mã vạch/QR',
+                    'deid_qr_image' if qr else 'deid_code_image',
+                    'Tiêu chí /deid: mã QR (thanh toán/ngân hàng/tra cứu) che dù lớn'
+                    if qr
+                    else 'Tiêu chí /deid: ảnh cỡ mã vạch/QR, chữ ký/con dấu',
+                )
+            )
     return out
 
 
@@ -150,14 +203,14 @@ def _labelled_values(page, label, values_in, fallback, reach=None) -> set:
     found = set()
     for line in lines:
         for i, end in enumerate(line):
-            window = line[max(0, i - 3):i + 1]
+            window = line[max(0, i - 3) : i + 1]
             text = unicodedata.normalize('NFC', ' '.join(w[4] for w in window))
             match = label.search(text)
             if not match:
                 continue
-            start = window[text[:match.start()].count(' ')]
+            start = window[text[: match.start()].count(' ')]
             # Detached colons, slashes and dot leaders do not count as words.
-            following = [w for w in line[i + 1:] if any(c.isalnum() for c in w[4])][:reach]
+            following = [w for w in line[i + 1 :] if any(c.isalnum() for c in w[4])][:reach]
             for word in following + fallback(words, start, end):
                 values = values_in(word[4].strip(_EDGE_PUNCT))
                 if values:
@@ -169,8 +222,13 @@ def _labelled_values(page, label, values_in, fallback, reach=None) -> set:
 def _is_code(value: str) -> bool:
     # A false code is erased from every file in the patient folder, so doubtful shapes are rejected.
     bare = value.rstrip('-/')
-    return (bool(VAL.match(value)) and sum(c.isdigit() for c in value) >= 6 and not _STAMP.search(value)
-            and not _NOT_CODE.fullmatch(bare) and not _QUANTITY.fullmatch(bare))
+    return (
+        bool(VAL.match(value))
+        and sum(c.isdigit() for c in value) >= 6
+        and not _STAMP.search(value)
+        and not _NOT_CODE.fullmatch(bare)
+        and not _QUANTITY.fullmatch(bare)
+    )
 
 
 def _codes_in(value: str) -> set:
@@ -207,8 +265,9 @@ def code_values(page) -> set:
 
 
 def patient_id_values(page) -> set:
-    return _labelled_values(page, ID_LABEL, lambda value: {value} if ID_VAL.match(value) else set(),
-                            _id_fallback, reach=2)
+    return _labelled_values(
+        page, ID_LABEL, lambda value: {value} if ID_VAL.match(value) else set(), _id_fallback, reach=2
+    )
 
 
 def folder_values(folder: Path, skipped: list | None = None) -> dict:
@@ -242,8 +301,15 @@ def value_proposals(page, values: dict) -> list:
         for value, pattern in patterns.items():
             if pattern.search(word[4]):
                 hits = [r for r in page.search_for(value) if (r.tl + r.br) / 2 in box]
-                out.append(proposal(kinds[value], hits or [box], value, 'deid_repeated_value',
-                                    'Tiêu chí /deid: mã người bệnh/mã hồ sơ, kể cả chỗ lặp trong folder'))
+                out.append(
+                    proposal(
+                        kinds[value],
+                        hits or [box],
+                        value,
+                        'deid_repeated_value',
+                        'Tiêu chí /deid: mã người bệnh/mã hồ sơ, kể cả chỗ lặp trong folder',
+                    )
+                )
     return out
 
 
@@ -268,8 +334,16 @@ def bhyt_proposals(page) -> list:
                 runs.append(range(start, end))
         taken = {i for run in runs for i in run}
         runs += [range(i, i + 1) for i, value in enumerate(values) if i not in taken and BHYT_CARD.match(value)]
-        out += [proposal('HEALTH_INSURANCE_ID', [words[i][:4] for i in run], ' '.join(values[i] for i in run),
-                         'deid_bhyt', 'Tiêu chí /deid: số thẻ BHYT') for run in runs]
+        out += [
+            proposal(
+                'HEALTH_INSURANCE_ID',
+                [words[i][:4] for i in run],
+                ' '.join(values[i] for i in run),
+                'deid_bhyt',
+                'Tiêu chí /deid: số thẻ BHYT',
+            )
+            for run in runs
+        ]
     return out
 
 
@@ -281,9 +355,16 @@ def staff_short_proposals(page) -> list:
         for i, word in enumerate(words):
             short = SHORT.match(unicodedata.normalize('NFC', word[4]))
             if short:
-                out.append(proposal('HEALTHCARE_STAFF_NAME', [word[:4]], short[1], 'deid_staff_short',
-                                    'Tiêu chí /deid: tên nhân viên y tế viết tắt'))
-            label = 1 if folded[i] == 'in:' else 2 if folded[i:i + 2] == ['in', ':'] else 0  # words in the label
+                out.append(
+                    proposal(
+                        'HEALTHCARE_STAFF_NAME',
+                        [word[:4]],
+                        short[1],
+                        'deid_staff_short',
+                        'Tiêu chí /deid: tên nhân viên y tế viết tắt',
+                    )
+                )
+            label = 1 if folded[i] == 'in:' else 2 if folded[i : i + 2] == ['in', ':'] else 0  # words in the label
             if not label or not i or not folded[i - 1].endswith('nguoi'):
                 continue
             name = []
@@ -295,9 +376,15 @@ def staff_short_proposals(page) -> list:
                 if folded[j].endswith(','):
                     break
             if name:
-                out.append(proposal('HEALTHCARE_STAFF_NAME', [w[:4] for w in name],
-                                    ' '.join(w[4] for w in name).rstrip(','), 'deid_printed_by',
-                                    'Tiêu chí /deid: tên người in phiếu'))
+                out.append(
+                    proposal(
+                        'HEALTHCARE_STAFF_NAME',
+                        [w[:4] for w in name],
+                        ' '.join(w[4] for w in name).rstrip(','),
+                        'deid_printed_by',
+                        'Tiêu chí /deid: tên người in phiếu',
+                    )
+                )
     return out
 
 
@@ -310,8 +397,12 @@ def _name_run(words, upper_only=False) -> list:
     run = []
     for w in words[:6]:
         bare = unicodedata.normalize('NFC', w[4]).strip(_EDGE_PUNCT)
-        if (not bare.replace('.', '').isalpha() or not (bare.isupper() if upper_only else bare[0].isupper())
-                or run and w[0] - run[-1][2] > 20):
+        if (
+            not bare.replace('.', '').isalpha()
+            or not (bare.isupper() if upper_only else bare[0].isupper())
+            or run
+            and w[0] - run[-1][2] > 20
+        ):
             break
         run.append(w)
     return run
@@ -331,7 +422,7 @@ _MOBILE = re.compile(r'0[35789]\d{8}|0[35789]\d{2}[.\s]\d{3}[.\s]\d{3}')
 def _mobile_run(word, rest):
     """The words of a mobile number starting here: "(0987654321)", "0912 345 678", "+84 912 345 678"."""
     for n in range(1, 5):
-        run = [word] + rest[:n - 1]
+        run = [word] + rest[: n - 1]
         if len(run) < n:
             return []
         text = ''.join(w[4].strip('()[].,;:') for w in run)
@@ -346,15 +437,22 @@ def labelled_pii_proposals(page) -> list:
 
     def add(kind, words, rule):
         if words:
-            out.append(proposal(kind, [w[:4] for w in words], ' '.join(w[4] for w in words).strip(_EDGE_PUNCT),
-                                rule, 'Tiêu chí /deid: giá trị sau nhãn'))
+            out.append(
+                proposal(
+                    kind,
+                    [w[:4] for w in words],
+                    ' '.join(w[4] for w in words).strip(_EDGE_PUNCT),
+                    rule,
+                    'Tiêu chí /deid: giá trị sau nhãn',
+                )
+            )
 
     lines = list(lines_of(page))
     for words in lines:
         folded = [_folded(w[4]) for w in words]
         for i, word in enumerate(words):
-            before = ' '.join(folded[max(0, i - 3):i + 1])
-            rest = words[i + 1:]
+            before = ' '.join(folded[max(0, i - 3) : i + 1])
+            rest = words[i + 1 :]
             if re.search(r'\b(sdt( lien he)?|dien thoai lien he) ?:$', before):
                 number = []
                 for w in rest:
@@ -374,10 +472,14 @@ def labelled_pii_proposals(page) -> list:
                 if len(name) >= 2 and _folded(name[0][4]) not in _ORG:
                     add('PERSON_NAME', name, 'deid_beneficiary')
             signed_at = re.fullmatch(r'\d{1,2}/\d{1,2}/\d{4},', word[4]) and rest and _folded(rest[0][4]) in SURNAMES
-            if (_STAFF_LABEL.search(before) or signed_at or unicodedata.normalize('NFC', word[4]) in _STAFF_TITLES
-                    or _GLUED_TITLE.fullmatch(unicodedata.normalize('NFC', word[4]))):
+            if (
+                _STAFF_LABEL.search(before)
+                or signed_at
+                or unicodedata.normalize('NFC', word[4]) in _STAFF_TITLES
+                or _GLUED_TITLE.fullmatch(unicodedata.normalize('NFC', word[4]))
+            ):
                 name = _name_run(rest)
-                name = name[:next((k for k, w in enumerate(name) if w[4].startswith('(')), len(name))]
+                name = name[: next((k for k, w in enumerate(name) if w[4].startswith('(')), len(name))]
                 if len(name) >= 2:
                     add('HEALTHCARE_STAFF_NAME', name, 'deid_staff_label')
             add('PHONE_NUMBER_VN', _mobile_run(word, rest), 'deid_mobile_number')
@@ -385,9 +487,12 @@ def labelled_pii_proposals(page) -> list:
     for caption in [box for words in lines for box in _caption_boxes(words)]:
         for words in lines:
             name = _name_run(words)
-            if (2 <= len(name) == len(words) and all(w[4][1:].islower() for w in name)
-                    and caption.y1 < words[0][1] < caption.y1 + 95
-                    and caption.x0 - 45 <= (words[0][0] + words[-1][2]) / 2 <= caption.x1 + 45):
+            if (
+                2 <= len(name) == len(words)
+                and all(w[4][1:].islower() for w in name)
+                and caption.y1 < words[0][1] < caption.y1 + 95
+                and caption.x0 - 45 <= (words[0][0] + words[-1][2]) / 2 <= caption.x1 + 45
+            ):
                 add('HEALTHCARE_STAFF_NAME', name, 'deid_name_under_caption')
     return _unique(out)
 
@@ -395,8 +500,12 @@ def labelled_pii_proposals(page) -> list:
 def _caption_boxes(words) -> list:
     """Boxes of one line's signature captions; phrases that overlap, or follow within 10pt, make one caption."""
     # (folded, accented, word) per run of letters and digits: "(Ky,ghi" gives two tokens, a lone dash none.
-    tokens = [(_strip_accents(part), part, w) for w in words
-              for part in re.split(r'[\W_]+', unicodedata.normalize('NFC', w[4]).lower()) if part]
+    tokens = [
+        (_strip_accents(part), part, w)
+        for w in words
+        for part in re.split(r'[\W_]+', unicodedata.normalize('NFC', w[4]).lower())
+        if part
+    ]
     spans = []
     for i in range(len(tokens)):
         for phrase in CAPTIONS:
@@ -447,8 +556,12 @@ def _rule_zones(page) -> list:
             if min(x1 - x0, y1 - y0) < 3:
                 zones.append((x0 - 2, y0 - 2, x1 + 2, y1 + 2))
             else:  # only a 4pt band along each side: a signature may sit inside the frame
-                zones += [(x0 - 2, y0 - 2, x1 + 2, y0 + 2), (x0 - 2, y1 - 2, x1 + 2, y1 + 2),
-                          (x0 - 2, y0 - 2, x0 + 2, y1 + 2), (x1 - 2, y0 - 2, x1 + 2, y1 + 2)]
+                zones += [
+                    (x0 - 2, y0 - 2, x1 + 2, y0 + 2),
+                    (x0 - 2, y1 - 2, x1 + 2, y1 + 2),
+                    (x0 - 2, y0 - 2, x0 + 2, y1 + 2),
+                    (x1 - 2, y0 - 2, x1 + 2, y1 + 2),
+                ]
     return zones
 
 
@@ -495,22 +608,38 @@ def caption_ink_proposals(page) -> list:
             if first >= 0:
                 spans.append((row, first - begin, ink.rfind(1, begin, begin + width) - begin))
         rows, firsts, lasts = zip(*spans)
-        box = fitz.Rect((left + min(firsts) - 3) / scale, (top + rows[0] - 3) / scale,
-                        (left + max(lasts) + 4) / scale, (top + rows[-1] + 4) / scale) & area
-        out.append(proposal('SIGNATURE_IMAGE', [box], 'Mực chữ ký dưới chú thích ký tên', 'deid_caption_ink',
-                            'Tiêu chí /deid: mực chữ ký dưới chú thích'))
+        box = (
+            fitz.Rect(
+                (left + min(firsts) - 3) / scale,
+                (top + rows[0] - 3) / scale,
+                (left + max(lasts) + 4) / scale,
+                (top + rows[-1] + 4) / scale,
+            )
+            & area
+        )
+        out.append(
+            proposal(
+                'SIGNATURE_IMAGE',
+                [box],
+                'Mực chữ ký dưới chú thích ký tên',
+                'deid_caption_ink',
+                'Tiêu chí /deid: mực chữ ký dưới chú thích',
+            )
+        )
     return out
 
 
 class PageView:
     """A page in display coordinates, for rotated pages (`words` None) and for OCR words (`words` given)."""
+
     rotation = 0
 
     def __init__(self, page, words=None):
         matrix = page.rotation_matrix
         self._page, self._matrix, self.rect = page, matrix, page.rect
-        self._words = words if words is not None else [
-            (*(fitz.Rect(w[:4]) * matrix), *w[4:]) for w in page.get_text('words')]
+        self._words = (
+            words if words is not None else [(*(fitz.Rect(w[:4]) * matrix), *w[4:]) for w in page.get_text('words')]
+        )
 
     def get_text(self, _kind):
         return self._words
@@ -519,7 +648,9 @@ class PageView:
         return []  # value_proposals then boxes the whole word
 
     def get_image_info(self):
-        return [{**image, 'bbox': tuple(fitz.Rect(image['bbox']) * self._matrix)} for image in self._page.get_image_info()]
+        return [
+            {**image, 'bbox': tuple(fitz.Rect(image['bbox']) * self._matrix)} for image in self._page.get_image_info()
+        ]
 
     def get_drawings(self):
         m = self._matrix
@@ -529,8 +660,10 @@ class PageView:
                 return (item[0], item[1] * m, *item[2:])
             return (item[0], *(point * m for point in item[1:]))
 
-        return [{**drawing, 'rect': drawing['rect'] * m, 'items': [turn(item) for item in drawing['items']]}
-                for drawing in self._page.get_drawings()]
+        return [
+            {**drawing, 'rect': drawing['rect'] * m, 'items': [turn(item) for item in drawing['items']]}
+            for drawing in self._page.get_drawings()
+        ]
 
     def get_pixmap(self, **kwargs):
         return self._page.get_pixmap(**kwargs)  # already takes display coordinates
@@ -568,23 +701,36 @@ def _known(page, values) -> dict:
 
 
 def _text_proposals(page, values, names=None) -> list:
-    return (value_proposals(page, _known(page, values)) + bhyt_proposals(page)
-            + staff_short_proposals(page) + labelled_pii_proposals(page) + folder_name_proposals(page, names))
+    return (
+        value_proposals(page, _known(page, values))
+        + bhyt_proposals(page)
+        + staff_short_proposals(page)
+        + labelled_pii_proposals(page)
+        + folder_name_proposals(page, names)
+    )
 
 
 def folder_name_proposals(page, names) -> list:
     """Two or more capitalised words of the patient's folder name close together (OCR may drop one between),
     wherever they are: dot16 left the name visible where no label introduced it and on photographed pages."""
     # A two-word folder name ("LE HOA") is too common to mask without context; the engine handles it.
-    tokens = {t for name in names or () if len(name.split()) >= 3
-              for t in (_folded(part).strip(_EDGE_PUNCT) for part in name.split()) if len(t) >= 2}
+    tokens = {
+        t
+        for name in names or ()
+        if len(name.split()) >= 3
+        for t in (_folded(part).strip(_EDGE_PUNCT) for part in name.split())
+        if len(t) >= 2
+    }
     # The surname must be in the run: given names alone also read as clinical words ("hở VAN HAI lá").
     surnames = {_folded(name.split()[0]).strip(_EDGE_PUNCT) for name in names or () if len(name.split()) >= 3}
     out = []
     for words in lines_of(page):
         # A label ("Tuổi:") is never part of the name; lower case is prose ("do điều trị").
-        hits = [k for k, w in enumerate(words) if not w[4].endswith(':') and w[4][:1].isupper()
-                and _folded(w[4]).strip(_EDGE_PUNCT) in tokens]
+        hits = [
+            k
+            for k, w in enumerate(words)
+            if not w[4].endswith(':') and w[4][:1].isupper() and _folded(w[4]).strip(_EDGE_PUNCT) in tokens
+        ]
         groups = []
         for k in hits:
             if groups and k - groups[-1][-1] <= 2:
@@ -592,11 +738,21 @@ def folder_name_proposals(page, names) -> list:
             else:
                 groups.append([k])
         for group in groups:
-            run = words[group[0]:group[-1] + 1]
-            if (len(group) >= 2 and any(_folded(words[k][4]).strip(_EDGE_PUNCT) in surnames for k in group)
-                    and not any(w[4].endswith(':') for w in run)):  # a label inside ("Thị lực: Bạch") is not a name
-                out.append(proposal('PATIENT_NAME', [w[:4] for w in run], ' '.join(w[4] for w in run), 'deid_folder_name',
-                                    'Tiêu chí /deid: tên người bệnh theo tên folder'))
+            run = words[group[0] : group[-1] + 1]
+            if (
+                len(group) >= 2
+                and any(_folded(words[k][4]).strip(_EDGE_PUNCT) in surnames for k in group)
+                and not any(w[4].endswith(':') for w in run)
+            ):  # a label inside ("Thị lực: Bạch") is not a name
+                out.append(
+                    proposal(
+                        'PATIENT_NAME',
+                        [w[:4] for w in run],
+                        ' '.join(w[4] for w in run),
+                        'deid_folder_name',
+                        'Tiêu chí /deid: tên người bệnh theo tên folder',
+                    )
+                )
     return out
 
 
@@ -621,10 +777,21 @@ def _ocr_code_proposals(view) -> list:
                 continue
             starts = [j for j in range(max(0, i - 4), i + 1) if folded[j] == 'ma']
             value = words[i + 1][4].strip(_EDGE_PUNCT)
-            if (starts and not _KEPT_CODES.search(' '.join(folded[starts[-1]:i + 1]))
-                    and sum(c.isdigit() for c in value) >= 8 and _is_code(value)):
-                out.append(proposal('MEDICAL_RECORD_ID', [words[i + 1][:4]], value, 'deid_ocr_code',
-                                    'Tiêu chí /deid: mã hồ sơ/người bệnh trên trang scan'))
+            if (
+                starts
+                and not _KEPT_CODES.search(' '.join(folded[starts[-1] : i + 1]))
+                and sum(c.isdigit() for c in value) >= 8
+                and _is_code(value)
+            ):
+                out.append(
+                    proposal(
+                        'MEDICAL_RECORD_ID',
+                        [words[i + 1][:4]],
+                        value,
+                        'deid_ocr_code',
+                        'Tiêu chí /deid: mã hồ sơ/người bệnh trên trang scan',
+                    )
+                )
     return out
 
 
@@ -637,9 +804,12 @@ def ocr_proposals(page, chars, values: dict | None = None, names=None) -> list:
 
     def overlap(a, b):
         return max(0.0, min(a[2], b[2]) - max(a[0], b[0])) * max(0.0, min(a[3], b[3]) - max(a[1], b[1]))
-    words = [w for w in _words_of(chars) if sum(overlap(w, box) for box in native) < .3 * overlap(w, w)]
+
+    words = [w for w in _words_of(chars) if sum(overlap(w, box) for box in native) < 0.3 * overlap(w, w)]
     view = PageView(page, words)
-    return _unique(header_proposals_text(view, ocr=True) + _text_proposals(view, values, names) + _ocr_code_proposals(view))
+    return _unique(
+        header_proposals_text(view, ocr=True) + _text_proposals(view, values, names) + _ocr_code_proposals(view)
+    )
 
 
 def page_proposals(page, values: dict | None = None, names=None) -> list:
@@ -648,26 +818,46 @@ def page_proposals(page, values: dict | None = None, names=None) -> list:
     if page.rotation:
         page = PageView(page)
     # The header rules come first, so a logo that is also barcode-shaped stays HOSPITAL_LOGO.
-    return _unique(header_proposals(page) + code_image_proposals(page) + _text_proposals(page, values, names)
-                   + caption_ink_proposals(page))
+    return _unique(
+        header_proposals(page)
+        + code_image_proposals(page)
+        + _text_proposals(page, values, names)
+        + caption_ink_proposals(page)
+    )
 
 
 # Scan and photo pages (dot18). The text rules can vouch only for what OCR reads; a page it cannot read is masked whole.
 SCAN_MIN_TEXT = 150  # letters and digits OCR must read: handwriting and photographed ECG strips give a few dozen
-_ID_DOCUMENT = re.compile(r'can cuoc|chung minh nhan dan|identity card|citizen identity|\bidentity\b[\s\S]*\bcitizen\b'
-                          r'|\bcitizen\b[\s\S]*\bidentity\b')
+_ID_DOCUMENT = re.compile(
+    r'can cuoc|chung minh nhan dan|identity card|citizen identity|\bidentity\b[\s\S]*\bcitizen\b'
+    r'|\bcitizen\b[\s\S]*\bidentity\b'
+)
 # On a scan the rules cannot tell a name from a heading by layout alone: every person candidate is masked.
-SCAN_AUTO_KINDS = {'PATIENT_NAME', 'RELATIVE_NAME', 'HEALTHCARE_STAFF_NAME', 'PERSON_NAME', 'PERSON_NAME_UNCLASSIFIED',
-                   'DATE_OF_BIRTH', 'YEAR_OF_BIRTH', 'ADDRESS_VN', 'PHONE_NUMBER_VN', 'CONTACT_PHONE', 'NATIONAL_ID',
-                   'HEALTH_INSURANCE_ID', 'EMAIL'}
+SCAN_AUTO_KINDS = {
+    'PATIENT_NAME',
+    'RELATIVE_NAME',
+    'HEALTHCARE_STAFF_NAME',
+    'PERSON_NAME',
+    'PERSON_NAME_UNCLASSIFIED',
+    'DATE_OF_BIRTH',
+    'YEAR_OF_BIRTH',
+    'ADDRESS_VN',
+    'PHONE_NUMBER_VN',
+    'CONTACT_PHONE',
+    'NATIONAL_ID',
+    'HEALTH_INSURANCE_ID',
+    'EMAIL',
+}
 
 
 def is_scan_page(page, native_length) -> bool:
     """No text layer, or a page-sized image under a thin one. A rotated page with text is not one: the rules read it."""
     if native_length == 0:
         return True
-    return any(r.width >= .75 * page.rect.width and r.height >= .75 * page.rect.height
-               for r in (fitz.Rect(i['bbox']) * page.rotation_matrix & page.rect for i in page.get_image_info()))
+    return any(
+        r.width >= 0.75 * page.rect.width and r.height >= 0.75 * page.rect.height
+        for r in (fitz.Rect(i['bbox']) * page.rotation_matrix & page.rect for i in page.get_image_info())
+    )
 
 
 def scan_mode(page, text) -> str:
@@ -680,9 +870,13 @@ def scan_mode(page, text) -> str:
 
 def full_page_proposal(page) -> dict:
     r = page.rect
-    return proposal('SCAN_PAGE', [(r.x0 + .01, r.y0 + .01, r.x1 - .01, r.y1 - .01)],
-                    'Trang viết tay/giấy tờ tùy thân: che toàn trang', 'scan_full_page',
-                    'Quy tắc trang scan: OCR không đọc đủ hoặc là giấy tờ tùy thân, không xác nhận được đã che sạch')
+    return proposal(
+        'SCAN_PAGE',
+        [(r.x0 + 0.01, r.y0 + 0.01, r.x1 - 0.01, r.y1 - 0.01)],
+        'Trang viết tay/giấy tờ tùy thân: che toàn trang',
+        'scan_full_page',
+        'Quy tắc trang scan: OCR không đọc đủ hoặc là giấy tờ tùy thân, không xác nhận được đã che sạch',
+    )
 
 
 def scan_color_ink_proposals(page) -> list:
@@ -714,11 +908,25 @@ def scan_color_ink_proposals(page) -> list:
                         seen.add(j)
                         stack.append(j)
         ys, xs = zip(*(divmod(i, cols) for i in cells))
-        box = fitz.Rect(min(xs) * cell * scale - 3, min(ys) * cell * scale - 3,
-                        (max(xs) + 1) * cell * scale + 3, (max(ys) + 1) * cell * scale + 3) & page.rect
+        box = (
+            fitz.Rect(
+                min(xs) * cell * scale - 3,
+                min(ys) * cell * scale - 3,
+                (max(xs) + 1) * cell * scale + 3,
+                (max(ys) + 1) * cell * scale + 3,
+            )
+            & page.rect
+        )
         # Specks are noise; a colour picture both sides >= 200pt is clinical (the /deid image criterion).
         if min(box.width, box.height) < 10 or min(box.width, box.height) >= 200:
             continue
-        out.append(proposal('SIGNATURE_IMAGE', [box], 'Dấu/chữ ký màu trên trang scan', 'deid_scan_color_ink',
-                            'Quy tắc trang scan: mực màu (dấu đỏ, chữ ký bút xanh)'))
+        out.append(
+            proposal(
+                'SIGNATURE_IMAGE',
+                [box],
+                'Dấu/chữ ký màu trên trang scan',
+                'deid_scan_color_ink',
+                'Quy tắc trang scan: mực màu (dấu đỏ, chữ ký bút xanh)',
+            )
+        )
     return out

@@ -3,6 +3,7 @@
 dot18 left 14/278 files out of the workspace approval: 2 rotated pages with a text layer, and 12 scans or photos
 (handwriting, ECG strips with handwritten names, an identity card, photographed forms).
 """
+
 from pathlib import Path
 import tempfile
 import unittest
@@ -37,8 +38,10 @@ def ocr_chars(text):
     chars, offset, row = [], 0, 0
     for line in text.split('\n'):
         for start in range(0, max(len(line), 1), 80):
-            chars += [(offset + start + i, row, (10 + i * 5, 100 + row * 12, 14 + i * 5, 110 + row * 12), c)
-                      for i, c in enumerate(line[start:start + 80])]
+            chars += [
+                (offset + start + i, row, (10 + i * 5, 100 + row * 12, 14 + i * 5, 110 + row * 12), c)
+                for i, c in enumerate(line[start : start + 80])
+            ]
             row += 1
         offset += len(line) + 1
     return chars
@@ -50,7 +53,9 @@ class ScanModeTests(unittest.TestCase):
         self.assertEqual(deid_rules.scan_mode(page, 'ECG 25mm/s'), 'FULL_MASK')
 
     def test_photo_with_readable_text_uses_the_ocr_rules(self):
-        doc, page = page_with_image(90)  # desk, screen, shadow: OCR read it, so the text rules decide, not the paper white
+        doc, page = page_with_image(
+            90
+        )  # desk, screen, shadow: OCR read it, so the text rules decide, not the paper white
         self.assertEqual(deid_rules.scan_mode(page, PRINTED), 'OCR_RULES')
 
     def test_grey_scan_with_text_uses_the_ocr_rules(self):
@@ -115,8 +120,13 @@ class PrepareScanTests(unittest.TestCase):
         _, review = self.prepare(255, PRINTED)
         page = review['pages'][0]
         self.assertEqual(page['scan_mode'], 'OCR_RULES')
-        self.assertTrue(all(q['selected'] for q in page['proposals'] if q['kind'] in deid_rules.SCAN_AUTO_KINDS
-                            and not q['clinical_overlap']))
+        self.assertTrue(
+            all(
+                q['selected']
+                for q in page['proposals']
+                if q['kind'] in deid_rules.SCAN_AUTO_KINDS and not q['clinical_overlap']
+            )
+        )
 
     def test_grey_scan_redacts_only_identifiers(self):
         text = PRINTED + '\nHo ten: NGUYEN VAN AN\nGioi tinh: Nam   Tuoi: 67\nGlucose 5.2 mmol/L'
@@ -129,7 +139,9 @@ class PrepareScanTests(unittest.TestCase):
         chars = ocr_chars(text)
         for keep in ('Nam', '67', '5.2'):  # gender, age and a result stay readable
             start = text.rindex(keep)
-            box = fitz.Rect([c[2] for c in chars if c[0] == start][0]) | fitz.Rect([c[2] for c in chars if c[0] == start + len(keep) - 1][0])
+            box = fitz.Rect([c[2] for c in chars if c[0] == start][0]) | fitz.Rect(
+                [c[2] for c in chars if c[0] == start + len(keep) - 1][0]
+            )
             self.assertFalse(any(fitz.Rect(r).intersects(box) for q in chosen for r in q['rects']), keep)
 
 
@@ -177,6 +189,7 @@ class ScanWorkspaceTests(WorkspaceFixture):
         del review['pages'][0]['scan_mode']
         engine.save_json(path, review)
         from output_qc import content_digest
+
         self.block(ident, findings=[], content_sha256=content_digest(review))  # an old job's QC matched its review
         self.assertEqual((self.entry(ident)['category'], self.entry(ident)['scan_pages']), ('NEEDS_EYE', [1]))
 
