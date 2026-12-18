@@ -13,7 +13,8 @@ import fitz
 import app
 import batch
 import batch_worker
-import engine
+from hmu.jobs import store
+from fakes import patch_prepare_ocr
 from delivery import init_desktop_workspace
 from test_batch_manage import simulate_python_310
 from test_queue_qc_improvements import Fixture, make_pdf
@@ -54,7 +55,7 @@ class WorkspaceFixture(Fixture):
         path = self.review_dir(ident) / 'output_verification_private.json'
         qc = json.loads(path.read_text(encoding='utf8'))
         qc.update(findings=findings, unreadable_pages=[], status='NEEDS_REVIEW', **extra)
-        engine.save_json(path, qc)
+        store.save_json(path, qc)
 
     def entry(self, ident):
         return next(f for f in batch.workspace_issues(self.db, self.data_root)['files'] if f['id'] == ident)
@@ -74,7 +75,7 @@ class WorkspaceIssuesTests(WorkspaceFixture):
 
     def test_digest_changes_when_a_warning_is_resolved(self):
         before = batch.workspace_issues(self.db, self.data_root)['digest']
-        rev = engine.approve_all_pages(self.review_dir(self.ids['b']))['revision']
+        rev = store.approve_all_pages(self.review_dir(self.ids['b']))['revision']
         batch.resolve_finding(
             self.db, self.ids['b'], expected_revision=rev, finding_id='f1', reason='Đã xem vùng', reviewer='BS A'
         )
@@ -89,7 +90,7 @@ class WorkspaceIssuesTests(WorkspaceFixture):
         path = self.review_dir(self.ids['a']) / 'output_verification_private.json'
         qc = json.loads(path.read_text(encoding='utf8'))
         qc['pdf_sha256'] = batch._sha(pdf)
-        engine.save_json(path, qc)
+        store.save_json(path, qc)
         self.assertEqual(self.entry(self.ids['a'])['category'], category)
         self.assertNotEqual(batch.workspace_issues(self.db, self.data_root)['digest'], before['digest'])
 
@@ -169,7 +170,7 @@ class WorkspaceIssuesTests(WorkspaceFixture):
             if text:
                 page.insert_text((30, 50), text)
             doc.save(source)
-        with patch.object(engine, 'ocr_pdf_pages', return_value={1: ('', [])}):
+        with patch_prepare_ocr(return_value={1: ('', [])}):
             ident = self.add_processed(source)
         self.block(ident, findings=[])
         return ident
@@ -178,10 +179,10 @@ class WorkspaceIssuesTests(WorkspaceFixture):
         """As if prepared before the scan rules (dot18): the page has no scan_mode; QC still matches the review."""
         from output_qc import content_digest
 
-        review = engine.ensure_job(self.review_dir(ident))
+        review = store.ensure_job(self.review_dir(ident))
         for page in review['pages']:
             page.pop('scan_mode', None)
-        engine.save_json(self.review_dir(ident) / 'review.json', review)
+        store.save_json(self.review_dir(ident) / 'review.json', review)
         self.block(ident, findings=[], content_sha256=content_digest(review))
 
     def test_page_without_native_text_needs_eye_unless_the_scan_rules_ran(self):
@@ -280,7 +281,7 @@ class ApproveWorkspaceTests(WorkspaceFixture):
         with fitz.open() as doc:
             doc.new_page(width=500, height=300).draw_line((30, 30), (200, 30))
             doc.save(source)
-        with patch.object(engine, 'ocr_pdf_pages', return_value={1: ('', [])}):
+        with patch_prepare_ocr(return_value={1: ('', [])}):
             ident = self.add_processed(source)
         self.block(ident, findings=[])
         WorkspaceIssuesTests.forget_scan_rules(self, ident)
@@ -289,7 +290,7 @@ class ApproveWorkspaceTests(WorkspaceFixture):
         self.assertIn(batch.SCAN_PAGES_REASON, Path(out['report']).read_text(encoding='utf8'))
         self.assertFalse((self.review_dir(ident).parent / 'workspace_approval_private.json').exists())
         # Once the page is approved in the review screen the file leaves the scan group.
-        engine.approve_all_pages(self.review_dir(ident))
+        store.approve_all_pages(self.review_dir(ident))
         self.assertEqual(self.entry(ident)['scan_pages'], [])
 
     def test_only_unseen_scan_files_left_is_refused_with_the_reason(self):
@@ -346,7 +347,7 @@ class ApproveWorkspaceTests(WorkspaceFixture):
         review = json.loads(path.read_text(encoding='utf8'))
         review['revision'] += 1
         review['pages'][0]['note'] = 'ghi chu'
-        engine.save_json(path, review)
+        store.save_json(path, review)
         self.assertEqual(self.labels()['b.pdf'], 'ACCEPTED_WARNINGS')
 
     def release_one(self, ident):
@@ -358,11 +359,11 @@ class ApproveWorkspaceTests(WorkspaceFixture):
     def test_marker_for_other_content_never_gives_the_human_label(self):
         self.approve(self.ready())
         path = self.review_dir(self.ids['a']).parent / 'workspace_approval_private.json'
-        engine.save_json(path, {**json.loads(path.read_text(encoding='utf8')), 'content_sha256': 'other'})
+        store.save_json(path, {**json.loads(path.read_text(encoding='utf8')), 'content_sha256': 'other'})
         self.assertEqual(self.labels()['a.pdf'], 'BULK_THEN_EDITED')
 
     def test_release_without_a_marker_is_still_human_reviewed(self):
-        engine.approve_all_pages(self.review_dir(self.ids['a']))
+        store.approve_all_pages(self.review_dir(self.ids['a']))
         manifest, qc = self.release_one(self.ids['a'])
         self.assertEqual(
             (manifest['qc_status'], qc['status'], qc['human_reviewed_pages']), ('HUMAN_REVIEWED', 'HUMAN_REVIEWED', 1)
@@ -389,7 +390,7 @@ class ApproveWorkspaceTests(WorkspaceFixture):
         review = json.loads((self.review_dir(ident) / 'review.json').read_text(encoding='utf8'))
         review['revision'] += 1
         review['pages'][1]['manual_rects'] = [[5, 5, 15, 15]]
-        engine.save_json(self.review_dir(ident) / 'review.json', review)
+        store.save_json(self.review_dir(ident) / 'review.json', review)
         batch.reprocess_job(self.db, ident, expected_revision=review['revision'])
         run()
         manifest, qc = self.release_one(ident)

@@ -41,7 +41,7 @@ class WorkerTests(unittest.TestCase):
     def test_resume_uses_complete_prepare_checkpoint(self):
         with patch('output_qc.ocr_pdf_pages', return_value={1: ('Clinical stable glucose 5.2', [])}):
             first = self.worker.process_job(self.row, ocr_workers=1, render_workers=1)
-        with patch('engine.prepare', side_effect=AssertionError('valid prepare must not run twice')):
+        with patch('hmu.detect.pipeline.prepare', side_effect=AssertionError('valid prepare must not run twice')):
             second = self.worker.process_job(self.row, ocr_workers=1, render_workers=1)
         self.assertEqual(first['output'], second['output'])
         self.assertEqual(first['verification']['pdf_sha256'], second['verification']['pdf_sha256'])
@@ -53,12 +53,12 @@ class WorkerTests(unittest.TestCase):
         return result, Path(self.row['job_dir']) / 'review'
 
     def test_release_requires_human_review_and_keeps_package_private_data_out(self):
-        import engine
+        from hmu.jobs import store
 
         result, job = self.completed()
         with self.assertRaisesRegex(ValueError, 'duyệt'):
             batch.release_job(self.db, self.ident, expected_revision=0, destination=self.root / 'delivered')
-        reviewed = engine.approve_all_pages(job)
+        reviewed = store.approve_all_pages(job)
         previous = (
             self.root
             / 'delivered'
@@ -71,14 +71,14 @@ class WorkerTests(unittest.TestCase):
             self.db, self.ident, expected_revision=reviewed['revision'], destination=self.root / 'delivered'
         )
         self.assertEqual(Path(released['output']).name, self.row['source_name'])
-        self.assertEqual(engine.sha(old_pdf), result['verification']['pdf_sha256'])
+        self.assertEqual(store.sha(old_pdf), result['verification']['pdf_sha256'])
         self.assertEqual(batch.get_job(self.db, self.ident)['state'], 'READY')
         package = Path(released['directory'])
         self.assertEqual(len(list(package.iterdir())), 3)
         manifest = json.loads((package / 'manifest.json').read_text(encoding='utf8'))
         self.assertNotIn('source_path', manifest)
         self.assertNotIn('source_name', manifest)
-        self.assertEqual(engine.sha(Path(released['output'])), result['verification']['pdf_sha256'])
+        self.assertEqual(store.sha(Path(released['output'])), result['verification']['pdf_sha256'])
         self.assertEqual(
             batch.release_job(
                 self.db, self.ident, expected_revision=reviewed['revision'], destination=self.root / 'delivered'
@@ -87,12 +87,12 @@ class WorkerTests(unittest.TestCase):
         )
 
     def test_mask_edit_blocks_stale_qc_and_reprocess_releases_review_slot(self):
-        import engine
+        from hmu.jobs import store
 
         result, job = self.completed()
-        data = engine.approve_all_pages(job)
+        data = store.approve_all_pages(job)
         data['pages'][0]['manual_rects'] = [[5, 5, 15, 15]]
-        engine.save_json(job / 'review.json', data)
+        store.save_json(job / 'review.json', data)
         with self.assertRaisesRegex(ValueError, 'khử|QC'):
             batch.release_job(
                 self.db, self.ident, expected_revision=data['revision'], destination=self.root / 'delivered'
@@ -102,12 +102,12 @@ class WorkerTests(unittest.TestCase):
         self.assertTrue((job / 'review.json').exists())
 
     def test_resume_after_publish_before_queue_commit(self):
-        import engine
+        from hmu.jobs import store
 
         self.row['attempt_id'] = 'a1'
         root = Path(self.row['job_dir'])
         root.mkdir(parents=True)
-        engine.save_json(root / 'request_a1.json', dict(job=self.row))
+        store.save_json(root / 'request_a1.json', dict(job=self.row))
         with patch('output_qc.ocr_pdf_pages', return_value={1: ('Clinical stable glucose 5.2', [])}):
             self.worker.process_job(self.row, ocr_workers=1, render_workers=1)
         batch.recover_queue(self.db)
@@ -116,29 +116,30 @@ class WorkerTests(unittest.TestCase):
         self.assertEqual(batch.get_job(self.db, self.ident)['attempts'], 1)
 
     def test_retry_keeps_valid_review_edits(self):
-        import engine
+        from hmu.jobs import store
 
         result, job = self.completed()
-        data = engine.ensure_job(job)
+        data = store.ensure_job(job)
         data['pages'][0]['manual_rects'] = [[5, 5, 15, 15]]
         data['revision'] += 1
-        engine.save_json(job / 'review.json', data)
+        store.save_json(job / 'review.json', data)
         batch.set_stage_result(
             self.db, self.ident, expected_state='NEEDS_REVIEW', result={'state': 'FAILED', 'revision': 1}
         )
         batch.retry_job(self.db, self.ident)
         self.assertEqual(batch.get_job(self.db, self.ident)['job_dir'], self.row['job_dir'])
-        self.assertEqual(engine.ensure_job(job)['pages'][0]['manual_rects'], [[5, 5, 15, 15]])
+        self.assertEqual(store.ensure_job(job)['pages'][0]['manual_rects'], [[5, 5, 15, 15]])
 
     def test_unresolved_warning_blocks_release_until_explicit_adjudication(self):
-        import engine, output_qc
+        import output_qc
+        from hmu.jobs import store
 
         result, job = self.completed()
-        data = engine.approve_all_pages(job)
+        data = store.approve_all_pages(job)
         qc = json.loads((job / 'output_verification_private.json').read_text(encoding='utf8'))
         qc['findings'] = [dict(id='warning1', page=1, kind='PERSON_NAME', text='fake clinical phrase', rects=[])]
         qc['status'] = 'NEEDS_REVIEW'
-        engine.save_json(job / 'output_verification_private.json', qc)
+        store.save_json(job / 'output_verification_private.json', qc)
         with self.assertRaisesRegex(ValueError, 'cảnh báo'):
             batch.release_job(self.db, self.ident, expected_revision=data['revision'], destination=self.root / 'out')
         batch.resolve_finding(
@@ -262,7 +263,7 @@ class WorkerTests(unittest.TestCase):
 
     def test_worker_main_persists_distinct_root_cause_error_json_without_type_error(self):
         import io
-        import engine
+        from hmu.jobs import store
 
         jobs_root = self.root / 'hmu_jobs'
         db = jobs_root / 'batch' / 'queue.sqlite3'
@@ -281,8 +282,8 @@ class WorkerTests(unittest.TestCase):
         req2 = Path(r2['job_dir']) / 'request_att_two.json'
         req1.parent.mkdir(parents=True, exist_ok=True)
         req2.parent.mkdir(parents=True, exist_ok=True)
-        engine.save_json(req1, {'job': r1, 'ocr_workers': 1, 'render_workers': 1})
-        engine.save_json(req2, {'job': r2, 'ocr_workers': 1, 'render_workers': 1})
+        store.save_json(req1, {'job': r1, 'ocr_workers': 1, 'render_workers': 1})
+        store.save_json(req2, {'job': r2, 'ocr_workers': 1, 'render_workers': 1})
 
         def fail_one(*args, **kwargs):
             try:

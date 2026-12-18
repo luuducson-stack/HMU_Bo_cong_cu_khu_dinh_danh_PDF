@@ -15,18 +15,11 @@ from hmu.errors import record_error_event, get_error_report
 import fitz
 import updater
 import case_approval
-from engine import (
-    prepare,
-    export,
-    save_json,
-    validate_review,
-    approve_all_pages,
-    generate_audit_markdown,
-    prepare_case,
-    export_case,
-    extract_case_seeds,
-    _strip_accents,
-)
+from hmu.detect.pipeline import prepare, prepare_case
+from hmu.detect.recognizers import extract_case_seeds, _strip_accents
+from hmu.jobs.audit import generate_audit_markdown
+from hmu.jobs.store import save_json, validate_review, approve_all_pages
+from hmu.pdf.export import export, export_case
 
 _WORKSPACE_ROOTS = [
     Path(r"D:\Workspaces\10TB_User3"),
@@ -457,17 +450,18 @@ def create_server(root: Path, active: Path | None = None, port: int = 0, repo_di
         raise ValueError('Unknown batch action')
 
     def read_review(job):
-        import engine
+        import hmu
+        from hmu.jobs import store
 
         work = job / 'working_private.pdf'
         stat = work.stat()
         fingerprint = (stat.st_size, stat.st_mtime_ns)
-        if hasattr(engine, 'ensure_job') and validated_jobs.get(job) != fingerprint:
-            d = engine.ensure_job(job)
+        if hasattr(store, 'ensure_job') and validated_jobs.get(job) != fingerprint:
+            d = store.ensure_job(job)
             validated_jobs[job] = fingerprint
             return d
         d = json.loads((job / 'review.json').read_text(encoding='utf-8'))
-        if d.get('policy') != engine.POLICY:
+        if d.get('policy') != hmu.POLICY:
             raise ValueError('Redaction policy changed; prepare a new job from the original PDF')
         if 'job_id' not in d:
             d.update(schema_version=2, job_id=secrets.token_hex(16), revision=0)
@@ -526,7 +520,7 @@ def create_server(root: Path, active: Path | None = None, port: int = 0, repo_di
         save_session()
 
     def find_reusable_open_path(target: Path):
-        import engine
+        from hmu.jobs import store
 
         resolved_target = target.resolve()
         if resolved_target.is_dir():
@@ -558,7 +552,7 @@ def create_server(root: Path, active: Path | None = None, port: int = 0, repo_di
                             valid = False
                             break
                         sub_rev = read_review(sub_job)
-                        if sub_rev.get('source_sha256') != engine.sha(pdf_file):
+                        if sub_rev.get('source_sha256') != store.sha(pdf_file):
                             valid = False
                             break
                     if not valid:
@@ -581,7 +575,7 @@ def create_server(root: Path, active: Path | None = None, port: int = 0, repo_di
                 cand_job = rp.parent.resolve()
                 d = read_review(cand_job)
                 if d.get('source_path') and Path(d['source_path']).resolve() == resolved_target:
-                    if d.get('source_sha256') == engine.sha(resolved_target):
+                    if d.get('source_sha256') == store.sha(resolved_target):
                         return None, cand_job, True
             except Exception:
                 continue

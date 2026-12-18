@@ -16,7 +16,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 import fitz
-import engine
+from hmu.detect import pipeline
 from app import create_server
 
 
@@ -90,7 +90,7 @@ def main():
             check=True,
             capture_output=True,
         )
-        engine.prepare(source, root / 'new')
+        pipeline.prepare(source, root / 'new')
         with socket.socket() as reserve:
             reserve.bind(('127.0.0.1', 0))
             port = reserve.getsockname()[1]

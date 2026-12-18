@@ -5,6 +5,7 @@ import tempfile
 import unittest
 
 import fitz
+from fakes import patch_prepare_ocr
 
 
 class BatchTests(unittest.TestCase):
@@ -250,11 +251,11 @@ class BatchTests(unittest.TestCase):
 
     def test_worker_budget_reaches_render_and_ocr(self):
         import inspect
-        import engine
+        from hmu.detect import pipeline
         from unittest.mock import patch
 
-        self.assertIn('ocr_workers', inspect.signature(engine.prepare).parameters)
-        self.assertIn('render_workers', inspect.signature(engine.prepare).parameters)
+        self.assertIn('ocr_workers', inspect.signature(pipeline.prepare).parameters)
+        self.assertIn('render_workers', inspect.signature(pipeline.prepare).parameters)
         source = self.root / 'scan.pdf'
         with fitz.open() as d:
             p = d.new_page(width=100, height=100)
@@ -263,10 +264,10 @@ class BatchTests(unittest.TestCase):
             p.insert_image(p.rect, pixmap=pix)
             d.save(source)
         with (
-            patch.object(engine, 'ocr_pdf_pages', return_value={1: ('', [])}) as ocr,
-            patch.object(engine, '_render_scan_pages', wraps=engine._render_scan_pages) as render,
+            patch_prepare_ocr(return_value={1: ('', [])}) as ocr,
+            patch.object(pipeline, '_render_scan_pages', wraps=pipeline._render_scan_pages) as render,
         ):
-            engine.prepare(source, self.root / 'budget_job', case_xml_index=[], ocr_workers=2, render_workers=1)
+            pipeline.prepare(source, self.root / 'budget_job', case_xml_index=[], ocr_workers=2, render_workers=1)
         self.assertEqual(ocr.call_args.kwargs['max_workers'], 2)
         self.assertEqual(render.call_args.kwargs['max_workers'], 1)
 
@@ -345,7 +346,8 @@ class BatchTests(unittest.TestCase):
         self.assertEqual(job.get('target_folder'), str((data_deidentified / 'BA001_NguyenVanA').resolve()))
 
     def test_release_folder_routes_to_cloned_patient_folders_without_mixing_and_handles_collision(self):
-        import json, fitz, batch_worker, engine, delivery
+        import json, fitz, batch_worker, delivery
+        from hmu.jobs import store
         from unittest.mock import patch
 
         data_root = self.root / 'Test_Data_Root'
@@ -381,7 +383,7 @@ class BatchTests(unittest.TestCase):
             with patch('output_qc.ocr_pdf_pages', return_value={1: (text, [])}):
                 res = batch_worker.process_job(row, ocr_workers=1, render_workers=1)
             self.batch.finish_worker(self.db, ident, res)
-            engine.approve_all_pages(Path(row['job_dir']) / 'review')
+            store.approve_all_pages(Path(row['job_dir']) / 'review')
 
         # 4. Xuất hàng loạt lần 1
         out = self.batch.release_folder(self.db, [str(data_root)], data_deid)

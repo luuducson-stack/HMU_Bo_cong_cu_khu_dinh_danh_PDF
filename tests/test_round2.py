@@ -6,8 +6,11 @@ from pathlib import Path
 from unittest.mock import patch
 
 import fitz
-import engine as e
+from hmu.detect import graphics, pipeline, proposals, signatures as signature_rules
+from hmu.jobs import audit as job_audit, store
+from hmu.pdf import export as pdf_export, redact, text as pdf_text, watermark
 from hmu.detect.recognizers import analyze_hmu_text, analyze_hmu_document
+from fakes import patch_prepare_ocr
 
 
 class Round2Tests(unittest.TestCase):
@@ -21,14 +24,14 @@ class Round2Tests(unittest.TestCase):
                 p.insert_image(p.rect if full else fitz.Rect(220, 210, 285, 275), pixmap=pix)
                 if full:
                     p.insert_text((260, 305), 'Truong khoa')
-                text, chars = e.char_map(p)
+                text, chars = pdf_text.char_map(p)
                 uncertain = dict(
                     kind='HEALTHCARE_STAFF_NAME',
                     rects=[[245, 350, 330, 365]] if full else [[210, 185, 290, 199]],
                     selected=False,
                     review_status='CONTEXT_REQUIRED',
                 )
-                props = e.build_image_and_signature_proposals(p, chars, text, [uncertain], 1)
+                props = signature_rules.build_image_and_signature_proposals(p, chars, text, [uncertain], 1)
                 self.assertFalse([q for q in props if q['selected']])
                 doc.close()
 
@@ -46,8 +49,8 @@ class Round2Tests(unittest.TestCase):
                 pix = fitz.Pixmap(fitz.csRGB, fitz.IRect(0, 0, 100, 100), False)
                 pix.clear_with(180)
                 p.insert_image(fitz.Rect(220, 210, 285, 275), pixmap=pix)
-                text, chars = e.char_map(p)
-                props = e.build_image_and_signature_proposals(p, chars, text, [], 1)
+                text, chars = pdf_text.char_map(p)
+                props = signature_rules.build_image_and_signature_proposals(p, chars, text, [], 1)
                 self.assertEqual(any(q['selected'] for q in props), selected)
                 doc.close()
 
@@ -60,9 +63,9 @@ class Round2Tests(unittest.TestCase):
                 pix.clear_with(180)
                 p.insert_image(p.rect, pixmap=pix)
                 p.insert_text((260, 305), label)
-                text, chars = e.char_map(p)
+                text, chars = pdf_text.char_map(p)
                 staff = dict(kind='HEALTHCARE_STAFF_NAME', rects=[[245, 350, 330, 365]], selected=True)
-                props = e.build_image_and_signature_proposals(p, chars, text, [staff], 1)
+                props = signature_rules.build_image_and_signature_proposals(p, chars, text, [staff], 1)
                 self.assertEqual(any(q['selected'] for q in props), selected)
                 doc.close()
 
@@ -96,13 +99,13 @@ class Round2Tests(unittest.TestCase):
             expected = cp.get_pixmap(dpi=200, clip=drug, alpha=False).samples
             doc.save(root / 'input.pdf')
             doc.close()
-            data = e.prepare(root / 'input.pdf', root / 'job', case_xml_index=[])
+            data = pipeline.prepare(root / 'input.pdf', root / 'job', case_xml_index=[])
             crossing = [
                 q for q in data['pages'][0]['proposals'] if any(fitz.Rect(r).intersects(drug) for r in q['rects'])
             ]
             self.assertTrue(crossing)
             self.assertTrue(all(not q['selected'] for q in crossing))
-            output, _ = e.export(root / 'job', draft=True)
+            output, _ = pdf_export.export(root / 'job', draft=True)
             with fitz.open(output) as final:
                 self.assertEqual(final[0].get_pixmap(dpi=200, clip=drug, alpha=False).samples, expected)
             control.close()
@@ -112,8 +115,8 @@ class Round2Tests(unittest.TestCase):
         p = doc.new_page(width=700, height=400)
         p.insert_text((280, 180), 'So the BHYT: DN4014012345678', fontsize=10)
         p.insert_text((520, 180), 'Tuoi: 94', fontsize=10)
-        text, chars = e.char_map(p)
-        qs, _ = e.boxed_dob_and_bhyt_proposals(p, chars, text)
+        text, chars = pdf_text.char_map(p)
+        qs, _ = graphics.boxed_dob_and_bhyt_proposals(p, chars, text)
         age = p.search_for('Tuoi: 94')[0]
         self.assertTrue(qs)
         self.assertFalse(any(fitz.Rect(r).intersects(age) for q in qs for r in q['rects']))
@@ -126,8 +129,8 @@ class Round2Tests(unittest.TestCase):
         p.insert_text((390, 250), 'BHYT chi', fontsize=8)
         p.insert_text((400, 260), 'trả', fontsize=8)
         p.insert_text((440, 250), 'Miễn giảm', fontsize=8, fontname='helv')
-        text, chars = e.char_map(p)
-        qs, _ = e.boxed_dob_and_bhyt_proposals(p, chars, text)
+        text, chars = pdf_text.char_map(p)
+        qs, _ = graphics.boxed_dob_and_bhyt_proposals(p, chars, text)
         self.assertFalse([q for q in qs if q['rule'] == 'v20_boxed_bhyt_strip'])
         doc.close()
 
@@ -145,11 +148,11 @@ class Round2Tests(unittest.TestCase):
             expected = cp.get_pixmap(dpi=200, clip=age, alpha=False).samples
             doc.save(root / 'input.pdf')
             doc.close()
-            data = e.prepare(root / 'input.pdf', root / 'job', case_xml_index=[])
+            data = pipeline.prepare(root / 'input.pdf', root / 'job', case_xml_index=[])
             self.assertTrue(
                 [q for q in data['pages'][0]['proposals'] if q['kind'] == 'DATE_OF_BIRTH' and q['selected']]
             )
-            output, _ = e.export(root / 'job', draft=True)
+            output, _ = pdf_export.export(root / 'job', draft=True)
             with fitz.open(output) as final:
                 self.assertEqual(final[0].get_pixmap(dpi=200, clip=age, alpha=False).samples, expected)
             control.close()
@@ -159,8 +162,8 @@ class Round2Tests(unittest.TestCase):
         p = doc.new_page(width=400, height=180)
         p.insert_text((30, 60), 'Sinh ngay:')
         p.insert_text((200, 60), 'Tuoi')
-        text, chars = e.char_map(p)
-        qs, _ = e.boxed_dob_and_bhyt_proposals(p, chars, text)
+        text, chars = pdf_text.char_map(p)
+        qs, _ = graphics.boxed_dob_and_bhyt_proposals(p, chars, text)
         age = p.search_for('Tuoi')[0]
         self.assertTrue(qs)
         self.assertTrue(all(fitz.Rect(r).x1 < age.x0 for q in qs for r in q['rects']))
@@ -181,8 +184,8 @@ class Round2Tests(unittest.TestCase):
             doc.new_page(width=400, height=500).insert_text((30, 60), 'Ho van hai la: Nhe')
             doc.save(root / 'input.pdf')
             doc.close()
-            with patch.object(e, 'ocr_pdf_pages', return_value={1: ('', [])}) as ocr:
-                data = e.prepare(root / 'input.pdf', root / 'job', case_xml_index=[])
+            with patch_prepare_ocr(return_value={1: ('', [])}) as ocr:
+                data = pipeline.prepare(root / 'input.pdf', root / 'job', case_xml_index=[])
             ocr.assert_called_once()
             names = [q for q in data['pages'][0]['proposals'] if q['kind'] in {'PATIENT_NAME', 'HEALTHCARE_STAFF_NAME'}]
             self.assertTrue(names)
@@ -209,9 +212,9 @@ class Round2Tests(unittest.TestCase):
                 expected = cp.get_pixmap(dpi=200, clip=area, alpha=False).samples
                 doc.save(root / 'input.pdf')
                 doc.close()
-                data = e.prepare(root / 'input.pdf', root / 'job', case_xml_index=[])
+                data = pipeline.prepare(root / 'input.pdf', root / 'job', case_xml_index=[])
                 self.assertFalse([q for q in data['pages'][0]['proposals'] if q['kind'] == 'PATIENT_AGE'])
-                product, _ = e.export(root / 'job', draft=True)
+                product, _ = pdf_export.export(root / 'job', draft=True)
                 with fitz.open(product) as output:
                     self.assertEqual(output[0].get_pixmap(dpi=200, clip=area, alpha=False).samples, expected)
                 audit = (root / 'job/AUDIT_SUMMARY.md').read_text(encoding='utf8')
@@ -234,7 +237,7 @@ class Round2Tests(unittest.TestCase):
                 pages, _ = analyze_hmu_document(['Họ tên: Hồ Văn Hải\nBác sĩ điều trị: Hồ Văn Hải', clinical])
                 self.assertTrue(pages[1])
                 self.assertTrue(all(f.review_status == 'CONTEXT_REQUIRED' for f in pages[1]))
-                found = e.additional_findings(
+                found = proposals.additional_findings(
                     clinical, {'PATIENT_NAME': ['Hồ Văn Hải'], 'HEALTHCARE_STAFF_NAME': ['Hồ Văn Hải']}
                 )
                 self.assertTrue(found)
@@ -251,7 +254,7 @@ class Round2Tests(unittest.TestCase):
                 pages, _ = analyze_hmu_document([label + ': ' + seed, clinical])
                 self.assertTrue(pages[1])
                 self.assertTrue(all(f.review_status == 'CONTEXT_REQUIRED' for f in pages[1]))
-                extra = e.additional_findings(
+                extra = proposals.additional_findings(
                     clinical,
                     {
                         kind: [seed]
@@ -276,8 +279,8 @@ class Round2Tests(unittest.TestCase):
             expected = rp.get_pixmap(dpi=200, clip=clinical, alpha=False).samples
             doc.save(root / 'input.pdf')
             doc.close()
-            e.prepare(root / 'input.pdf', root / 'job', case_xml_index=[])
-            product, _ = e.export(root / 'job', draft=True)
+            pipeline.prepare(root / 'input.pdf', root / 'job', case_xml_index=[])
+            product, _ = pdf_export.export(root / 'job', draft=True)
             with fitz.open(product) as final:
                 self.assertEqual(final[0].get_pixmap(dpi=200, clip=clinical, alpha=False).samples, expected)
                 self.assertFalse(any(c < 220 for c in final[0].get_pixmap(dpi=200, clip=name, alpha=False).samples))
@@ -312,7 +315,7 @@ class Round2Tests(unittest.TestCase):
             p.insert_text((30, 60), 'Cao Huyet Ap')
             doc.save(root / 'source.pdf')
             doc.close()
-            data = e.prepare(root / 'source.pdf', root / 'job', case_xml_index=[])
+            data = pipeline.prepare(root / 'source.pdf', root / 'job', case_xml_index=[])
             candidates = [
                 q
                 for q in data['pages'][0]['proposals']
@@ -336,7 +339,7 @@ class Round2Tests(unittest.TestCase):
                 p.insert_text((20, 50), 'Ho ten: NGUYEN VAN AN')
             doc.save(source)
             doc.close()
-            e.prepare(source, root / 'job', case_xml_index=[])
+            pipeline.prepare(source, root / 'job', case_xml_index=[])
             compressed = []
             update = fitz.Document.update_stream
             save = fitz.Document.save
@@ -356,7 +359,7 @@ class Round2Tests(unittest.TestCase):
                 patch.object(fitz.Document, 'update_stream', new=write),
                 patch.object(fitz.Document, 'save', new=checked_save),
             ):
-                e.export(root / 'job', draft=True)
+                pdf_export.export(root / 'job', draft=True)
             self.assertEqual(len(compressed), 1)
 
     def test_patient_age_in_narrative_keeps_clinical_numbers(self):
@@ -375,8 +378,8 @@ class Round2Tests(unittest.TestCase):
         sig = fitz.Rect(250, 105, 370, 145)
         p.insert_image(photo, pixmap=pix)
         p.insert_image(sig, pixmap=pix)
-        text, chars = e.char_map(p)
-        qs = e.build_image_and_signature_proposals(p, chars, text, [], 1)
+        text, chars = pdf_text.char_map(p)
+        qs = signature_rules.build_image_and_signature_proposals(p, chars, text, [], 1)
         self.assertFalse(next(q for q in qs if fitz.Rect(q['rects'][0]) == photo)['selected'])
         self.assertTrue(next(q for q in qs if fitz.Rect(q['rects'][0]) == sig)['selected'])
         doc.close()
@@ -392,7 +395,7 @@ class Round2Tests(unittest.TestCase):
             name = p.search_for('NGUYEN VAN AN')[0]
             doc.save(source)
             doc.close()
-            e.prepare(source, root / 'job', case_xml_index=[])
+            pipeline.prepare(source, root / 'job', case_xml_index=[])
             calls = []
             original = fitz.Pixmap.tobytes
 
@@ -401,7 +404,7 @@ class Round2Tests(unittest.TestCase):
                 return original(pix, *args, **kwargs)
 
             with patch.object(fitz.Pixmap, 'tobytes', new=encode):
-                output, _ = e.export(root / 'job', draft=True)
+                output, _ = pdf_export.export(root / 'job', draft=True)
             self.assertEqual(calls, [])
             with fitz.open(output) as product:
                 self.assertEqual(product[0].get_text(), '')
@@ -437,10 +440,10 @@ class Round2Tests(unittest.TestCase):
                 return original(rect, matrix)
 
             with (
-                patch.object(e, 'ocr_pdf_pages', return_value={1: (text, chars)}),
+                patch_prepare_ocr(return_value={1: (text, chars)}),
                 patch.object(fitz.Rect, '__mul__', multiply),
             ):
-                e.prepare(root / 'source.pdf', root / 'job', case_xml_index=[])
+                pipeline.prepare(root / 'source.pdf', root / 'job', case_xml_index=[])
             self.assertEqual(len(identity), 0)
             actual = json.loads((root / 'job/analysis_private/1.json').read_text(encoding='utf8'))
             self.assertEqual([tuple(c[2]) for c in actual['chars']], [tuple(c[2]) for c in chars])
@@ -452,7 +455,7 @@ class Round2Tests(unittest.TestCase):
             root = Path(td)
             a = build_dense_pdf(root / 'a.pdf', pages=1)
             b = build_dense_pdf(root / 'b.pdf', pages=1)
-            self.assertEqual(e.sha(root / 'a.pdf'), e.sha(root / 'b.pdf'))
+            self.assertEqual(store.sha(root / 'a.pdf'), store.sha(root / 'b.pdf'))
             self.assertEqual(a, b)
             with fitz.open(root / 'a.pdf') as doc:
                 self.assertFalse(doc[0].get_text().strip())
@@ -466,10 +469,10 @@ class Round2Tests(unittest.TestCase):
                 doc.new_page().insert_text((30, 60), f'Clinical observation {i}')
             doc.save(root / 'source.pdf')
             doc.close()
-            data = e.prepare(root / 'source.pdf', root / 'job', case_xml_index=[])
+            data = pipeline.prepare(root / 'source.pdf', root / 'job', case_xml_index=[])
             actual_open = fitz.open
-            with patch.object(e.fitz, 'open', wraps=actual_open) as opened:
-                audit = e.generate_audit_markdown(root / 'job', data).read_text(encoding='utf8')
+            with patch.object(fitz, 'open', wraps=actual_open) as opened:
+                audit = job_audit.generate_audit_markdown(root / 'job', data).read_text(encoding='utf8')
             calls = [c for c in opened.call_args_list if c.args and Path(c.args[0]).name == 'working_private.pdf']
             self.assertEqual(len(calls), 1)
             for i in range(3):
@@ -485,9 +488,9 @@ class Round2Tests(unittest.TestCase):
                 doc.new_page().insert_text((30, 60), f'Clinical observation {i}')
                 doc.save(case / f'{i}.pdf')
                 doc.close()
-            e.prepare_case(case, root / 'jobs', 'TEST')
-            with patch.object(e, 'generate_audit_markdown', wraps=e.generate_audit_markdown) as audit:
-                result = e.export_case(root / 'jobs', draft=True)
+            pipeline.prepare_case(case, root / 'jobs', 'TEST')
+            with patch.object(pdf_export, 'generate_audit_markdown', wraps=job_audit.generate_audit_markdown) as audit:
+                result = pdf_export.export_case(root / 'jobs', draft=True)
             self.assertEqual(audit.call_count, 2)
             text = (root / 'jobs/AUDIT_SUMMARY.md').read_text(encoding='utf8')
             self.assertIn('Clinical observation 0', text)
@@ -501,7 +504,7 @@ class Round2Tests(unittest.TestCase):
         p.insert_text((150, 300), 'Ho Thi Minh Chau_20260803161916', rotate=90)
         p.insert_text((350, 300), 'Ho Thi Minh Chau_20260803161916', rotate=90)
         props = []
-        for text, rect in e.rotated_watermark_rects(p):
+        for text, rect in watermark.rotated_watermark_rects(p):
             props.append(
                 dict(
                     id=str(len(props)),
@@ -509,12 +512,12 @@ class Round2Tests(unittest.TestCase):
                     selected=True,
                     clinical_overlap=False,
                     rects=[rect],
-                    stream_xrefs=e.watermark_streams(p, rect),
+                    stream_xrefs=watermark.watermark_streams(p, rect),
                 )
             )
-        actual_state = e._non_watermark_state
-        with patch.object(e, '_non_watermark_state', wraps=actual_state) as states:
-            e.apply_review_to_page(p, dict(proposals=props, manual_rects=[]), 1)
+        actual_state = watermark._non_watermark_state
+        with patch.object(watermark, '_non_watermark_state', wraps=actual_state) as states:
+            redact.apply_review_to_page(p, dict(proposals=props, manual_rects=[]), 1)
         # One baseline plus one comparison for each isolated watermark stream.
         self.assertEqual(states.call_count, 3)
         self.assertIn('Clinical C34', p.get_text())
@@ -532,14 +535,14 @@ class Round2Tests(unittest.TestCase):
         clinical = p.get_contents()[-1]
         doc.update_stream(unsafe, doc.xref_stream(unsafe) + doc.xref_stream(clinical))
         doc.xref_set_key(p.xref, 'Contents', f'[{safe} 0 R {unsafe} 0 R]')
-        marks = e.rotated_watermark_rects(p)
+        marks = watermark.rotated_watermark_rects(p)
         before = p.get_text()
         props = [
             dict(kind='WATERMARK_TEXT', selected=True, clinical_overlap=False, rects=[rect], stream_xrefs=[safe])
             for _, rect in marks
         ]
         with self.assertRaisesRegex(ValueError, 'UNSAFE_WATERMARK_REMOVAL'):
-            e.apply_review_to_page(p, dict(proposals=props, manual_rects=[]), 1)
+            redact.apply_review_to_page(p, dict(proposals=props, manual_rects=[]), 1)
         self.assertEqual(p.get_text(), before)
         doc.close()
 
@@ -555,17 +558,17 @@ class Round2Tests(unittest.TestCase):
         p.set_contents(joined)
         props = [
             dict(kind='WATERMARK_TEXT', selected=i == 0, clinical_overlap=False, rects=[rect], stream_xrefs=[joined])
-            for i, (_, rect) in enumerate(e.rotated_watermark_rects(p))
+            for i, (_, rect) in enumerate(watermark.rotated_watermark_rects(p))
         ]
         with self.assertRaisesRegex(ValueError, 'UNSAFE_WATERMARK_REMOVAL'):
-            e.apply_review_to_page(p, dict(proposals=props, manual_rects=[]), 1)
-        self.assertEqual(len(e.rotated_watermark_rects(p)), 2)
+            redact.apply_review_to_page(p, dict(proposals=props, manual_rects=[]), 1)
+        self.assertEqual(len(watermark.rotated_watermark_rects(p)), 2)
         doc.close()
 
     def test_address_stops_at_all_insurance_labels(self):
         for label in ('Số BHYT', 'Số thẻ BHYT:', 'S6 BHYT', 'BHYT:'):
             text = 'Địa chỉ: Phường Minh Khai, Hà Nội  ' + label + ' HT 2 38 38 12345678'
-            for findings in (analyze_hmu_text(text), e.additional_findings(text, {})):
+            for findings in (analyze_hmu_text(text), proposals.additional_findings(text, {})):
                 addresses = [f.text for f in findings if f.entity_type == 'ADDRESS_VN']
                 self.assertEqual(addresses, ['Phường Minh Khai, Hà Nội'])
             bh = [f for f in analyze_hmu_text(text) if f.entity_type == 'HEALTH_INSURANCE_ID']
@@ -595,7 +598,7 @@ class Round2Tests(unittest.TestCase):
             p.insert_text((30, 60), 'Tuoi: 9 | 4')
             doc.save(root / 'source.pdf')
             doc.close()
-            data = e.prepare(root / 'source.pdf', root / 'job', case_xml_index=[])
+            data = pipeline.prepare(root / 'source.pdf', root / 'job', case_xml_index=[])
             ages = [q for q in data['pages'][0]['proposals'] if q['kind'] == 'PATIENT_AGE']
             self.assertEqual(ages, [])
 
@@ -640,7 +643,7 @@ class Round2Tests(unittest.TestCase):
             doc.new_page().insert_text((30, 60), 'Van Hai')
             doc.save(root / 'source.pdf')
             doc.close()
-            data = e.prepare(root / 'source.pdf', root / 'job', case_xml_index=[])
+            data = pipeline.prepare(root / 'source.pdf', root / 'job', case_xml_index=[])
             candidates = [q for q in data['pages'][1]['proposals'] if q['text'] == 'Van Hai']
             self.assertTrue(candidates)
             self.assertTrue(all(not q['selected'] for q in candidates))
@@ -648,7 +651,7 @@ class Round2Tests(unittest.TestCase):
     def test_address_preserves_room_boundaries_and_city_name(self):
         for label in ('Phòng:', 'Giường:'):
             text = 'Địa chỉ: Hải Phòng ' + label + ' 201'
-            for fs in (analyze_hmu_text(text), e.additional_findings(text, {})):
+            for fs in (analyze_hmu_text(text), proposals.additional_findings(text, {})):
                 self.assertEqual([f.text for f in fs if f.entity_type == 'ADDRESS_VN'], ['Hải Phòng'])
 
     def test_age_audit_keeps_separator_between_digit_masks(self):
@@ -660,30 +663,30 @@ class Round2Tests(unittest.TestCase):
             ],
             manual_rects=[],
         )
-        audit = e.build_review_markdown(text, chars, review, pixel_rects=[[30, 10, 35, 20], [50, 10, 55, 20]])
+        audit = job_audit.build_review_markdown(text, chars, review, pixel_rects=[[30, 10, 35, 20], [50, 10, 55, 20]])
         self.assertIn('|', audit)
         self.assertNotIn('9', audit)
         self.assertNotIn('4', audit)
 
     def test_span_rects_does_not_bridge_columns(self):
         chars = [(0, 0, (10, 10, 20, 20), 'A'), (1, 0, (20, 10, 200, 20), ' '), (2, 0, (200, 10, 210, 20), 'B')]
-        self.assertEqual(e.span_rects(chars, 0, 3), [[10, 10, 20, 20], [200, 10, 210, 20]])
+        self.assertEqual(pdf_text.span_rects(chars, 0, 3), [[10, 10, 20, 20], [200, 10, 210, 20]])
 
     def test_subsume_keeps_different_field_and_identity(self):
         props = [
             dict(id='a', kind='ADDRESS_VN', selected=True, rects=[[10, 10, 100, 30]]),
             dict(id='b', kind='HEALTH_INSURANCE_ID', selected=True, rects=[[40, 10, 80, 30]]),
         ]
-        self.assertEqual({q['id'] for q in e.merge_and_subsume_proposals(props)}, {'a', 'b'})
+        self.assertEqual({q['id'] for q in proposals.merge_and_subsume_proposals(props)}, {'a', 'b'})
 
     def test_ink_expansion_stops_before_known_next_label(self):
         doc = fitz.open()
         p = doc.new_page(width=400, height=200)
         p.insert_text((30, 80), 'Nguyen Van An Tuoi: 94')
-        text, chars = e.char_map(p)
-        rects = e.span_rects(chars, 0, len('Nguyen Van An'))
-        label = e.span_rects(chars, text.index('Tuoi'), text.index('Tuoi') + 4)[0]
-        result = e.expand_rects_with_pixel_ink(p, rects, barriers=[label])
+        text, chars = pdf_text.char_map(p)
+        rects = pdf_text.span_rects(chars, 0, len('Nguyen Van An'))
+        label = pdf_text.span_rects(chars, text.index('Tuoi'), text.index('Tuoi') + 4)[0]
+        result = signature_rules.expand_rects_with_pixel_ink(p, rects, barriers=[label])
         self.assertLess(result[0][2], label[0])
         doc.close()
 
@@ -694,11 +697,11 @@ class Round2Tests(unittest.TestCase):
             doc.new_page()
             doc.save(root / 'source.pdf')
             doc.close()
-            data = e.prepare(root / 'source.pdf', root / 'job', case_xml_index=[])
+            data = pipeline.prepare(root / 'source.pdf', root / 'job', case_xml_index=[])
             data['policy'] = 'remove_names_dob_phone_address_staff_signatures_keep_age_clinical_and_record_ids_v4'
-            e.save_json(root / 'job/review.json', data)
+            store.save_json(root / 'job/review.json', data)
             with self.assertRaisesRegex(ValueError, 'policy|Policy'):
-                e.ensure_job(root / 'job')
+                store.ensure_job(root / 'job')
 
     def test_nurse_table_masks_occupied_cells_preserves_grid_and_empty_cell(self):
         doc = fitz.open()
@@ -712,8 +715,8 @@ class Round2Tests(unittest.TestCase):
         p.insert_text((150, 340), 'TRAN THI MAI', rotate=90)
         p.draw_line((220, 270), (245, 285))
         p.draw_line((245, 285), (238, 267))
-        text, chars = e.char_map(p)
-        proposals = e.build_image_and_signature_proposals(p, chars, text, [], 1)
+        text, chars = pdf_text.char_map(p)
+        proposals = signature_rules.build_image_and_signature_proposals(p, chars, text, [], 1)
         signatures = [q for q in proposals if q['kind'] == 'SIGNATURE_REGION']
         self.assertEqual(len(signatures), 2)
         for q in signatures:
@@ -746,7 +749,7 @@ class Round2Tests(unittest.TestCase):
                 column = 0
             else:
                 column += 1
-        self.assertEqual(len(e.nurse_signature_regions(p, chars, text, 1)), 1)
+        self.assertEqual(len(signature_rules.nurse_signature_regions(p, chars, text, 1)), 1)
         doc.close()
 
     def test_nurse_clinical_row_cannot_borrow_unrelated_signature_instruction(self):
@@ -761,8 +764,8 @@ class Round2Tests(unittest.TestCase):
         p.insert_text((210, 180), 'SpO298')
         p.insert_text((290, 180), 'HA120/80')
         p.insert_text((20, 350), 'Bac si: Ky va ghi ten')
-        text, chars = e.char_map(p)
-        self.assertFalse(e.nurse_signature_regions(p, chars, text, 1))
+        text, chars = pdf_text.char_map(p)
+        self.assertFalse(signature_rules.nurse_signature_regions(p, chars, text, 1))
         doc.close()
 
     def test_boxed_age_when_ocr_missed_digits(self):
@@ -775,10 +778,10 @@ class Round2Tests(unittest.TestCase):
             p.draw_line((300, y), (330, y))
         p.insert_text((303, 68), '9')
         p.insert_text((318, 68), '4')
-        text, chars = e.char_map(p)
+        text, chars = pdf_text.char_map(p)
         text = text[:5]
         chars = [c for c in chars if c[0] < 4]
-        qs = e.boxed_age_proposals(p, chars, text)
+        qs = graphics.boxed_age_proposals(p, chars, text)
         self.assertEqual(len(qs), 2)
         for q in qs:
             self.assertEqual(q['kind'], 'PATIENT_AGE')
@@ -797,8 +800,8 @@ class Round2Tests(unittest.TestCase):
             doc.close()
             name = 'TRAN THI MAI'
             chars = [(i, 0, (110 + i * 5, 50, 115 + i * 5, 61), c) for i, c in enumerate(name)]
-            with patch.object(e, 'ocr_pdf_regions', return_value={'patient-1': (name, chars)}) as retry:
-                data = e.prepare(root / 'source.pdf', root / 'job', case_xml_index=[])
+            with patch.object(pipeline, 'ocr_pdf_regions', return_value={'patient-1': (name, chars)}) as retry:
+                data = pipeline.prepare(root / 'source.pdf', root / 'job', case_xml_index=[])
             self.assertEqual(retry.call_count, 1)
             names = [q for q in data['pages'][0]['proposals'] if q['kind'] == 'PATIENT_NAME']
             self.assertTrue(any(q['text'] == name for q in names))
@@ -820,11 +823,11 @@ class Round2Tests(unittest.TestCase):
             p.draw_line((220, 270), (245, 285))
             doc.save(source)
             doc.close()
-            data = e.prepare(source, root / 'job', case_xml_index=[])
+            data = pipeline.prepare(source, root / 'job', case_xml_index=[])
             for q in data['pages'][0]['proposals']:
                 q['selected'] = q['kind'] == 'SIGNATURE_REGION'
-            e.save_json(root / 'job/review.json', data)
-            out, qc = e.export(root / 'job', draft=True)
+            store.save_json(root / 'job/review.json', data)
+            out, qc = pdf_export.export(root / 'job', draft=True)
             self.assertEqual(qc['status'], 'DRAFT_NEEDS_QC')
             with fitz.open(source) as src, fitz.open(out) as dst:
                 before = src[0].get_pixmap(dpi=200, alpha=False)

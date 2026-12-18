@@ -16,7 +16,7 @@ import app
 import batch
 import batch_worker
 import delivery
-import engine
+from hmu.jobs import store
 from delivery import deid_key, index_deidentified, init_desktop_workspace, plan_root_sources
 from test_queue_qc_improvements import Fixture, make_pdf
 
@@ -215,7 +215,7 @@ class ReleaseFixture(Fixture):
         ident = batch.enqueue(self.db, [source], target_folders=pre['mappings'])[0]
         row = batch.claim_next(self.db)
         batch.finish_worker(self.db, ident, self.process(row))
-        engine.approve_all_pages(Path(row['job_dir']) / 'review')
+        store.approve_all_pages(Path(row['job_dir']) / 'review')
         return ident
 
     def release(self, **kw):
@@ -454,7 +454,7 @@ class SkipExistingHttpTests(unittest.TestCase):
             with patch('output_qc.ocr_pdf_pages', return_value={1: ('Clinical C34 / Glucose 5.2', [])}):
                 res = batch_worker.process_job(row, ocr_workers=1, render_workers=1)
             batch.finish_worker(self.db, row['id'], res)
-            engine.approve_all_pages(Path(row['job_dir']) / 'review')
+            store.approve_all_pages(Path(row['job_dir']) / 'review')
 
     def test_scan_root_without_workspace_is_refused(self):
         status, answer = self.post('/batch/scan_root', {})

@@ -7,13 +7,15 @@ dot18 left 14/278 files out of the workspace approval: 2 rotated pages with a te
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import patch
 
 import fitz
 
 import batch
 from hmu.detect import page_rules
-import engine
+from hmu.detect import pipeline
+from hmu.jobs import store
+from hmu.pdf import export as pdf_export
+from fakes import patch_prepare_ocr
 from test_workspace_approval import WorkspaceFixture
 
 
@@ -101,8 +103,8 @@ class PrepareScanTests(unittest.TestCase):
         root = Path(tempfile.mkdtemp())
         doc, _ = page_with_image(gray)
         doc.save(root / 's.pdf')
-        with patch.object(engine, 'ocr_pdf_pages', return_value={1: (ocr_text, ocr_chars(ocr_text))}):
-            review = engine.prepare(root / 's.pdf', root / 'job')
+        with patch_prepare_ocr(return_value={1: (ocr_text, ocr_chars(ocr_text))}):
+            review = pipeline.prepare(root / 's.pdf', root / 'job')
         return root, review
 
     def test_unreadable_scan_gets_one_selected_full_page_mask_and_exports_blank(self):
@@ -111,7 +113,7 @@ class PrepareScanTests(unittest.TestCase):
         self.assertEqual(page['scan_mode'], 'FULL_MASK')
         self.assertEqual([(q['kind'], q['selected']) for q in page['proposals']], [('SCAN_PAGE', True)])
         self.assertEqual(page['protected_rects'], [])
-        engine.export(root / 'job', draft=True, output_path=root / 'out.pdf')
+        pdf_export.export(root / 'job', draft=True, output_path=root / 'out.pdf')
         with fitz.open(root / 'out.pdf') as out:
             samples = out[0].get_pixmap(dpi=30).samples
         self.assertEqual(samples.count(255), len(samples))
@@ -151,7 +153,7 @@ class ScanWorkspaceTests(WorkspaceFixture):
         source = self.folder / f'{name}.pdf'
         doc, _ = page_with_image(gray)
         doc.save(source)
-        with patch.object(engine, 'ocr_pdf_pages', return_value={1: ('', [])}):
+        with patch_prepare_ocr(return_value={1: ('', [])}):
             ident = self.add_processed(source)
         self.block(ident, findings=[])
         return ident
@@ -165,10 +167,10 @@ class ScanWorkspaceTests(WorkspaceFixture):
         source = self.folder / f'{name}.pdf'
         doc, _ = page_with_image(gray)
         doc.save(source)
-        with patch.object(engine, 'ocr_pdf_pages', return_value={1: (PRINTED, ocr_chars(PRINTED))}):
+        with patch_prepare_ocr(return_value={1: (PRINTED, ocr_chars(PRINTED))}):
             ident = self.add_processed(source)
         self.block(ident, findings=[])
-        review = engine.ensure_job(self.review_dir(ident))
+        review = store.ensure_job(self.review_dir(ident))
         self.assertEqual(review['pages'][0]['scan_mode'], 'OCR_RULES')
         return ident
 
@@ -185,9 +187,9 @@ class ScanWorkspaceTests(WorkspaceFixture):
     def test_scan_prepared_before_the_scan_rules_still_needs_an_eye(self):
         ident = self.processed_scan('s', 120)
         path = self.review_dir(ident) / 'review.json'
-        review = engine.ensure_job(self.review_dir(ident))
+        review = store.ensure_job(self.review_dir(ident))
         del review['pages'][0]['scan_mode']
-        engine.save_json(path, review)
+        store.save_json(path, review)
         from output_qc import content_digest
 
         self.block(ident, findings=[], content_sha256=content_digest(review))  # an old job's QC matched its review

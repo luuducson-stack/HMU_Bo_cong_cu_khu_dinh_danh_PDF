@@ -821,7 +821,12 @@ class TextRuleTests(unittest.TestCase):
         self.assertEqual(values, {'MEDICAL_RECORD_ID': ['HS-2026-77'], 'PATIENT_ID': []})  # caller's dict untouched
 
 
-import batch, batch_worker, engine, output_qc
+import batch, batch_worker, output_qc
+import hmu
+from hmu.detect import names, pipeline
+from hmu.jobs import store
+from hmu.pdf import export as pdf_export, redact, text as pdf_text
+from fakes import patch_prepare_ocr
 
 
 def save_source(path, lines, images=()):
@@ -842,12 +847,12 @@ class EngineIntegrationTests(unittest.TestCase):
         self.root = Path(self.temp.name)
 
     def prepare(self, src, name='job', **kw):
-        with patch.object(engine, 'ocr_pdf_pages', return_value={1: ('', [])}):
-            return engine.prepare(src, self.root / name, case_xml_index=[], **kw)
+        with patch_prepare_ocr(return_value={1: ('', [])}):
+            return pipeline.prepare(src, self.root / name, case_xml_index=[], **kw)
 
     def export(self, name='job'):
-        with patch.object(engine, 'ocr_pdf_pages', return_value={1: ('', [])}):
-            engine.export(self.root / name, draft=True)
+        with patch_prepare_ocr(return_value={1: ('', [])}):
+            pdf_export.export(self.root / name, draft=True)
 
     def patient_folder(self):
         folder = self.root / 'Data_Root' / '9900000001_NGUYEN_VAN_A'
@@ -884,8 +889,8 @@ class EngineIntegrationTests(unittest.TestCase):
 
     def exported_ink(self, areas, name='job'):
         """Darkest gray value of each area on the exported first page."""
-        with patch.object(engine, 'ocr_pdf_pages', return_value={1: ('', [])}):
-            out, _ = engine.export(self.root / name, draft=True)
+        with patch_prepare_ocr(return_value={1: ('', [])}):
+            out, _ = pdf_export.export(self.root / name, draft=True)
         with fitz.open(out) as final:
             return [
                 min(final[0].get_pixmap(dpi=200, clip=fitz.Rect(a), colorspace=fitz.csGRAY, alpha=False).samples)
@@ -948,13 +953,13 @@ class EngineIntegrationTests(unittest.TestCase):
                 'manual_rects': [],
             }
             blank = fitz.open().new_page()
-            self.assertEqual(engine.apply_review_to_page(blank, state, 1), ([rect], [], [rect]), kind)
-            with self.assertRaises(engine.ReviewError):
-                engine.apply_review_to_page(blank, {**state, 'protected_rects': [[40, 40, 60, 60]]}, 1)
+            self.assertEqual(redact.apply_review_to_page(blank, state, 1), ([rect], [], [rect]), kind)
+            with self.assertRaises(store.ReviewError):
+                redact.apply_review_to_page(blank, {**state, 'protected_rects': [[40, 40, 60, 60]]}, 1)
 
     def test_policy_is_v21(self):
         self.assertEqual(
-            engine.POLICY,
+            hmu.POLICY,
             'remove_names_dob_phone_address_staff_signatures_ids_codes_header_keep_age_gender_clinical_geometry_v21',
         )
 
@@ -969,8 +974,8 @@ class EngineIntegrationTests(unittest.TestCase):
         data = self.prepare(src)
         boxes = {q['kind']: q['selected'] for q in data['pages'][0]['proposals'] if q['rects'] == [list(rect)]}
         self.assertEqual(boxes, {'IMAGE_REVIEW': False, 'CODE_IMAGE': False})
-        with patch.object(engine, 'ocr_pdf_pages', return_value={1: ('', [])}):
-            out, _ = engine.export(self.root / 'job', draft=True)
+        with patch_prepare_ocr(return_value={1: ('', [])}):
+            out, _ = pdf_export.export(self.root / 'job', draft=True)
         with fitz.open(out) as final:
             self.assertLess(
                 max(final[0].get_pixmap(clip=fitz.Rect(rect) + (5, 5, -5, -5), colorspace=fitz.csGRAY).samples), 120
@@ -1146,7 +1151,7 @@ class EngineIntegrationTests(unittest.TestCase):
         row = {'source_path': str(src), 'job_dir': str(self.root / 'queue' / 'jobs' / 'one')}
         expected = {'MEDICAL_RECORD_ID': ['XN2603-0815'], 'PATIENT_ID': []}
         for error in (PermissionError('busy'), FileNotFoundError('temp taken by the other worker')):
-            with patch.object(engine, 'save_json', side_effect=error):
+            with patch.object(store, 'save_json', side_effect=error):
                 self.assertEqual(batch_worker.folder_deid_values(row), expected)
         self.assertEqual(batch_worker.folder_deid_values(row), expected)
         (cache,) = (self.root / 'queue' / 'folder_values_private').glob('*.json')
@@ -1179,7 +1184,7 @@ class EngineIntegrationTests(unittest.TestCase):
             'id': 'a' * 32,
             'source_path': str(src),
             'source_name': 'a.pdf',
-            'source_sha256': engine.sha(src),
+            'source_sha256': store.sha(src),
             'job_dir': str(self.root / 'queue' / 'jobs' / 'one'),
             'attempt_id': 'x',
         }
@@ -1189,7 +1194,7 @@ class EngineIntegrationTests(unittest.TestCase):
 
         with (
             patch.object(batch, 'snapshot_source', return_value=src),
-            patch.object(engine, 'prepare', side_effect=Stop) as prepare,
+            patch.object(pipeline, 'prepare', side_effect=Stop) as prepare,
         ):
             with self.assertRaises(Stop):
                 batch_worker.process_job(row, ocr_workers=1, render_workers=1)
@@ -1220,7 +1225,7 @@ class QcTests(unittest.TestCase):
 
     def leaks(self, line, **kw):
         _, p = page_with([(40, 700, line)])
-        return output_qc.leaked_value_findings(self.review(**kw), {1: engine.char_map(p)})
+        return output_qc.leaked_value_findings(self.review(**kw), {1: pdf_text.char_map(p)})
 
     def test_leaked_value_reported_with_rects(self):
         fs = self.leaks('Ma NB 9900000001')
@@ -1244,7 +1249,7 @@ class QcTests(unittest.TestCase):
 
     def folder(self, line):
         _, p = page_with([(40, 100, line)])
-        return output_qc.folder_name_findings(1, *engine.char_map(p), ['TRẦN VĂN MẪU'])
+        return output_qc.folder_name_findings(1, *pdf_text.char_map(p), ['TRẦN VĂN MẪU'])
 
     def test_folder_name_pair_found_single_token_ignored(self):
         fs = self.folder('Nguoi benh: Van Mau da kham. Van ban')
@@ -1262,7 +1267,7 @@ class QcTests(unittest.TestCase):
     def test_folder_name_words_must_be_neighbours_on_the_page(self):
         def found(*lines):
             _, p = page_with(lines)
-            return [f['text'] for f in output_qc.folder_name_findings(1, *engine.char_map(p), ['TRẦN VĂN MẪU'])]
+            return [f['text'] for f in output_qc.folder_name_findings(1, *pdf_text.char_map(p), ['TRẦN VĂN MẪU'])]
 
         self.assertEqual(found((40, 100, 'Van'), (75, 100, 'Mau')), ['Van', 'Mau'])
         self.assertEqual(found((500, 100, 'Van'), (40, 112, 'Mau')), ['Van', 'Mau'])  # wrapped to the next line
@@ -1279,7 +1284,7 @@ class QcTests(unittest.TestCase):
             self.assertEqual([f['text'] for f in self.folder(line)], ['Van', 'Mau'], line)
         self.assertEqual([f['text'] for f in self.folder('Tran Van Mau: nhap vien')], ['Tran', 'Van', 'Mau'])
         _, p = page_with([(40, 100, 'ten:Mai Lan')])
-        fs = output_qc.folder_name_findings(1, *engine.char_map(p), ['TRẦN MAI LAN'])
+        fs = output_qc.folder_name_findings(1, *pdf_text.char_map(p), ['TRẦN MAI LAN'])
         self.assertEqual([f['text'] for f in fs], ['Mai', 'Lan'])
 
     def test_folder_name_feedback_word_is_not_searched_as_a_seed(self):
@@ -1309,9 +1314,9 @@ class QcTests(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         src = save_source(Path(temp.name) / 'a.pdf', lines)
         job = src.parent / 'job'
-        with patch.object(engine, 'ocr_pdf_pages', return_value={1: ('', [])}):
-            data = engine.prepare(src, job, case_xml_index=[], **kw)
-            pdf, _ = engine.export(job, draft=True)
+        with patch_prepare_ocr(return_value={1: ('', [])}):
+            data = pipeline.prepare(src, job, case_xml_index=[], **kw)
+            pdf, _ = pdf_export.export(job, draft=True)
         return src, job, data, pdf
 
     def verify(self, job, pdf, data, maps=None):
@@ -1333,9 +1338,9 @@ class QcTests(unittest.TestCase):
                 clinical_overlap=False,
             )
         )
-        engine.save_json(job / 'review.json', data)
+        store.save_json(job / 'review.json', data)
         _, p = page_with([(40, 700, '9900000001'), (40, 500, 'Van Mau')])
-        rules = {f['rule'] for f in self.verify(job, pdf, data, {1: engine.char_map(p)})['findings']}
+        rules = {f['rule'] for f in self.verify(job, pdf, data, {1: pdf_text.char_map(p)})['findings']}
         self.assertLessEqual({'qc_leaked_value', 'qc_folder_name_pair'}, rules)
 
     def test_deselected_deid_proposal_blocks_qc(self):
@@ -1343,9 +1348,9 @@ class QcTests(unittest.TestCase):
         for q in data['pages'][0]['proposals']:
             if q['kind'] == 'HOSPITAL_HEADER':
                 q['selected'] = False
-        engine.save_json(job / 'review.json', data)
-        with patch.object(engine, 'ocr_pdf_pages', return_value={1: ('', [])}):
-            pdf, _ = engine.export(job, draft=True)
+        store.save_json(job / 'review.json', data)
+        with patch_prepare_ocr(return_value={1: ('', [])}):
+            pdf, _ = pdf_export.export(job, draft=True)
         qc = self.verify(job, pdf, data)
         self.assertIn(
             ('HOSPITAL_HEADER', 'unselected_source_candidate'), {(f['kind'], f['reason']) for f in qc['findings']}
@@ -1367,7 +1372,7 @@ class QcTests(unittest.TestCase):
             q('picture', 'IMAGE_REVIEW', ink),
             q('blank', 'CODE_IMAGE', [320, 380, 360, 400]),
         ]  # under a code box and proved blank by its pixels
-        engine.save_json(job / 'review.json', data)
+        store.save_json(job / 'review.json', data)
         found = {f.get('proposal_id') for f in self.verify(job, pdf, data)['findings']}
         self.assertEqual(found - {None}, {'name', 'bars', 'caption'})
 
@@ -1427,9 +1432,9 @@ class ParityTests(unittest.TestCase):
 
     def test_real_export_leaves_no_ink_even_with_text_touching_the_mask(self):
         src, out = self.pair([(40, 200, 'Ma NB: 9900000001'), (40, 300, 'XX:9900000001/KEEP')])
-        with patch.object(engine, 'ocr_pdf_pages', return_value={1: ('', [])}):
-            engine.prepare(src, self.ws / 'job', case_xml_index=[])
-            exported, _ = engine.export(self.ws / 'job', draft=True)
+        with patch_prepare_ocr(return_value={1: ('', [])}):
+            pipeline.prepare(src, self.ws / 'job', case_xml_index=[])
+            exported, _ = pdf_export.export(self.ws / 'job', draft=True)
         out.write_bytes(Path(exported).read_bytes())
         self.assertEqual(self.found(), [])
         code, text = self.run_cli()
@@ -1632,7 +1637,7 @@ class ConfirmedNameRepeatTests(unittest.TestCase):
     def test_validated_rules_are_selected_except_risky_shapes(self):
         from types import SimpleNamespace as F
 
-        ok = lambda rule, text: engine.validated_name_rule(F(rule=rule, text=text, review_status='CONTEXT_REQUIRED'))
+        ok = lambda rule, text: names.validated_name_rule(F(rule=rule, text=text, review_status='CONTEXT_REQUIRED'))
         self.assertTrue(ok('memorized_staff_mid_given:x', 'Thị Lan'))
         self.assertFalse(ok('memorized_staff_mid_given:x', 'Van Hai'))  # also "hở van hai lá"
         self.assertTrue(ok('v20_title_name', 'Nguyen Van An'))
@@ -1655,7 +1660,7 @@ class ConfirmedNameRepeatTests(unittest.TestCase):
             },
         ]
         pages[1]['proposals'].append(q('PERSON_NAME_UNCLASSIFIED', 'Lê văn an', False))  # prose, not a name
-        engine.select_confirmed_name_repeats(pages)
+        names.select_confirmed_name_repeats(pages)
         self.assertEqual([p['selected'] for p in pages[1]['proposals']], [True, False, False, False, False])
 
     def test_names_joined_by_nbsp_still_match(self):
@@ -1664,7 +1669,7 @@ class ConfirmedNameRepeatTests(unittest.TestCase):
             {'proposals': [dict(kind='HEALTHCARE_STAFF_NAME', text='Lê Văn An', selected=True, rule='r')]},
             {'proposals': [dict(kind='HEALTHCARE_STAFF_NAME', text='Lê Văn An', selected=False, rule='r')]},
         ]
-        engine.select_confirmed_name_repeats(pages)
+        names.select_confirmed_name_repeats(pages)
         self.assertTrue(pages[1]['proposals'][0]['selected'])
 
 

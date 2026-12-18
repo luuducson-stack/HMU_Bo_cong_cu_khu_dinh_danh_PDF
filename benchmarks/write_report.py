@@ -38,7 +38,24 @@ def main():
     assert 'No broken requirements' in (ROOT / 'PIP_CHECK_FINAL.log').read_text(encoding='utf-8-sig')
     hashes = {
         name: hashlib.sha256((PROJECT / name).read_bytes()).hexdigest()
-        for name in ('engine.py', 'hmu/detect/recognizers.py', 'hmu/ocr/__init__.py', 'app.py', 'review.html')
+        for name in (
+            'hmu/pdf/text.py',
+            'hmu/pdf/render.py',
+            'hmu/pdf/watermark.py',
+            'hmu/pdf/redact.py',
+            'hmu/pdf/export.py',
+            'hmu/jobs/store.py',
+            'hmu/jobs/audit.py',
+            'hmu/detect/names.py',
+            'hmu/detect/signatures.py',
+            'hmu/detect/graphics.py',
+            'hmu/detect/proposals.py',
+            'hmu/detect/pipeline.py',
+            'hmu/detect/recognizers.py',
+            'hmu/ocr/__init__.py',
+            'app.py',
+            'review.html',
+        )
     }
     assert all(proof['source_hashes'][name] == hashes[name] for name in proof['source_hashes'])
     evidence = {

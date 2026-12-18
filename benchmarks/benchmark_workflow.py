@@ -231,7 +231,11 @@ def main():
         ap.error('runs must be positive and warmup nonnegative')
     root = Path(__file__).resolve().parents[1]
     sys.path.insert(0, str(Path(args.source_dir).resolve() if args.source_dir else root))
-    import engine, fitz, pypdf
+    import fitz, pypdf
+    import hmu
+    from hmu.detect import pipeline
+    from hmu.jobs import store
+    from hmu.pdf import export as pdf_export
     from hmu import fingerprint as code_fingerprint, ocr
 
     if args.workers:
@@ -240,7 +244,7 @@ def main():
         def configured(*a, **kw):
             return original(*a, **kw, max_workers=args.workers)
 
-        engine.ocr_pdf_pages = configured
+        pipeline.ocr_pdf_pages = store.ocr_pdf_pages = configured
     cases = {
         'native10': (10, 'native'),
         'native150': (150, 'native'),
@@ -260,7 +264,7 @@ def main():
         'cpu_count': os.cpu_count(),
         'pymupdf': fitz.VersionBind,
         'pypdf': pypdf.__version__,
-        'source_dir': str(Path(engine.__file__).parent),
+        'source_dir': str(hmu.REPO_ROOT),
         'runs': args.runs,
         'warmup_runs': args.warmup,
         'source_hashes': code_fingerprint.code_hashes(code_fingerprint.PROCESSING),
@@ -299,14 +303,14 @@ def main():
                 memory.__enter__()
                 start = time.perf_counter()
                 if kind == 'case':
-                    engine.prepare_case(source, job, study_id='BENCH')
+                    pipeline.prepare_case(source, job, study_id='BENCH')
                 else:
-                    engine.prepare(source / 'input.pdf', job, study_id='BENCH')
+                    pipeline.prepare(source / 'input.pdf', job, study_id='BENCH')
                 prepared = time.perf_counter()
                 if kind == 'case':
-                    products = engine.export_case(job, approve_all=True)['outputs']
+                    products = pdf_export.export_case(job, approve_all=True)['outputs']
                 else:
-                    products = [str(engine.export(job, approve_all=True)[0])]
+                    products = [str(pdf_export.export(job, approve_all=True)[0])]
                 exported = time.perf_counter()
                 memory.__exit__()
                 checks = representative_checks(source, products[0], kind)

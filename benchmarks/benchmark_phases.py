@@ -18,7 +18,10 @@ def main():
     ap.add_argument('--output', required=True)
     args = ap.parse_args()
     sys.path.insert(0, str(Path(args.source_dir).resolve() if args.source_dir else Path(__file__).resolve().parents[1]))
-    import engine
+    import hmu
+    from hmu.detect import graphics, names, pipeline, proposals, signatures
+    from hmu.jobs import audit, store
+    from hmu.pdf import export as pdf_export, redact, render, text as pdf_text, watermark
     import fitz
     import subprocess
 
@@ -38,7 +41,7 @@ def main():
         return call
 
     output = {
-        'source_dir': str(Path(engine.__file__).parent),
+        'source_dir': str(hmu.REPO_ROOT),
         'scope': 'Instrumented separate diagnostic run. Nested cumulative times overlap; do not add them.',
         'cases': {},
     }
@@ -55,7 +58,23 @@ def main():
             'apply_review_to_page',
             'generate_audit_markdown',
         ):
-            stack.enter_context(patch.object(engine, name, timed(name, getattr(engine, name))))
+            # engine.py was one namespace; each split module now holds its own reference to the name
+            for module in (
+                pdf_text,
+                render,
+                watermark,
+                redact,
+                pdf_export,
+                store,
+                audit,
+                names,
+                signatures,
+                graphics,
+                proposals,
+                pipeline,
+            ):
+                if hasattr(module, name):
+                    stack.enter_context(patch.object(module, name, timed(name, getattr(module, name))))
         for name in ('get_text', 'get_drawings', 'get_pixmap'):
             stack.enter_context(patch.object(fitz.Page, name, timed('Page.' + name, getattr(fitz.Page, name))))
         stack.enter_context(
@@ -71,10 +90,10 @@ def main():
             counts.clear()
             phase = 'prepare'
             start = time.perf_counter()
-            engine.prepare(source, root / 'job', study_id='PHASE')
+            pipeline.prepare(source, root / 'job', study_id='PHASE')
             prepared = time.perf_counter()
             phase = 'export'
-            engine.export(root / 'job', approve_all=True)
+            pdf_export.export(root / 'job', approve_all=True)
             output['cases'][kind] = {
                 'prepare_seconds': prepared - start,
                 'export_seconds': time.perf_counter() - prepared,

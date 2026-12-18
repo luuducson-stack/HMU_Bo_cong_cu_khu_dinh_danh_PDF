@@ -161,7 +161,7 @@ class CaseApprovalTests(unittest.TestCase):
     def test_unreadable_file_goes_to_skipped_not_aborted(self):
         _, state = self.open_local_case()
         s = self.summary(state)
-        real = case_approval.engine.approve_all_pages
+        real = case_approval.store.approve_all_pages
         calls = []
 
         def flaky(job):
@@ -170,7 +170,7 @@ class CaseApprovalTests(unittest.TestCase):
                 raise ValueError('hỏng')
             return real(job)
 
-        with patch.object(case_approval.engine, 'approve_all_pages', side_effect=flaky):
+        with patch.object(case_approval.store, 'approve_all_pages', side_effect=flaky):
             code, r = self.approve(state, s)
         self.assertEqual(code, 200, r)
         self.assertEqual(r['approved'], 1)

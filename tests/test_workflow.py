@@ -1,16 +1,11 @@
 import unittest, tempfile, json, hashlib
 from pathlib import Path
 import fitz
-from engine import (
-    prepare,
-    export,
-    save_json,
-    apply_review_to_page,
-    span_rects,
-    prepare_case,
-    export_case,
-    approve_all_pages,
-)
+from hmu.detect.pipeline import prepare, prepare_case
+from hmu.jobs.store import save_json, approve_all_pages
+from hmu.pdf.export import export, export_case
+from hmu.pdf.redact import apply_review_to_page
+from hmu.pdf.text import span_rects
 from hmu.ocr import ocr_pdf_pages
 
 
@@ -249,7 +244,8 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn('[ĐÃ XÓA:PATIENT_NAME]', audit_md)
 
     def test_ink_expansion_and_proposal_subsumption(self):
-        from engine import expand_rects_with_pixel_ink, merge_and_subsume_proposals
+        from hmu.detect.proposals import merge_and_subsume_proposals
+        from hmu.detect.signatures import expand_rects_with_pixel_ink
 
         doc = fitz.open()
         p = doc.new_page(width=500, height=200)

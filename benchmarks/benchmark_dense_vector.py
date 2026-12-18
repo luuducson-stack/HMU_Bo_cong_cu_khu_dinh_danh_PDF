@@ -81,17 +81,18 @@ def main():
         ap.error('runs must be positive; warmup must be nonnegative')
     root = Path(__file__).resolve().parents[1]
     sys.path.insert(0, str(Path(args.source_dir).resolve() if args.source_dir else root))
-    import engine
+    import hmu
+    from hmu import fingerprint as code_fingerprint
+    from hmu.detect import pipeline
+    from hmu.jobs import store
+    from hmu.pdf import export as pdf_export
     from benchmark_workflow import TaskMemory
 
     output = {
         'python': platform.python_version(),
         'pymupdf': fitz.VersionBind,
-        'source_dir': str(Path(engine.__file__).parent),
-        'source_hashes': {
-            n: engine.sha(Path(engine.__file__).parent / n)
-            for n in ('engine.py', 'hmu/detect/recognizers.py', 'hmu/ocr/__init__.py', 'hmu/ocr/windows.py')
-        },
+        'source_dir': str(hmu.REPO_ROOT),
+        'source_hashes': code_fingerprint.code_hashes(code_fingerprint.PROCESSING),
         'profiled': args.profile,
         'warmup_runs': args.warmup,
         'runs': args.runs,
@@ -102,16 +103,16 @@ def main():
         base = Path(td)
         source = base / 'input.pdf'
         output['fixture'] = build_dense_pdf(source)
-        output['corpus_sha256'] = engine.sha(source)
+        output['corpus_sha256'] = store.sha(source)
         for index in range(-args.warmup, args.runs):
             job = base / f'job_{index}'
             if profiler:
                 profiler.enable()
             with TaskMemory() as memory:
                 start = time.perf_counter()
-                review = engine.prepare(source, job, 'DENSE_VECTOR', case_xml_index=[])
+                review = pipeline.prepare(source, job, 'DENSE_VECTOR', case_xml_index=[])
                 prepared = time.perf_counter()
-                product, qc = engine.export(job, draft=True)
+                product, qc = pdf_export.export(job, draft=True)
                 exported = time.perf_counter()
             if profiler:
                 profiler.disable()

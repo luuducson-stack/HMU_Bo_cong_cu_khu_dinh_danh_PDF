@@ -396,7 +396,7 @@ def resume_queue(db_path: Path) -> None:
 
 def recover_queue(db_path: Path) -> dict:
     # Caller owns the coordinator lock: no live worker may still publish here.
-    import engine
+    from hmu.jobs import store
     from output_qc import content_digest, verifier_fingerprint
 
     counts = {'requeued': 0, 'reconciled': 0}
@@ -416,7 +416,7 @@ def recover_queue(db_path: Path) -> dict:
                 candidate = json.loads((root / f"result_{request['attempt_id']}.json").read_text(encoding='utf8'))
                 pdf = Path(candidate['output']).resolve()
                 qc = candidate['verification']
-                review = engine.ensure_job(root / 'review')
+                review = store.ensure_job(root / 'review')
                 if (
                     candidate['source_sha256'] == row['source_sha256']
                     and candidate['attempt_id'] == request['attempt_id']
@@ -616,7 +616,8 @@ def _admit_pending_workers(
     stop_event,
 ) -> tuple[str, int]:
     import sys
-    import engine
+    from hmu import ocr
+    from hmu.jobs import store
 
     last_message = ''
     admitted = 0
@@ -636,13 +637,13 @@ def _admit_pending_workers(
         work_root = Path(row['job_dir'])
         work_root.mkdir(parents=True, exist_ok=True)
         request = work_root / f'request_{attempt}.json'
-        engine.save_json(
+        store.save_json(
             request,
             dict(
                 job=row,
                 ocr_workers=ocr_workers,
                 render_workers=render_workers,
-                ocr_fingerprint=engine.ocr_settings_fingerprint(),
+                ocr_fingerprint=ocr.ocr_settings_fingerprint(),
             ),
         )
         try:
@@ -691,7 +692,7 @@ def run_queue(
     timeout_seconds=None,
 ) -> dict:
     import threading
-    import engine
+    from hmu.jobs import store
 
     if type(jobs) is not int or not 1 <= jobs <= QueueLimits.MAX_JOBS:
         raise ValueError('Batch supports 1 or 2 concurrent files')
@@ -733,7 +734,7 @@ def run_queue(
             and now_mono - status_written < QueueLimits.HEARTBEAT_WRITE_SECONDS
         ):
             return
-        engine.save_json(
+        store.save_json(
             root / 'coordinator_status.json',
             dict(
                 pid=pid,
@@ -878,11 +879,11 @@ class StaleOutput(ValueError):
 
 
 def current_verification(row, expected_revision):
-    import engine
+    from hmu.jobs import store
     from output_qc import content_digest, verifier_fingerprint
 
     job = Path(row['job_dir']) / 'review'
-    review = engine.ensure_job(job)
+    review = store.ensure_job(job)
     if type(expected_revision) is not int or review['revision'] != expected_revision:
         raise ValueError('Review revision changed')
     qc = json.loads((job / 'output_verification_private.json').read_text(encoding='utf8'))
@@ -919,7 +920,6 @@ def review_issues(row, qc):
 
 
 def resolve_finding(db_path, job_id, *, expected_revision, finding_id, reason, reviewer):
-    import engine
 
     if not isinstance(reason, str) or len(reason.strip()) < 5 or not isinstance(reviewer, str) or not reviewer.strip():
         raise ValueError('Ghi người duyệt và lý do xác nhận cảnh báo')
@@ -935,11 +935,11 @@ def resolve_finding(db_path, job_id, *, expected_revision, finding_id, reason, r
 
 
 def _save_decisions(row, binding, decisions, finding_ids, revision, reason, reviewer):
-    import engine
+    from hmu.jobs import store
 
     for finding_id in finding_ids:
         decisions[finding_id] = dict(reason=reason, reviewer=reviewer, revision=revision, at=time.time())
-    engine.save_json(Path(row['job_dir']) / 'decisions_private.json', dict(binding=binding, findings=decisions))
+    store.save_json(Path(row['job_dir']) / 'decisions_private.json', dict(binding=binding, findings=decisions))
 
 
 def _workspace_approval(row):
@@ -948,10 +948,10 @@ def _workspace_approval(row):
 
 
 def reprocess_job(db_path, job_id, *, expected_revision):
-    import engine
+    from hmu.jobs import store
 
     with review_lock(db_path, job_id) as row:
-        review = engine.ensure_job(Path(row['job_dir']) / 'review')
+        review = store.ensure_job(Path(row['job_dir']) / 'review')
         if review['revision'] != expected_revision:
             raise ValueError('Review revision changed')
         set_stage_result(
@@ -1183,11 +1183,11 @@ def _delete_jobs(db_path, job_ids):
 
 
 def _approved_output(row, expected_revision):
-    import engine
+    from hmu.jobs import store
 
     review, qc, pdf = current_verification(row, expected_revision)
     if not all(p['reviewed'] for p in review['pages']):
-        raise engine.ReviewError(
+        raise store.ReviewError(
             'Cần duyệt tất cả trang trước khi bàn giao', pages=[p['page'] for p in review['pages'] if not p['reviewed']]
         )
     issues, _, _ = review_issues(row, qc)
@@ -1250,7 +1250,7 @@ def _unchanged_release(row, manifest):
 
 
 def release_job(db_path: Path, job_id: str, *, expected_revision: int, destination: Path) -> dict:
-    import engine
+    from hmu.jobs import store
     from delivery import source_pdf_name, resolve_target_folder_with_copy
 
     with review_lock(db_path, job_id) as row:
@@ -1292,8 +1292,8 @@ def release_job(db_path: Path, job_id: str, *, expected_revision: int, destinati
             shutil.copyfile(pdf, staging / filename)
             if _sha(staging / filename) != manifest['output_hash']:
                 raise ValueError('Output copy hash mismatch')
-            engine.save_json(staging / 'manifest.json', manifest)
-            engine.save_json(staging / 'qc.json', report)
+            store.save_json(staging / 'manifest.json', manifest)
+            store.save_json(staging / 'qc.json', report)
             if folder.exists():
                 try:
                     folder.rmdir()
@@ -1311,13 +1311,13 @@ def release_job(db_path: Path, job_id: str, *, expected_revision: int, destinati
 
 def _blocking_issues(db_path, candidate):
     """Unresolved QC warnings of one blocked file as [{page, kind, reason}] (no finding text), best effort."""
-    import engine
+    from hmu.jobs import store
 
     if candidate['state'] not in {'NEEDS_REVIEW', 'READY'}:
         return []
     try:
         row = get_job(db_path, candidate['id'])
-        review = engine.ensure_job(Path(row['job_dir']) / 'review')
+        review = store.ensure_job(Path(row['job_dir']) / 'review')
         _, qc, _ = current_verification(row, review['revision'])
         issues, _, _ = review_issues(row, qc)
     except (OSError, ValueError, RuntimeError, KeyError):
@@ -1334,7 +1334,7 @@ def _merge_loose_release(staging, dest, manifests, reports, *, replace_cases=Fal
 
     replace_cases: a file written again drops its earlier qc entry too (skip-existing hand-over of a deleted file).
     """
-    import engine
+    from hmu.jobs import store
 
     for name, entries in (('manifest.json', manifests), ('qc.json', reports)):
         try:
@@ -1347,7 +1347,7 @@ def _merge_loose_release(staging, dest, manifests, reports, *, replace_cases=Fal
         elif replace_cases:
             new_cases = {e['case_id'] for e in entries}
             old = [e for e in old if e.get('case_id') not in new_cases]
-        engine.save_json(staging / name, dict(files=old + entries))
+        store.save_json(staging / name, dict(files=old + entries))
     for f in sorted(staging.rglob('*.pdf')):
         out = dest / f.relative_to(staging)
         out.parent.mkdir(parents=True, exist_ok=True)
@@ -1399,7 +1399,7 @@ def release_folder(db_path, paths, destination, *, skip_existing=False):
     in "already". In both modes a source replaced on disk is never written from its old row: the row that holds the
     current content stands for the file, and without one the file is reported as pending.
     """
-    import engine
+    from hmu.jobs import store
     from collections import Counter
     from delivery import (
         source_pdf_name,
@@ -1489,7 +1489,7 @@ def release_folder(db_path, paths, destination, *, skip_existing=False):
                 if candidate['state'] not in {'NEEDS_REVIEW', 'READY'}:
                     raise ValueError(STATE_REASONS.get(candidate['state'], 'Đang xử lý; chờ PDF và QC hoàn tất'))
                 row = locks.enter_context(review_lock(db_path, candidate['id']))
-                review = engine.ensure_job(Path(row['job_dir']) / 'review')
+                review = store.ensure_job(Path(row['job_dir']) / 'review')
                 pdf, manifest, report = _approved_output(row, review['revision'])
                 name = source_pdf_name(row['source_name'])
                 approved.append((row, pdf, manifest, report, name))
@@ -1572,8 +1572,8 @@ def release_folder(db_path, paths, destination, *, skip_existing=False):
                     elif skip_existing and target_folder.is_dir() and any(target_folder.iterdir()):
                         _merge_loose_release(staging, target_folder, group_manifests, group_reports, replace_cases=True)
                     else:
-                        engine.save_json(staging / 'manifest.json', dict(files=group_manifests))
-                        engine.save_json(staging / 'qc.json', dict(files=group_reports))
+                        store.save_json(staging / 'manifest.json', dict(files=group_manifests))
+                        store.save_json(staging / 'qc.json', dict(files=group_reports))
                         if target_folder.exists():
                             try:
                                 target_folder.rmdir()
@@ -1616,7 +1616,7 @@ def release_folder(db_path, paths, destination, *, skip_existing=False):
 
 def _warning_entry(row, source_changed=False):
     """(file of the workspace warning list, QC binding of its exported output or None). Never carries finding text."""
-    import engine
+    from hmu.jobs import store
     import fitz
 
     binding = None
@@ -1643,7 +1643,7 @@ def _warning_entry(row, source_changed=False):
         try:
             job = Path(row['job_dir']) / 'review'
             with _FITZ_LOCK:
-                review = engine.ensure_job(job)
+                review = store.ensure_job(job)
                 entry['revision'] = review['revision']
                 _, qc, _ = current_verification(row, review['revision'])
                 # Scan pages (no native text, or a scan-sized image under a thin text layer) wait for an eye unless
@@ -1736,12 +1736,12 @@ def _workspace_snapshot(db_path, data_root):
 
 def _approve_file(db_path, entry, binding, reviewer, stamp):
     """Approve every page of one file and accept only the warnings listed in `entry`; returns how many."""
-    import engine
+    from hmu.jobs import store
 
     # One lock for check and acceptance, so nothing can change between what was shown and what is recorded.
     with review_lock(db_path, entry['id']) as row, _FITZ_LOCK:
         job = Path(row['job_dir']) / 'review'
-        _, qc, _ = current_verification(row, engine.ensure_job(job)['revision'])
+        _, qc, _ = current_verification(row, store.ensure_job(job)['revision'])
         issues, current, decisions = review_issues(row, qc)
         pending = [i['id'] for i in issues if not i['resolved']]
         if (
@@ -1758,7 +1758,7 @@ def _approve_file(db_path, entry, binding, reviewer, stamp):
         paths = [job / 'review.json', Path(row['job_dir']) / 'decisions_private.json', marker]
         before = [p.read_bytes() if p.exists() else None for p in paths]
         try:
-            engine.save_json(
+            store.save_json(
                 marker,
                 dict(
                     mode='WORKSPACE',
@@ -1769,7 +1769,7 @@ def _approve_file(db_path, entry, binding, reviewer, stamp):
                     scan_pages=entry['scan_pages'],
                 ),
             )
-            review = engine.approve_all_pages(job)
+            review = store.approve_all_pages(job)
             revision = review['revision']
             if pending:
                 _save_decisions(
@@ -1801,7 +1801,7 @@ def _approve_file(db_path, entry, binding, reviewer, stamp):
                 if data is None:
                     path.unlink(missing_ok=True)
                 else:
-                    engine.save_json(path, json.loads(data))
+                    store.save_json(path, json.loads(data))
             raise
     return len(pending)
 
@@ -1930,7 +1930,7 @@ def approve_workspace(db_path: Path, data_root: Path, *, reviewer, consent, dige
 
 def issue_crop_png(db_path: Path, job_id: str, finding_id: str) -> bytes:
     """PNG strip of the source page around one finding, boxed in red; the working PDF is only read."""
-    import engine
+    from hmu.jobs import store
     import fitz
 
     row = get_job(db_path, job_id)
@@ -1940,7 +1940,7 @@ def issue_crop_png(db_path: Path, job_id: str, finding_id: str) -> bytes:
     ):
         raise ValueError('File này chưa có bản xử lý để xem vùng')
     with _FITZ_LOCK:
-        review = engine.ensure_job(job)
+        review = store.ensure_job(job)
         _, qc, _ = current_verification(row, review['revision'])
         issues, _, _ = review_issues(row, qc)
         finding = next((f for f in issues if f['id'] == finding_id), None)

@@ -357,7 +357,8 @@ class QueueDeletionTests(QueueFixture):
 
 class QueueReleaseTests(QueueFixture):
     def completed(self, name='input/a.pdf', *, approve=True, text='Clinical stable'):
-        import batch_worker, engine
+        import batch_worker
+        from hmu.jobs import store
 
         source = self.source(name, text)
         ident = batch.enqueue(self.db, [source])[0]
@@ -368,7 +369,7 @@ class QueueReleaseTests(QueueFixture):
         batch.finish_worker(self.db, ident, result)
         job = Path(row['job_dir']) / 'review'
         if approve:
-            engine.approve_all_pages(job)
+            store.approve_all_pages(job)
         return ident, source, job, result
 
     def test_export_mixed_folder_releases_reviewed_pdf_reports_pending_and_preserves_source(self):
@@ -395,14 +396,14 @@ class QueueReleaseTests(QueueFixture):
         self.assertIn(source.name, public)
 
     def test_reviewing_pending_then_exporting_again_includes_all_without_overwrite(self):
-        import engine
+        from hmu.jobs import store
 
         a, source, _, _ = self.completed()
         b, _, job, _ = self.completed('input/b.pdf', approve=False, text='Other clinical')
         first = batch.release_folder(self.db, [str(source.parent)], self.root / 'delivery')
         old = Path(first['directory'])
         hashes = {p.name: batch._sha(p) for p in old.iterdir()}
-        engine.approve_all_pages(job)
+        store.approve_all_pages(job)
         second = batch.release_folder(self.db, [str(source.parent)], self.root / 'delivery')
         self.assertEqual(len(second['exported']), 2)
         self.assertEqual(second['pending'], [])
@@ -423,7 +424,7 @@ class QueueReleaseTests(QueueFixture):
         self.assertEqual(batch.get_job(self.db, c)['state'], 'NEEDS_REVIEW')
 
     def test_warning_unreadable_and_incomplete_qc_block_group_delivery(self):
-        import engine
+        from hmu.jobs import store
 
         a, src, job, _ = self.completed()
         qc_path = job / 'output_verification_private.json'
@@ -435,7 +436,7 @@ class QueueReleaseTests(QueueFixture):
             {'structural_ok': False},
         ):
             with self.subTest(change=change):
-                engine.save_json(qc_path, {**original, **change})
+                store.save_json(qc_path, {**original, **change})
                 out = batch.release_folder(self.db, [str(src)], self.root / 'delivery')
                 self.assertIsNone(out['directory'])
                 self.assertEqual(out['exported'], [])
@@ -444,17 +445,17 @@ class QueueReleaseTests(QueueFixture):
         self.assertFalse((self.root / 'delivery').exists())
 
     def test_stale_mask_or_tampered_output_is_not_delivered(self):
-        import engine
+        from hmu.jobs import store
 
         a, src, job, result = self.completed()
-        review = engine.ensure_job(job)
+        review = store.ensure_job(job)
         review['pages'][0]['manual_rects'] = [[1, 1, 9, 9]]
-        engine.save_json(job / 'review.json', review)
+        store.save_json(job / 'review.json', review)
         out = batch.release_folder(self.db, [str(src)], self.root / 'delivery')
         self.assertEqual(out['exported'], [])
         self.assertTrue(out['pending'])
         review['pages'][0]['manual_rects'] = []
-        engine.save_json(job / 'review.json', review)
+        store.save_json(job / 'review.json', review)
         Path(result['output']).write_bytes(b'tampered')
         self.assertEqual(batch.release_folder(self.db, [str(src)], self.root / 'delivery')['exported'], [])
 

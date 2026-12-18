@@ -50,7 +50,8 @@ def _record(job, output_pdf):
 
 
 def snapshot(out):
-    import engine  # Task 10 moves this import
+    from hmu.detect import pipeline
+    from hmu.pdf import export as pdf_export
 
     result = {}
     with tempfile.TemporaryDirectory(prefix='hmu_parity_') as temp:
@@ -61,14 +62,14 @@ def snapshot(out):
             if kind == 'case':
                 for i in range(50):
                     build_pdf(source / f'doc_{i:03d}.pdf', 2, 'native')
-                manifest = engine.prepare_case(source, job, study_id='BENCH')
-                outputs = engine.export_case(job, draft=True)['outputs']
+                manifest = pipeline.prepare_case(source, job, study_id='BENCH')
+                outputs = pdf_export.export_case(job, draft=True)['outputs']
                 for item, pdf in zip(manifest['files'], outputs):
                     result[f"{name}/{item['source_name']}"] = _record(job / item['sub_job'], pdf)
             else:
                 build_pdf(source / 'input.pdf', count, kind)
-                engine.prepare(source / 'input.pdf', job, study_id='BENCH')
-                pdf, _ = engine.export(job, draft=True)
+                pipeline.prepare(source / 'input.pdf', job, study_id='BENCH')
+                pdf, _ = pdf_export.export(job, draft=True)
                 result[f'{name}/input.pdf'] = _record(job, pdf)
             print(name, 'recorded', flush=True)
     out = Path(out)

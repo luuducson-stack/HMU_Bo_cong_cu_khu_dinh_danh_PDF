@@ -6,7 +6,7 @@ from pathlib import Path
 
 import batch
 from hmu.detect import page_rules
-import engine
+from hmu.jobs import store
 from hmu.errors import vi_message
 
 CATEGORIES = ('READY_TO_APPROVE', 'NEEDS_EYE', 'APPROVED')
@@ -45,7 +45,7 @@ def case_summary(owner: Path) -> dict:
     files = []
     for item, job in _items(owner):
         with batch._FITZ_LOCK:
-            review = engine.ensure_job(job)
+            review = store.ensure_job(job)
             unreviewed = sum(not p.get('reviewed') for p in review['pages'])
             scans = _scan_pages(job, review) if unreviewed else []
         files.append(
@@ -94,7 +94,7 @@ def approve_case(owner: Path, *, reviewer, consent, digest) -> dict:
     for f in todo:
         try:
             with batch._FITZ_LOCK:
-                engine.approve_all_pages(jobs[f['index']])
+                store.approve_all_pages(jobs[f['index']])
             approved += 1
         except (OSError, ValueError, RuntimeError, KeyError) as exc:
             skipped.append(dict(index=f['index'], source_name=f['name'], reason=vi_message(str(exc))))

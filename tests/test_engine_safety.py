@@ -2,8 +2,11 @@ import unittest, tempfile, json, hashlib, random
 from pathlib import Path
 from unittest.mock import patch
 import fitz
-import engine as e
+from hmu.detect import graphics, names as name_rules, page_rules, pipeline, proposals, signatures
+from hmu.jobs import audit as job_audit, store
+from hmu.pdf import export as pdf_export, redact, text as pdf_text, watermark
 from hmu.detect.recognizers import Finding
+from fakes import patch_prepare_ocr
 
 
 class EngineSafetyTests(unittest.TestCase):
@@ -17,8 +20,8 @@ class EngineSafetyTests(unittest.TestCase):
             p.insert_text((300, 50), 'Ten dich truyen/')
             p.insert_text((500, 50), 'Dieu duong')
             p.draw_line((480, 150), (560, 150), width=0.8)
-            text, chars = e.char_map(p)
-            found = e.signature_column_proposals(text, chars, p.rect, page=p, mask_cells=True)
+            text, chars = pdf_text.char_map(p)
+            found = signatures.signature_column_proposals(text, chars, p.rect, page=p, mask_cells=True)
             self.assertTrue(
                 any(q['selected'] and fitz.Rect(r).contains(fitz.Point(520, 150)) for q in found for r in q['rects'])
             )
@@ -36,8 +39,8 @@ class EngineSafetyTests(unittest.TestCase):
             p.insert_text((300, 50), 'Ten dich truyen/')
             p.insert_text((500, 50), 'Dieu duong')
             p.insert_text((486, 110), 'Ngy-T!vax')
-            text, chars = e.char_map(p)
-            found = e.signature_column_proposals(text, chars, p.rect, page=p, mask_cells=True)
+            text, chars = pdf_text.char_map(p)
+            found = signatures.signature_column_proposals(text, chars, p.rect, page=p, mask_cells=True)
             before = p.get_pixmap(dpi=200, alpha=False)
             after = p.get_pixmap(dpi=200, alpha=False)
             for q in found:
@@ -65,8 +68,8 @@ class EngineSafetyTests(unittest.TestCase):
             p.insert_text((500, 50), 'Dieu duong')
             p.insert_text((500, 220), 'Dieu duong')
             p.insert_text((486, 110), 'Ngy-T!vax')
-            text, chars = e.char_map(p)
-            found = e.signature_column_proposals(text, chars, p.rect, page=p, mask_cells=True)
+            text, chars = pdf_text.char_map(p)
+            found = signatures.signature_column_proposals(text, chars, p.rect, page=p, mask_cells=True)
             self.assertFalse(
                 any(
                     q['selected'] and fitz.Rect(r).intersects(fitz.Rect(490, 205, 558, 225))
@@ -86,8 +89,8 @@ class EngineSafetyTests(unittest.TestCase):
             p.insert_text((500, 50), 'Dieu duong')
             p.insert_text((486, 110), 'Ngy-T!vax')
             p.insert_text((300, 110), 'Glucose 5.2')
-            text, chars = e.char_map(p)
-            found = e.signature_column_proposals(text, chars, p.rect, page=p, mask_cells=True)
+            text, chars = pdf_text.char_map(p)
+            found = signatures.signature_column_proposals(text, chars, p.rect, page=p, mask_cells=True)
             cells = [q for q in found if q.get('rule') == 'explicit_identity_column_cell']
             self.assertTrue(cells)
             self.assertTrue(any(fitz.Rect(r).contains(fitz.Point(510, 105)) for q in cells for r in q['rects']))
@@ -124,8 +127,8 @@ class EngineSafetyTests(unittest.TestCase):
             p.insert_text((500, 50), 'Dieu duong')
             p.insert_text((486, 110), 'Glucose 5.2')
             p.insert_text((486, 130), 'Le Huu Binh')
-            text, chars = e.char_map(p)
-            found = e.signature_column_proposals(text, chars, p.rect, page=p, mask_cells=True)
+            text, chars = pdf_text.char_map(p)
+            found = signatures.signature_column_proposals(text, chars, p.rect, page=p, mask_cells=True)
             self.assertTrue(any(q.get('rule') == 'identity_cell_clinical_review' and not q['selected'] for q in found))
             self.assertFalse(
                 any(
@@ -143,10 +146,10 @@ class EngineSafetyTests(unittest.TestCase):
                 p = d.new_page(width=600, height=800)
                 p.insert_text((400, 100), 'So the BHYT:')
                 p.insert_text((x, y), '1234567890123')
-                text, chars = e.char_map(p)
+                text, chars = pdf_text.char_map(p)
                 text = text.replace('\n', ' ')
                 f = next(f for f in analyze_hmu_text(text) if f.entity_type == 'HEALTH_INSURANCE_ID')
-                e.insurance_value_rects(text, chars, f, p.rect)
+                name_rules.insurance_value_rects(text, chars, f, p.rect)
                 self.assertEqual(f.review_status, 'CONTEXT_REQUIRED')
 
     def test_insurance_value_bounds_cover_missing_ocr_prefix_and_preserve_labels(self):
@@ -157,14 +160,14 @@ class EngineSafetyTests(unittest.TestCase):
             p.insert_text((50, 100), 'So the BHYT:')
             p.insert_text((180, 100), 'KC1234567890123')
             p.insert_text((50, 140), 'Ma HS: 1234567890123')
-            text, chars = e.char_map(p)
+            text, chars = pdf_text.char_map(p)
             a = text.index('KC')
-            code = e.span_rects(chars, a, a + 15)[0]
-            label = e.span_rects(chars, 0, text.index(':') + 1)[0]
+            code = pdf_text.span_rects(chars, a, a + 15)[0]
+            label = pdf_text.span_rects(chars, 0, text.index(':') + 1)[0]
             mapped = (text[:a] + text[a + 2 :]).replace('\n', ' ')
             mc = [(i if i < a else i - 2, l, bb, ch) for i, l, bb, ch in chars if not a <= i < a + 2]
             f = next(f for f in analyze_hmu_text(mapped) if f.entity_type == 'HEALTH_INSURANCE_ID')
-            rects = e.insurance_value_rects(mapped, mc, f, p.rect)
+            rects = name_rules.insurance_value_rects(mapped, mc, f, p.rect)
             self.assertTrue(any(fitz.Rect(r).contains(fitz.Rect(code)) for r in rects))
             self.assertFalse(any(fitz.Rect(r).intersects(fitz.Rect(label)) for r in rects))
             self.assertTrue(all(r[3] < 125 for r in rects))
@@ -177,11 +180,11 @@ class EngineSafetyTests(unittest.TestCase):
             p.insert_text((50, 100), 'So the BHYT:')
             p.insert_text((500, 100), '1234567890123')
             p.insert_text((300, 100), 'Glucose 5.2')
-            text, chars = e.char_map(p)
+            text, chars = pdf_text.char_map(p)
             text = text.replace('\n', ' ')
             f = next(f for f in analyze_hmu_text(text) if f.entity_type == 'HEALTH_INSURANCE_ID')
-            rects = e.insurance_value_rects(text, chars, f, p.rect)
-            clinical = e.span_rects(chars, text.index('Glucose'), text.index('Glucose') + 11)
+            rects = name_rules.insurance_value_rects(text, chars, f, p.rect)
+            clinical = pdf_text.span_rects(chars, text.index('Glucose'), text.index('Glucose') + 11)
             self.assertEqual(f.review_status, 'CONTEXT_REQUIRED')
             self.assertFalse(any(fitz.Rect(r).intersects(fitz.Rect(c)) for r in rects for c in clinical))
 
@@ -198,7 +201,7 @@ class EngineSafetyTests(unittest.TestCase):
             pix.clear_with(0)
             for y in (95, 155):
                 p.insert_image(fitz.Rect(486, y, 550, y + 35), pixmap=pix, keep_proportion=False)
-            text, chars = e.char_map(p)
+            text, chars = pdf_text.char_map(p)
 
             class Counted(list):
                 visits = 0
@@ -209,7 +212,7 @@ class EngineSafetyTests(unittest.TestCase):
 
             drawings = [dict(dr, items=Counted(dr['items'])) for dr in p.get_cdrawings()]
             with patch.object(fitz.Page, 'get_cdrawings', return_value=drawings):
-                found = e.signature_column_proposals(text, chars, p.rect, page=p)
+                found = signatures.signature_column_proposals(text, chars, p.rect, page=p)
             self.assertEqual(sum(q['kind'] == 'SIGNATURE_IMAGE' for q in found), 2)
             self.assertEqual(max(dr['items'].visits for dr in drawings), 1)
 
@@ -222,7 +225,7 @@ class EngineSafetyTests(unittest.TestCase):
             for y in (80, 140, 200):
                 p.draw_line((480, y), (560, y), width=0.4)
             with patch.object(fitz.Page, 'get_pixmap', side_effect=AssertionError('Unexpected raster fallback')):
-                self.assertTrue(e.image_in_signature_cell(p, fitz.Rect(490, 155, 550, 190), 80))
+                self.assertTrue(signatures.image_in_signature_cell(p, fitz.Rect(490, 155, 550, 190), 80))
 
     def test_raster_identity_images_reuse_the_existing_page_pixmap(self):
         with fitz.open() as original, fitz.open() as target:
@@ -233,7 +236,7 @@ class EngineSafetyTests(unittest.TestCase):
                 p.draw_line((20, y), (560, y), width=0.4)
             p.insert_text((300, 50), 'Ten dich truyen/')
             p.insert_text((500, 50), 'Dieu duong')
-            text, chars = e.char_map(p)
+            text, chars = pdf_text.char_map(p)
             background = p.get_pixmap(dpi=200, alpha=False)
             p = target.new_page(width=600, height=800)
             p.insert_image(p.rect, pixmap=background)
@@ -249,7 +252,7 @@ class EngineSafetyTests(unittest.TestCase):
                 return get_pixmap(page, *args, **kwargs)
 
             with patch.object(fitz.Page, 'get_pixmap', capture):
-                found = e.signature_column_proposals(text, chars, p.rect, page=p)
+                found = signatures.signature_column_proposals(text, chars, p.rect, page=p)
             self.assertEqual(sum(q['kind'] == 'SIGNATURE_IMAGE' for q in found), 2)
             self.assertEqual(len(calls), 1)
 
@@ -259,7 +262,8 @@ class EngineSafetyTests(unittest.TestCase):
             (i, 0, (20, 720, 99.5, 730), ch) if i < 7 else (i, 0, (100, 720, 160, 730), ch) for i, ch in enumerate(text)
         ]
         self.assertLessEqual(
-            e.labelled_footer_name_rects(text, chars, [[100, 720, 160, 730]], fitz.Rect(0, 0, 600, 800))[0][0], 100
+            name_rules.labelled_footer_name_rects(text, chars, [[100, 720, 160, 730]], fitz.Rect(0, 0, 600, 800))[0][0],
+            100,
         )
 
     def test_footer_label_pixels_survive_an_ocr_box_shortened_at_its_right_edge(self):
@@ -268,16 +272,17 @@ class EngineSafetyTests(unittest.TestCase):
             p.draw_rect(p.rect, fill=(0.98, 0.98, 0.98), color=None)
             p.insert_text((350, 730), 'Ho ten:')
             p.insert_text((420, 730), 'TRAN VAN AN')
-            text, chars = e.char_map(p)
+            text, chars = pdf_text.char_map(p)
             a = text.index('TRAN')
-            label = fitz.Rect(e.span_rects(chars, 0, text.index(':') + 1)[0])
-            name = e.span_rects(chars, a, a + 11)
+            label = fitz.Rect(pdf_text.span_rects(chars, 0, text.index(':') + 1)[0])
+            name = pdf_text.span_rects(chars, a, a + 11)
             chars = [
                 (i, l, (bb[0], bb[1], bb[2] - 1.4, bb[3]), ch) if i == text.index(':') else (i, l, bb, ch)
                 for i, l, bb, ch in chars
             ]
-            masks = e.pad_name_rects(
-                e.labelled_footer_name_rects(text, chars, name, p.rect), e.span_rects(chars, 0, text.index(':') + 1)
+            masks = name_rules.pad_name_rects(
+                name_rules.labelled_footer_name_rects(text, chars, name, p.rect),
+                pdf_text.span_rects(chars, 0, text.index(':') + 1),
             )
             before = p.get_pixmap(dpi=200, alpha=False)
             after = p.get_pixmap(dpi=200, alpha=False)
@@ -304,7 +309,7 @@ class EngineSafetyTests(unittest.TestCase):
             pix.clear_with(0)
             for y in (95, 155):
                 p.insert_image(fitz.Rect(486, y, 550, y + 35), pixmap=pix, keep_proportion=False)
-            text, chars = e.char_map(p)
+            text, chars = pdf_text.char_map(p)
             original = fitz.Page.get_cdrawings
             calls = []
 
@@ -313,7 +318,7 @@ class EngineSafetyTests(unittest.TestCase):
                 return original(page, *args, **kwargs)
 
             with patch.object(fitz.Page, 'get_cdrawings', capture):
-                found = e.signature_column_proposals(text, chars, p.rect, page=p)
+                found = signatures.signature_column_proposals(text, chars, p.rect, page=p)
             self.assertEqual(sum(q['kind'] == 'SIGNATURE_IMAGE' for q in found), 2)
             self.assertEqual(len(calls), 1)
 
@@ -323,9 +328,9 @@ class EngineSafetyTests(unittest.TestCase):
             p = d.new_page(width=600, height=800)
             p.insert_text((50, 100), 'Ho ten (in hoa): TRAN VAN AN   Ngay sinh:', fontsize=11)
             d.save(source)
-            text, chars = e.char_map(p)
-            field = fitz.Rect(e.patient_name_value_rect(text, chars, p.rect))
-        data = e.prepare(source, self.root / 'boundedjob', case_xml_index=[])
+            text, chars = pdf_text.char_map(p)
+            field = fitz.Rect(name_rules.patient_name_value_rect(text, chars, p.rect))
+        data = pipeline.prepare(source, self.root / 'boundedjob', case_xml_index=[])
         names = [q for q in data['pages'][0]['proposals'] if q['selected'] and q['kind'] == 'PATIENT_NAME']
         self.assertTrue(any(q['text'] == 'TRAN VAN AN' for q in names))
         self.assertTrue(all(field.contains(fitz.Rect(r)) for q in names for r in q['rects']))
@@ -337,8 +342,8 @@ class EngineSafetyTests(unittest.TestCase):
             p.insert_text((410, 640), 'Bac sy dieu tri')
             p.draw_line((440, 680), (470, 700), width=1)
             p.insert_text((410, 735), 'BSCKI. TRAN VAN AN')
-            text, chars = e.char_map(p)
-            found = e.scanned_signature_proposals(
+            text, chars = pdf_text.char_map(p)
+            found = signatures.scanned_signature_proposals(
                 p, text, chars, [dict(kind='HEALTHCARE_STAFF_NAME', selected=True, rects=[[410, 725, 530, 738]])], 1
             )
             self.assertTrue(found)
@@ -362,7 +367,7 @@ class EngineSafetyTests(unittest.TestCase):
                 p.insert_text((400, 550), 'Bac')
                 p.insert_text((x, 550), 'CHUYEN KHOA')
                 p.insert_text((430, 610), 'TRAN AN')
-                text, chars = e.char_map(p)
+                text, chars = pdf_text.char_map(p)
                 a = text.index('TRAN')
                 f = Finding(
                     'HEALTHCARE_STAFF_NAME',
@@ -373,7 +378,7 @@ class EngineSafetyTests(unittest.TestCase):
                     'v20_title_name:confirmed_case_short',
                     'CONTEXT_REQUIRED',
                 )
-                self.assertEqual(e.signature_heading_confirms(f, text, chars), expected)
+                self.assertEqual(signatures.signature_heading_confirms(f, text, chars), expected)
 
     def test_structured_selected_name_wins_over_uncertain_same_span_alias(self):
         source = self.root / 'priority.pdf'
@@ -381,7 +386,7 @@ class EngineSafetyTests(unittest.TestCase):
             d.new_page().insert_text((50, 80), 'TRAN VAN AN')
             d.save(source)
         with fitz.open(source) as d:
-            text, chars = e.char_map(d[0])
+            text, chars = pdf_text.char_map(d[0])
         # Use the generated native text's actual span; only detector ordering is mocked.
         a = 0
         b = len(text.strip())
@@ -391,10 +396,10 @@ class EngineSafetyTests(unittest.TestCase):
             Finding('PERSON_NAME', a, b, 0.99, value, 'explicit_name_label_ocr'),
         ]
         with (
-            patch.object(e, 'analyze_hmu_document', return_value=([fs], {})),
-            patch.object(e, 'additional_findings', return_value=[]),
+            patch.object(pipeline, 'analyze_hmu_document', return_value=([fs], {})),
+            patch.object(pipeline, 'additional_findings', return_value=[]),
         ):
-            data = e.prepare(source, self.root / 'priorityjob', case_xml_index=[])
+            data = pipeline.prepare(source, self.root / 'priorityjob', case_xml_index=[])
         self.assertTrue(any(q['text'] == value and q['selected'] for q in data['pages'][0]['proposals']))
 
     def test_infusion_nurse_ocr_header_and_native_signature_keep_clinical_image(self):
@@ -411,8 +416,8 @@ class EngineSafetyTests(unittest.TestCase):
             pix.clear_with(0)
             p.insert_image(fitz.Rect(486, 95, 550, 130), pixmap=pix, keep_proportion=False)
             p.insert_image(fitz.Rect(310, 95, 360, 130), pixmap=pix, keep_proportion=False)
-            text, chars = e.char_map(p)
-            found = e.signature_column_proposals(text, chars, p.rect, page=p)
+            text, chars = pdf_text.char_map(p)
+            found = signatures.signature_column_proposals(text, chars, p.rect, page=p)
             self.assertTrue(any(q['kind'] == 'HEALTHCARE_STAFF_NAME' for q in found))
             images = [r for q in found if q['kind'] == 'SIGNATURE_IMAGE' for r in q['rects']]
             self.assertEqual(images, [[486, 95, 550, 130]])
@@ -430,8 +435,8 @@ class EngineSafetyTests(unittest.TestCase):
             pix = fitz.Pixmap(fitz.csRGB, fitz.IRect(0, 0, 120, 60), False)
             pix.clear_with(0)
             p.insert_image(fitz.Rect(486, 95, 550, 130), pixmap=pix)
-            text, chars = e.char_map(p)
-            found = e.signature_column_proposals(text, chars, p.rect, page=p)
+            text, chars = pdf_text.char_map(p)
+            found = signatures.signature_column_proposals(text, chars, p.rect, page=p)
             self.assertFalse(any(q['kind'] == 'SIGNATURE_IMAGE' for q in found))
 
     def test_image_pixels_cannot_supply_their_own_table_cell_borders(self):
@@ -443,17 +448,17 @@ class EngineSafetyTests(unittest.TestCase):
             pix.clear_with(0)
             r = fitz.Rect(490, 150, 550, 200)
             p.insert_image(r, pixmap=pix, keep_proportion=False)
-            self.assertFalse(e.image_in_signature_cell(p, r, 100))
+            self.assertFalse(signatures.image_in_signature_cell(p, r, 100))
 
     def test_footer_name_label_accepts_tan_ocr_variant(self):
         with fitz.open() as d:
             p = d.new_page(width=600, height=800)
             p.insert_text((350, 730), 'HQ tan')
             p.insert_text((420, 730), 'TRAN VAN AN')
-            text, chars = e.char_map(p)
+            text, chars = pdf_text.char_map(p)
             a = text.index('TRAN')
-            rs = e.span_rects(chars, a, a + 11)
-            self.assertGreater(e.labelled_footer_name_rects(text, chars, rs, p.rect)[0][3], rs[0][3] + 2)
+            rs = pdf_text.span_rects(chars, a, a + 11)
+            self.assertGreater(name_rules.labelled_footer_name_rects(text, chars, rs, p.rect)[0][3], rs[0][3] + 2)
 
     def test_daily_form_writer_signature_cells_preserve_clinical_rows(self):
         with fitz.open() as d:
@@ -466,8 +471,8 @@ class EngineSafetyTests(unittest.TestCase):
             p.insert_text((30, 300), 'Hang ngay ghi ten vao o', fontsize=7)
             p.insert_text((150, 340), 'TRAN THI BINH', rotate=90)
             p.insert_text((20, 220), 'Glucose 5.2')
-            text, chars = e.char_map(p)
-            found = e.nurse_signature_regions(p, chars, text, 1)
+            text, chars = pdf_text.char_map(p)
+            found = signatures.nurse_signature_regions(p, chars, text, 1)
             self.assertTrue(found)
             self.assertTrue(all(r[1] > 250 for q in found for r in q['rects']))
 
@@ -482,8 +487,8 @@ class EngineSafetyTests(unittest.TestCase):
             p.insert_text((500, 50), 'Dieu duong')
             p.insert_text((486, 110), 'Le Huu Binh')
             p.insert_text((486, 310), 'Ha Kali Mau')
-            text, chars = e.char_map(p)
-            found = e.signature_column_proposals(text, chars, p.rect, page=p)
+            text, chars = pdf_text.char_map(p)
+            found = signatures.signature_column_proposals(text, chars, p.rect, page=p)
             self.assertTrue(any(q['text'] == 'Le Huu Binh' for q in found))
             self.assertFalse(any('Kali' in q['text'] for q in found))
 
@@ -494,8 +499,8 @@ class EngineSafetyTests(unittest.TestCase):
             p.insert_text((300, 50), 'Thuc hien y lenh/cham soc')
             p.insert_text((510, 50), 'Ky ten')
             p.insert_text((500, 100), 'TRAN THI BINH')
-            text, chars = e.char_map(p)
-            self.assertEqual(e.signature_column_proposals(text, chars, p.rect, page=p), [])
+            text, chars = pdf_text.char_map(p)
+            self.assertEqual(signatures.signature_column_proposals(text, chars, p.rect, page=p), [])
 
     def test_wrapped_scanned_role_heading_keeps_every_line_of_printed_text(self):
         with fitz.open() as d:
@@ -503,8 +508,8 @@ class EngineSafetyTests(unittest.TestCase):
             p.insert_text((410, 620), 'Bac si')
             p.insert_text((410, 640), 'dieu tri')
             p.insert_text((410, 735), 'BSCKI. TRAN VAN AN')
-            text, chars = e.char_map(p)
-            found = e.scanned_signature_proposals(
+            text, chars = pdf_text.char_map(p)
+            found = signatures.scanned_signature_proposals(
                 p, text, chars, [dict(kind='HEALTHCARE_STAFF_NAME', selected=True, rects=[[410, 725, 530, 738]])], 1
             )
             self.assertTrue(found)
@@ -537,11 +542,11 @@ class EngineSafetyTests(unittest.TestCase):
             p.insert_text((410, 110), 'BSCKI. TRAN')
             p.insert_text((410, 124), 'VAN AN')
             p.insert_text((486, 110), 'Le Huu Binh')
-            text, chars = e.char_map(p)
-            found = e.signature_column_proposals(text, chars, p.rect, page=p)
+            text, chars = pdf_text.char_map(p)
+            found = signatures.signature_column_proposals(text, chars, p.rect, page=p)
             self.assertTrue(any(q['text'] == 'Le Huu Binh' for q in found))
             self.assertTrue(any(q['text'] == 'TRAN VAN AN' for q in found))
-            clinical = e.span_rects(chars, text.index('Glucose'), text.index('Glucose') + 11)
+            clinical = pdf_text.span_rects(chars, text.index('Glucose'), text.index('Glucose') + 11)
             self.assertFalse(
                 any(fitz.Rect(r).intersects(fitz.Rect(c)) for q in found for r in q['rects'] for c in clinical)
             )
@@ -552,15 +557,15 @@ class EngineSafetyTests(unittest.TestCase):
             p.insert_text((300, 50), 'Ten dich truyen/')
             p.insert_text((500, 50), 'Dieu duong')
             p.insert_text((486, 110), 'Le Huu Binh')
-            text, chars = e.char_map(p)
-            self.assertEqual(e.signature_column_proposals(text, chars, p.rect, page=p), [])
+            text, chars = pdf_text.char_map(p)
+            self.assertEqual(signatures.signature_column_proposals(text, chars, p.rect, page=p), [])
 
     def test_known_full_staff_name_ocr_error_uses_role_heading_without_si(self):
         with fitz.open() as d:
             p = d.new_page(width=600, height=800)
             p.insert_text((400, 550), 'Bac CHUYEN KHOA')
             p.insert_text((410, 610), 'Tr?m Van Thing')
-            text, chars = e.char_map(p)
+            text, chars = pdf_text.char_map(p)
             a = text.index('Tr?m')
             f = Finding(
                 'HEALTHCARE_STAFF_NAME',
@@ -571,14 +576,14 @@ class EngineSafetyTests(unittest.TestCase):
                 'workflow_known_accent_variant_review:confirmed_case_full',
                 'CONTEXT_REQUIRED',
             )
-            self.assertTrue(e.signature_heading_confirms(f, text, chars))
+            self.assertTrue(signatures.signature_heading_confirms(f, text, chars))
 
     def test_titled_name_prefix_stops_before_staggered_second_column(self):
         with fitz.open() as d:
             p = d.new_page(width=600, height=800)
             p.insert_text((100, 520), 'BSCKI. Tran Van An')
             p.insert_text((360, 526), 'LE THI BINH')
-            text, chars = e.char_map(p)
+            text, chars = pdf_text.char_map(p)
             text = text.replace('\n', ' ')
             a = text.index('Tran')
             b = text.index('LE THI') + 11
@@ -591,11 +596,11 @@ class EngineSafetyTests(unittest.TestCase):
                 'v20_title_name:GEOMETRY_REQUIRED_REVIEW',
                 'CONTEXT_REQUIRED',
             )
-            self.assertTrue(e.trim_titled_name_to_column(f, text, chars))
+            self.assertTrue(name_rules.trim_titled_name_to_column(f, text, chars))
             self.assertEqual(f.text, 'Tran Van An')
 
     def test_name_padding_reserves_neighbor_word_diacritics(self):
-        rect = e.pad_name_rects([[30, 10, 100, 20]], [[30, 23, 100, 33]])[0]
+        rect = name_rules.pad_name_rects([[30, 10, 100, 20]], [[30, 23, 100, 33]])[0]
         self.assertEqual(rect[3], 20)
 
     def test_footer_uses_exact_native_signature_images_instead_of_whitening_whole_field(self):
@@ -604,9 +609,9 @@ class EngineSafetyTests(unittest.TestCase):
             p.insert_text((90, 500), 'NGUOI LAP BANG KE')
             p.insert_text((90, 518), '(ky, ghi ro ho ten)')
             p.insert_text((105, 570), 'Le Huu An')
-            text, chars = e.char_map(p)
+            text, chars = pdf_text.char_map(p)
             image = [110, 535, 155, 572]
-            found = e.footer_signature_fields(text, chars, p.rect, 1, native_images=[image])
+            found = signatures.footer_signature_fields(text, chars, p.rect, 1, native_images=[image])
             self.assertEqual([r for q in found if q['kind'] == 'SIGNATURE_IMAGE' for r in q['rects']], [image])
 
     def test_signature_fragments_do_not_block_explicit_footer_name_field(self):
@@ -620,8 +625,8 @@ class EngineSafetyTests(unittest.TestCase):
             pix.clear_with(0)
             p.insert_image(fitz.Rect(110, 535, 155, 572), pixmap=pix)
             d.save(source)
-        with patch.object(e, 'ocr_pdf_pages', return_value={}):
-            data = e.prepare(source, self.root / 'footerjob', case_xml_index=[])
+        with patch_prepare_ocr(return_value={}):
+            data = pipeline.prepare(source, self.root / 'footerjob', case_xml_index=[])
         self.assertTrue(
             any(
                 q.get('rule') == 'explicit_footer_role_instruction_name' and q['selected']
@@ -635,13 +640,13 @@ class EngineSafetyTests(unittest.TestCase):
             p.insert_text((50, 100), 'Ho ten (in hoa):', fontsize=14)
             p.insert_text((250, 98), 'THI BINH', fontsize=10)
             p.insert_text((320, 100), 'Ngay sinh:', fontsize=14)
-            text, chars = e.char_map(p)
-            rect = e.patient_name_value_rect(text, chars, p.rect)
-            label = e.span_rects(chars, text.index('(in'), text.index('):') + 2)[-1]
+            text, chars = pdf_text.char_map(p)
+            rect = name_rules.patient_name_value_rect(text, chars, p.rect)
+            label = pdf_text.span_rects(chars, text.index('(in'), text.index('):') + 2)[-1]
             self.assertAlmostEqual(rect[3], label[3], places=2)
 
     def test_name_padding_covers_missing_diacritic_above_ocr_box(self):
-        rect = e.pad_name_rects([[30, 30, 100, 40]], [])[0]
+        rect = name_rules.pad_name_rects([[30, 30, 100, 40]], [])[0]
         self.assertLessEqual(rect[1], 27.5)
 
     def test_footer_name_label_can_lose_its_colon_in_ocr(self):
@@ -649,10 +654,10 @@ class EngineSafetyTests(unittest.TestCase):
             p = d.new_page(width=600, height=800)
             p.insert_text((350, 730), 'Ho ten')
             p.insert_text((420, 730), 'TRAN VAN AN')
-            text, chars = e.char_map(p)
+            text, chars = pdf_text.char_map(p)
             a = text.index('TRAN')
-            rs = e.span_rects(chars, a, a + 11)
-            self.assertGreater(e.labelled_footer_name_rects(text, chars, rs, p.rect)[0][3], rs[0][3] + 2)
+            rs = pdf_text.span_rects(chars, a, a + 11)
+            self.assertGreater(name_rules.labelled_footer_name_rects(text, chars, rs, p.rect)[0][3], rs[0][3] + 2)
 
     def test_scanned_signature_starts_after_actual_role_ink_and_before_signature(self):
         with fitz.open() as d:
@@ -660,8 +665,8 @@ class EngineSafetyTests(unittest.TestCase):
             p.insert_text((410, 640), 'Bac si dieu tri')
             p.draw_line((440, 646), (470, 656), width=1)
             p.insert_text((410, 735), 'BSCKI. TRAN VAN AN')
-            text, chars = e.char_map(p)
-            found = e.scanned_signature_proposals(
+            text, chars = pdf_text.char_map(p)
+            found = signatures.scanned_signature_proposals(
                 p, text, chars, [dict(kind='HEALTHCARE_STAFF_NAME', selected=True, rects=[[410, 725, 530, 738]])], 1
             )
             self.assertTrue(found)
@@ -684,11 +689,11 @@ class EngineSafetyTests(unittest.TestCase):
             p.insert_text((410, 640), 'Bac si dieu tri')
             p.insert_text((410, 690), 'Glucose 5.2')
             p.insert_text((410, 735), 'BSCKI. TRAN VAN AN')
-            text, chars = e.char_map(p)
-            found = e.scanned_signature_proposals(
+            text, chars = pdf_text.char_map(p)
+            found = signatures.scanned_signature_proposals(
                 p, text, chars, [dict(kind='HEALTHCARE_STAFF_NAME', selected=True, rects=[[410, 725, 530, 738]])], 1
             )
-            clinical = e.span_rects(chars, text.index('Glucose'), text.index('Glucose') + 11)
+            clinical = pdf_text.span_rects(chars, text.index('Glucose'), text.index('Glucose') + 11)
             self.assertFalse(
                 any(fitz.Rect(r).intersects(fitz.Rect(c)) for q in found for r in q['rects'] for c in clinical)
             )
@@ -700,10 +705,10 @@ class EngineSafetyTests(unittest.TestCase):
             pix = fitz.Pixmap(fitz.csRGB, fitz.IRect(0, 0, 120, 60), False)
             pix.clear_with(0)
             p.insert_image(fitz.Rect(100, 90, 160, 120), pixmap=pix)
-            text, chars = e.char_map(p)
+            text, chars = pdf_text.char_map(p)
             a = text.index('TRAN')
-            rs = e.span_rects(chars, a, a + 11)
-            found = e.build_image_and_signature_proposals(
+            rs = pdf_text.span_rects(chars, a, a + 11)
+            found = signatures.build_image_and_signature_proposals(
                 p, chars, text, [dict(kind='HEALTHCARE_STAFF_NAME', selected=True, rects=rs)], 1
             )
             self.assertTrue(any(q['kind'] == 'SIGNATURE_IMAGE' and q['selected'] for q in found))
@@ -714,11 +719,11 @@ class EngineSafetyTests(unittest.TestCase):
             p.insert_text((300, 730), 'Ho ten:')
             p.insert_text((370, 730), 'Glucose', fontsize=6)
             p.insert_text((420, 730), 'TRAN VAN AN')
-            text, chars = e.char_map(p)
+            text, chars = pdf_text.char_map(p)
             a = text.index('TRAN')
-            rs = e.span_rects(chars, a, a + 11)
-            out = e.labelled_footer_name_rects(text, chars, rs, p.rect)
-            clinical = e.span_rects(chars, text.index('Glucose'), text.index('Glucose') + 7)
+            rs = pdf_text.span_rects(chars, a, a + 11)
+            out = name_rules.labelled_footer_name_rects(text, chars, rs, p.rect)
+            clinical = pdf_text.span_rects(chars, text.index('Glucose'), text.index('Glucose') + 7)
             self.assertFalse(any(fitz.Rect(r).intersects(fitz.Rect(c)) for r in out for c in clinical))
 
     def test_footer_signature_keeps_an_embedded_image_between_label_and_name(self):
@@ -727,8 +732,8 @@ class EngineSafetyTests(unittest.TestCase):
             p.insert_text((90, 500), 'NGUOI LAP BANG KE')
             p.insert_text((90, 518), '(ky, ghi ro ho ten)')
             p.insert_text((105, 570), 'Le Huu An')
-            text, chars = e.char_map(p)
-            found = e.footer_signature_fields(text, chars, p.rect, 1, image_rects=[[90, 530, 150, 550]])
+            text, chars = pdf_text.char_map(p)
+            found = signatures.footer_signature_fields(text, chars, p.rect, 1, image_rects=[[90, 530, 150, 550]])
             self.assertFalse(
                 any(fitz.Rect(r).intersects(fitz.Rect(90, 530, 150, 550)) for q in found for r in q['rects'])
             )
@@ -740,10 +745,10 @@ class EngineSafetyTests(unittest.TestCase):
             p.insert_text((90, 518), '(ky, ghi ro ho ten)')
             p.insert_text((90, 540), 'Glucose 5.2')
             p.insert_text((105, 570), 'Le Huu An')
-            text, chars = e.char_map(p)
-            found = e.footer_signature_fields(text, chars, p.rect, 1)
+            text, chars = pdf_text.char_map(p)
+            found = signatures.footer_signature_fields(text, chars, p.rect, 1)
             self.assertTrue(any(q['kind'] == 'PERSON_NAME' for q in found))
-            protected = e.span_rects(chars, text.index('Glucose'), text.index('Glucose') + 11)
+            protected = pdf_text.span_rects(chars, text.index('Glucose'), text.index('Glucose') + 11)
             self.assertFalse(
                 any(fitz.Rect(r).intersects(fitz.Rect(c)) for q in found for r in q['rects'] for c in protected)
             )
@@ -755,10 +760,10 @@ class EngineSafetyTests(unittest.TestCase):
             p.insert_text((90, 518), '(ky, ghi ro ho ten)')
             p.insert_text((45, 570), 'Le Huu An')
             p.insert_text((190, 570), 'Glucose')
-            text, chars = e.char_map(p)
-            found = e.footer_signature_fields(text, chars, p.rect, 1)
+            text, chars = pdf_text.char_map(p)
+            found = signatures.footer_signature_fields(text, chars, p.rect, 1)
             self.assertTrue(any(q['kind'] == 'PERSON_NAME' and q['text'] == 'Le Huu An' for q in found))
-            protected = e.span_rects(chars, text.index('Glucose'), text.index('Glucose') + 7)
+            protected = pdf_text.span_rects(chars, text.index('Glucose'), text.index('Glucose') + 7)
             self.assertFalse(
                 any(fitz.Rect(r).intersects(fitz.Rect(c)) for q in found for r in q['rects'] for c in protected)
             )
@@ -774,12 +779,13 @@ class EngineSafetyTests(unittest.TestCase):
                 p.insert_text((x, 518), '(ky, ghi ro ho ten)')
                 p.insert_text((x + 15, 570), name)
             p.insert_text((90, 475), 'Clinical C34')
-            text, chars = e.char_map(p)
-            found = e.footer_signature_fields(text, chars, p.rect, 1)
+            text, chars = pdf_text.char_map(p)
+            found = signatures.footer_signature_fields(text, chars, p.rect, 1)
             self.assertEqual(len(found), 4)
             self.assertTrue(all(r[1] > 520 for q in found for r in q['rects']))
             self.assertEqual(
-                e.footer_signature_fields(text.replace('ghi ro ho ten', '              '), chars, p.rect, 1), []
+                signatures.footer_signature_fields(text.replace('ghi ro ho ten', '              '), chars, p.rect, 1),
+                [],
             )
 
     def test_footer_name_field_includes_underline_but_keeps_label(self):
@@ -787,34 +793,34 @@ class EngineSafetyTests(unittest.TestCase):
             p = d.new_page(width=600, height=800)
             p.insert_text((350, 730), 'Ho va ten:')
             p.insert_text((420, 730), 'BSCKI. TRAN VAN AN')
-            text, chars = e.char_map(p)
+            text, chars = pdf_text.char_map(p)
             a = text.index('BSCKI')
-            rs = e.span_rects(chars, a, a + len('BSCKI. TRAN VAN AN'))
-            out = e.labelled_footer_name_rects(text, chars, rs, p.rect)
-            label = e.span_rects(chars, 0, text.index('BSCKI'))[0]
+            rs = pdf_text.span_rects(chars, a, a + len('BSCKI. TRAN VAN AN'))
+            out = name_rules.labelled_footer_name_rects(text, chars, rs, p.rect)
+            label = pdf_text.span_rects(chars, 0, text.index('BSCKI'))[0]
             self.assertGreater(out[0][0], label[2])
             self.assertLess(out[0][0], rs[0][0])
             self.assertGreater(out[0][3], rs[0][3] + 2)
-            self.assertEqual(e.labelled_footer_name_rects('Clinical result', chars, rs, p.rect), rs)
+            self.assertEqual(name_rules.labelled_footer_name_rects('Clinical result', chars, rs, p.rect), rs)
 
     def test_confirmed_case_short_name_can_have_ocr_surname_punctuation(self):
         with fitz.open() as d:
             p = d.new_page(width=600, height=800)
             p.insert_text((400, 550), "Bac s' dibu tri")
             p.insert_text((400, 610), 'Ph?m An')
-            text, chars = e.char_map(p)
+            text, chars = pdf_text.char_map(p)
             a = text.index('Ph?m')
             f = Finding('HEALTHCARE_STAFF_NAME', a, a + 7, 0.99, 'Ph?m An', 'v20_title_name:confirmed_case_short')
-            self.assertTrue(e.signature_heading_confirms(f, text, chars))
+            self.assertTrue(signatures.signature_heading_confirms(f, text, chars))
 
     def test_scan_signature_accepts_ocr_case_record_doctor_heading(self):
         with fitz.open() as d:
             p = d.new_page(width=600, height=800)
             p.insert_text((410, 640), "Bic ss' lam benh in")
             p.insert_text((410, 735), 'BSCKI. TRAN VAN AN')
-            text, chars = e.char_map(p)
+            text, chars = pdf_text.char_map(p)
             self.assertTrue(
-                e.scanned_signature_proposals(
+                signatures.scanned_signature_proposals(
                     p, text, chars, [dict(kind='HEALTHCARE_STAFF_NAME', selected=True, rects=[[410, 725, 530, 738]])], 1
                 )
             )
@@ -825,9 +831,9 @@ class EngineSafetyTests(unittest.TestCase):
             p.insert_text((50, 100), 'Ho ten (in hoa):', fontsize=14)
             p.insert_text((160, 98), 'TRAN VAN AN', fontsize=10)
             p.insert_text((320, 100), 'Ngay sinh:', fontsize=14)
-            text, chars = e.char_map(p)
-            rect = e.patient_name_value_rect(text, chars, p.rect)
-            name = fitz.Rect(e.span_rects(chars, text.index('TRAN'), text.index('TRAN') + 11)[0])
+            text, chars = pdf_text.char_map(p)
+            rect = name_rules.patient_name_value_rect(text, chars, p.rect)
+            name = fitz.Rect(pdf_text.span_rects(chars, text.index('TRAN'), text.index('TRAN') + 11)[0])
             self.assertAlmostEqual(rect[3], name.y1, places=2)
 
     def test_name_halo_does_not_erase_adjacent_horizontal_grid(self):
@@ -836,7 +842,7 @@ class EngineSafetyTests(unittest.TestCase):
             p.draw_line((20, 103.5), (280, 103.5), width=0.3)
             before = p.get_pixmap(dpi=200, alpha=False)
             after = p.get_pixmap(dpi=200, alpha=False)
-            rects = e.clip_text_masks_to_grid(p, e.pad_name_rects([[190, 90, 255, 103]], []))
+            rects = signatures.clip_text_masks_to_grid(p, name_rules.pad_name_rects([[190, 90, 255, 103]], []))
             for r in rects:
                 after.set_rect((fitz.Rect(r) * fitz.Matrix(200 / 72, 200 / 72)).irect, (255, 255, 255))
             crop = (fitz.Rect(190, 103.1, 255, 103.9) * fitz.Matrix(200 / 72, 200 / 72)).irect
@@ -847,7 +853,7 @@ class EngineSafetyTests(unittest.TestCase):
                 )
 
     def test_name_halo_padding_respects_adjacent_word_barriers(self):
-        rect = e.pad_name_rects([[50.2, 10, 100, 20]], [[40, 10, 50, 20], [100.3, 10, 110, 20]])[0]
+        rect = name_rules.pad_name_rects([[50.2, 10, 100, 20]], [[40, 10, 50, 20], [100.3, 10, 110, 20]])[0]
         self.assertGreaterEqual(rect[0], 50)
         self.assertLessEqual(rect[2], 100.3)
         self.assertLess(rect[1], 10)
@@ -858,21 +864,21 @@ class EngineSafetyTests(unittest.TestCase):
             p = d.new_page(width=600, height=800)
             for x in (60, 330, 560):
                 p.draw_line((x, 50), (x, 750), width=0.3)
-            self.assertTrue(e.name_in_single_table_cell(p, [[400, 600, 440, 610], [460, 600, 490, 610]]))
-            self.assertFalse(e.name_in_single_table_cell(p, [[280, 600, 315, 610], [345, 600, 390, 610]]))
+            self.assertTrue(name_rules.name_in_single_table_cell(p, [[400, 600, 440, 610], [460, 600, 490, 610]]))
+            self.assertFalse(name_rules.name_in_single_table_cell(p, [[280, 600, 315, 610], [345, 600, 390, 610]]))
 
     def test_scan_signature_keeps_role_when_ocr_box_misses_descenders(self):
         with fitz.open() as d:
             p = d.new_page(width=600, height=800)
             p.insert_text((410, 560), 'Bac sy dieu tri')
             p.insert_text((410, 650), 'BSCKI. TRAN VAN AN')
-            text, chars = e.char_map(p)
+            text, chars = pdf_text.char_map(p)
             name_start = text.index('BSCKI')
             chars = [
                 (a, l, (r[0], r[1], r[2], r[3] - 4), ch) if a < name_start else (a, l, r, ch) for a, l, r, ch in chars
             ]
             proposals = [dict(kind='HEALTHCARE_STAFF_NAME', selected=True, rects=[[410, 639, 520, 653]])]
-            zones = e.scanned_signature_proposals(p, text, chars, proposals, 1)
+            zones = signatures.scanned_signature_proposals(p, text, chars, proposals, 1)
             self.assertTrue(zones)
             before = p.get_pixmap(dpi=200, alpha=False)
             after = p.get_pixmap(dpi=200, alpha=False)
@@ -887,7 +893,7 @@ class EngineSafetyTests(unittest.TestCase):
                 )
 
     def test_known_birth_year_does_not_propagate_into_treatment_date(self):
-        fs = e.additional_findings('Dieu tri ngay 01/04/2026', {'YEAR_OF_BIRTH': ['2026']})
+        fs = proposals.additional_findings('Dieu tri ngay 01/04/2026', {'YEAR_OF_BIRTH': ['2026']})
         self.assertFalse(any(f.entity_type == 'YEAR_OF_BIRTH' for f in fs))
 
     def test_scanned_signature_is_bounded_by_role_and_confirmed_name(self):
@@ -895,30 +901,30 @@ class EngineSafetyTests(unittest.TestCase):
             p = d.new_page(width=600, height=800)
             p.insert_text((410, 560), 'Bac si dieu tri')
             p.insert_text((410, 650), 'BSCKI. TRAN VAN AN')
-            text, chars = e.char_map(p)
+            text, chars = pdf_text.char_map(p)
             proposals = [dict(kind='HEALTHCARE_STAFF_NAME', selected=True, rects=[[410, 639, 520, 653]])]
-            found = e.scanned_signature_proposals(p, text, chars, proposals, 1)
+            found = signatures.scanned_signature_proposals(p, text, chars, proposals, 1)
             self.assertEqual(len(found), 1)
             self.assertGreater(found[0]['rects'][0][1], 560)
             self.assertLess(found[0]['rects'][0][3], 639)
             proposals[0]['selected'] = False
-            self.assertEqual(e.scanned_signature_proposals(p, text, chars, proposals, 1), [])
+            self.assertEqual(signatures.scanned_signature_proposals(p, text, chars, proposals, 1), [])
 
     def test_titled_name_allows_dropped_middle_word_but_not_separate_column(self):
         chars = [(0, 0, (10, 10, 45, 20), 'N'), (1, 0, (71, 10, 105, 20), 'A')]
         f = Finding('HEALTHCARE_STAFF_NAME', 0, 2, 0.99, 'NGUYEN AN', 'v20_title_name')
-        self.assertFalse(e.name_geometry_valid(f, chars))
+        self.assertFalse(name_rules.name_geometry_valid(f, chars))
         f.rule += ':confirmed_case_short'
-        self.assertTrue(e.name_geometry_valid(f, chars))
+        self.assertTrue(name_rules.name_geometry_valid(f, chars))
         chars[1] = (1, 0, (180, 10, 215, 20), 'A')
-        self.assertFalse(e.name_geometry_valid(f, chars))
+        self.assertFalse(name_rules.name_geometry_valid(f, chars))
 
     def test_titled_doctor_prefix_does_not_consume_drug_in_next_column(self):
         with fitz.open() as d:
             p = d.new_page(width=600, height=800)
             p.insert_text((50, 100), 'BSCKI. Tran Thi Binh')
             p.insert_text((330, 100), 'Verospiron')
-            text, chars = e.char_map(p)
+            text, chars = pdf_text.char_map(p)
             text = text.replace('\n', ' ')
             a = text.index('Tran')
             b = text.index('Verospiron') + len('Verospiron')
@@ -931,15 +937,15 @@ class EngineSafetyTests(unittest.TestCase):
                 'v20_title_name:GEOMETRY_REQUIRED_REVIEW',
                 'CONTEXT_REQUIRED',
             )
-            self.assertTrue(e.trim_titled_name_to_column(f, text, chars))
+            self.assertTrue(name_rules.trim_titled_name_to_column(f, text, chars))
             self.assertEqual(f.text, 'Tran Thi Binh')
-            self.assertTrue(e.name_geometry_valid(f, chars))
+            self.assertTrue(name_rules.name_geometry_valid(f, chars))
 
     def test_title_and_name_boxes_share_complete_same_baseline_height(self):
         text = 'BSCKI. TRAN VAN AN'
         chars = [(0, 0, (10, 12, 45, 18), 'B'), (7, 1, (46, 10, 100, 20), 'T')]
         f = Finding('HEALTHCARE_STAFF_NAME', 7, len(text), 0.99, 'TRAN VAN AN', 'v20_title_name')
-        rects = e.staff_name_rects(text, chars, f)
+        rects = name_rules.staff_name_rects(text, chars, f)
         self.assertTrue(all(r[1] == 10 and r[3] == 20 for r in rects))
 
     def test_raster_table_proves_signature_cell_extent(self):
@@ -950,8 +956,8 @@ class EngineSafetyTests(unittest.TestCase):
             pix = p.get_pixmap(dpi=200, alpha=False)
             p = d.new_page(width=600, height=800)
             p.insert_image(p.rect, pixmap=pix)
-            self.assertTrue(e.image_in_signature_cell(p, fitz.Rect(500, 200, 555, 230), 70))
-            self.assertFalse(e.image_in_signature_cell(p, fitz.Rect(500, 500, 555, 530), 70))
+            self.assertTrue(signatures.image_in_signature_cell(p, fitz.Rect(500, 200, 555, 230), 70))
+            self.assertFalse(signatures.image_in_signature_cell(p, fitz.Rect(500, 500, 555, 530), 70))
 
     def test_grid_strip_preserves_antialias_at_export_dpi(self):
         with fitz.open() as d:
@@ -959,7 +965,7 @@ class EngineSafetyTests(unittest.TestCase):
             p.draw_line((234.18, 20), (234.18, 106), width=0.3)
             before = p.get_pixmap(dpi=200, alpha=False)
             actual = p.get_pixmap(dpi=200, alpha=False)
-            for r in e.clip_text_masks_to_grid(p, [[190, 90, 255, 103]]):
+            for r in signatures.clip_text_masks_to_grid(p, [[190, 90, 255, 103]]):
                 actual.set_rect((fitz.Rect(r) * fitz.Matrix(200 / 72, 200 / 72)).irect, (255, 255, 255))
             region = (fitz.Rect(233.8, 90, 234.6, 103) * fitz.Matrix(200 / 72, 200 / 72)).irect
             for y in range(region.y0, region.y1):
@@ -979,8 +985,8 @@ class EngineSafetyTests(unittest.TestCase):
             image = fitz.Pixmap(fitz.csRGB, fitz.IRect(0, 0, 30, 20), False)
             image.clear_with(100)
             p.insert_image(fitz.Rect(500, 100, 555, 130), pixmap=image)
-            text, chars = e.char_map(p)
-            result = e.build_image_and_signature_proposals(p, chars, text, [], 1)
+            text, chars = pdf_text.char_map(p)
+            result = signatures.build_image_and_signature_proposals(p, chars, text, [], 1)
             self.assertTrue(any(q['kind'] == 'SIGNATURE_IMAGE' and q['selected'] for q in result))
 
     def test_clinical_image_below_short_care_table_is_kept(self):
@@ -996,32 +1002,34 @@ class EngineSafetyTests(unittest.TestCase):
             image = fitz.Pixmap(fitz.csRGB, fitz.IRect(0, 0, 30, 20), False)
             image.clear_with(100)
             p.insert_image(fitz.Rect(500, 500, 555, 530), pixmap=image)
-            text, chars = e.char_map(p)
-            self.assertFalse(any(q['selected'] for q in e.build_image_and_signature_proposals(p, chars, text, [], 1)))
+            text, chars = pdf_text.char_map(p)
+            self.assertFalse(
+                any(q['selected'] for q in signatures.build_image_and_signature_proposals(p, chars, text, [], 1))
+            )
 
     def test_grid_between_name_parts_keeps_masks_on_both_sides(self):
         with fitz.open() as d:
             p = d.new_page(width=300, height=300)
             p.draw_line((220, 20), (220, 280), width=0.3)
-            rects = e.clip_text_masks_to_grid(p, [[190, 90, 255, 103]])
+            rects = signatures.clip_text_masks_to_grid(p, [[190, 90, 255, 103]])
             self.assertTrue(any(r[0] == 190 and r[2] > 218 for r in rects))
             self.assertTrue(any(r[0] < 222 and r[2] == 255 for r in rects))
 
     def test_labelled_patient_name_allows_ocr_dropped_middle_word_gap(self):
         chars = [(0, 0, (10, 10, 45, 20), 'N'), (1, 0, (71, 10, 105, 20), 'A')]
         f = Finding('PATIENT_NAME', 0, 2, 0.99, 'NA', 'v20_strict_field')
-        self.assertTrue(e.name_geometry_valid(f, chars))
+        self.assertTrue(name_rules.name_geometry_valid(f, chars))
         chars[1] = (1, 0, (180, 10, 215, 20), 'A')
-        self.assertFalse(e.name_geometry_valid(f, chars))
+        self.assertFalse(name_rules.name_geometry_valid(f, chars))
 
     def test_staff_mask_includes_ocr_title_box_that_can_hide_dropped_surname(self):
         with fitz.open() as d:
             p = d.new_page()
             p.insert_text((40, 80), 'BSCKI. TRAN VAN AN')
-            text, chars = e.char_map(p)
+            text, chars = pdf_text.char_map(p)
             start = text.index('TRAN')
             f = Finding('HEALTHCARE_STAFF_NAME', start, start + 11, 0.99, 'TRAN VAN AN', 'v20_title_name')
-            rects = e.staff_name_rects(text, chars, f)
+            rects = name_rules.staff_name_rects(text, chars, f)
             self.assertLess(rects[0][0], 45)
 
     def test_signature_heading_confirms_name_only_in_its_column(self):
@@ -1029,7 +1037,7 @@ class EngineSafetyTests(unittest.TestCase):
             p = d.new_page(width=600, height=800)
             p.insert_text((390, 600), 'NGUOI DUYET KET QUA')
             p.insert_text((400, 640), 'TRAN THI BINH')
-            text, chars = e.char_map(p)
+            text, chars = pdf_text.char_map(p)
             start = text.index('TRAN')
             f = Finding(
                 'HEALTHCARE_STAFF_NAME',
@@ -1040,19 +1048,19 @@ class EngineSafetyTests(unittest.TestCase):
                 'memorized_staff_ocr_full',
                 'CONTEXT_REQUIRED',
             )
-            self.assertTrue(e.signature_heading_confirms(f, text, chars))
+            self.assertTrue(signatures.signature_heading_confirms(f, text, chars))
             far = [
                 (a, l, (r[0] - 300, r[1], r[2] - 300, r[3]), ch) if a >= start else (a, l, r, ch)
                 for a, l, r, ch in chars
             ]
-            self.assertFalse(e.signature_heading_confirms(f, text, far))
+            self.assertFalse(signatures.signature_heading_confirms(f, text, far))
 
     def test_name_mask_clips_to_raster_grid_without_erasing_border(self):
         with fitz.open() as d:
             p = d.new_page(width=300, height=300)
             p.draw_line((250, 20), (250, 280), color=(0, 0, 0), width=0.3)
             p.insert_text((195, 100), 'TRAN AN', fontsize=9)
-            rect = e.clip_text_masks_to_grid(p, [[190, 90, 255, 103]])[0]
+            rect = signatures.clip_text_masks_to_grid(p, [[190, 90, 255, 103]])[0]
             self.assertLess(rect[2], 249.5)
             self.assertGreater(rect[2], 245)
             self.assertEqual(rect[:2], [190, 90])
@@ -1064,7 +1072,7 @@ class EngineSafetyTests(unittest.TestCase):
             pix.clear_with(170)  # paper darker than the old fixed limit
             p.insert_image(p.rect, pixmap=pix)
             p.draw_line((250, 20), (250, 280), color=(0, 0, 0), width=0.3)
-            rects = e.clip_text_masks_to_grid(p, [[190, 90, 255, 103]])
+            rects = signatures.clip_text_masks_to_grid(p, [[190, 90, 255, 103]])
             self.assertTrue(rects)
             self.assertLess(rects[0][2], 249.5)
             self.assertGreater(rects[0][2], 245)
@@ -1083,7 +1091,7 @@ class EngineSafetyTests(unittest.TestCase):
             return original(source, destination)
 
         with patch.object(Path, 'replace', replace):
-            e.save_json(target, {'revision': 3})
+            store.save_json(target, {'revision': 3})
         self.assertEqual(json.loads(target.read_text()), {'revision': 3})
         self.assertEqual(len(attempts), 3)
 
@@ -1097,12 +1105,14 @@ class EngineSafetyTests(unittest.TestCase):
             p.insert_text((300, 100), 'Thuc hien y lenh')
             p.insert_text((500, 100), 'TRAN THI')
             p.insert_text((510, 114), 'BINH')
-            text, chars = e.char_map(p)
-            found = e.signature_column_proposals(text, chars, p.rect)
+            text, chars = pdf_text.char_map(p)
+            found = signatures.signature_column_proposals(text, chars, p.rect)
             self.assertEqual(len(found), 1)
             self.assertEqual(found[0]['text'], 'TRAN THI BINH')
             self.assertTrue(all(r[0] > 480 for r in found[0]['rects']))
-            self.assertEqual(e.signature_column_proposals(text.replace('Ky ten', 'So lieu'), chars, p.rect), [])
+            self.assertEqual(
+                signatures.signature_column_proposals(text.replace('Ky ten', 'So lieu'), chars, p.rect), []
+            )
 
     def test_name_field_covers_missing_surname_without_crossing_next_field(self):
         with fitz.open() as doc:
@@ -1112,8 +1122,8 @@ class EngineSafetyTests(unittest.TestCase):
             p.insert_text((260, 40), 'Sinh ngay: 01/01/1970')
             p.draw_rect(fitz.Rect(120, 46, 130, 58), color=(0, 0, 0))
             p.insert_text((20, 70), 'Clinical glucose 5.2')
-            text, chars = e.char_map(p)
-            rect = e.patient_name_value_rect(text, chars, p.rect)
+            text, chars = pdf_text.char_map(p)
+            rect = name_rules.patient_name_value_rect(text, chars, p.rect)
             self.assertIsNotNone(rect)
             self.assertLess(rect[0], 115)
             self.assertGreater(rect[2], 190)
@@ -1123,9 +1133,9 @@ class EngineSafetyTests(unittest.TestCase):
                 fitz.Rect(rect).intersects(fitz.Rect(120, 46, 130, 58)),
                 'Name field must keep the next-row checkbox border',
             )
-            self.assertIsNone(e.patient_name_value_rect('Ho ten (in hoa):', chars, p.rect))
+            self.assertIsNone(name_rules.patient_name_value_rect('Ho ten (in hoa):', chars, p.rect))
             wrong = text.replace('Ho ten', 'Don vi')
-            self.assertIsNone(e.patient_name_value_rect(wrong, chars, p.rect))
+            self.assertIsNone(name_rules.patient_name_value_rect(wrong, chars, p.rect))
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -1148,7 +1158,9 @@ class EngineSafetyTests(unittest.TestCase):
 
     def test_union_masks_overlapping_tail(self):
         s = 'ABCDEFGHIJK'
-        out = e._build_redacted_markdown(s, [Finding('A', 0, 5, 1, s[:5], 'x'), Finding('B', 3, 10, 1, s[3:10], 'x')])
+        out = job_audit._build_redacted_markdown(
+            s, [Finding('A', 0, 5, 1, s[:5], 'x'), Finding('B', 3, 10, 1, s[3:10], 'x')]
+        )
         self.assertNotIn('FGHIJ', out)
         self.assertTrue(out.endswith('K'))
 
@@ -1157,7 +1169,7 @@ class EngineSafetyTests(unittest.TestCase):
         p = d.new_page()
         p.insert_text((100, 300), 'Clinical C34', rotate=90)
         before = p.get_text()
-        self.assertEqual(e.remove_isolated_watermarks(d), [])
+        self.assertEqual(watermark.remove_isolated_watermarks(d), [])
         self.assertEqual(p.get_text(), before)
         d.close()
 
@@ -1167,52 +1179,52 @@ class EngineSafetyTests(unittest.TestCase):
         pix = fitz.Pixmap(fitz.csRGB, fitz.IRect(0, 0, 200, 100), False)
         pix.clear_with(150)
         p.insert_image(fitz.Rect(50, 500, 250, 600), stream=pix.tobytes('png'))
-        qs = e.build_image_and_signature_proposals(p, [], '', [], 1)
+        qs = signatures.build_image_and_signature_proposals(p, [], '', [], 1)
         self.assertFalse(qs[0]['selected'])
         d.close()
 
     def test_manual_icd_rejected(self):
-        data = e.prepare(self.pdf(), self.root / 'job')
+        data = pipeline.prepare(self.pdf(), self.root / 'job')
         page = data['pages'][0]
         page['manual_rects'] = [[25, 105, 170, 125]]
         page['reviewed'] = True
-        e.save_json(self.root / 'job/review.json', data)
+        store.save_json(self.root / 'job/review.json', data)
         with self.assertRaisesRegex(ValueError, 'Clinical overlap'):
-            e.export(self.root / 'job')
+            pdf_export.export(self.root / 'job')
 
     def test_generation_and_current_audit(self):
         job = self.root / 'job'
-        data = e.prepare(self.pdf(), job)
+        data = pipeline.prepare(self.pdf(), job)
         self.assertIn('job_id', data)
         for q in data['pages'][0]['proposals']:
             q['selected'] = False
-        e.save_json(job / 'review.json', data)
-        e.generate_audit_markdown(job, data)
+        store.save_json(job / 'review.json', data)
+        job_audit.generate_audit_markdown(job, data)
         audit = (job / 'AUDIT_SUMMARY.md').read_text(encoding='utf8')
         self.assertIn('Ho ten: Nguyen Van An', audit)
-        out, qc = e.export(job, approve_all=True)
+        out, qc = pdf_export.export(job, approve_all=True)
         pointer = json.loads((job / 'last_export.json').read_text())
         self.assertIn('exports', str(out))
         self.assertEqual(pointer['files'][0]['pdf'], out.name)
 
     def test_failed_qc_preserves_generation(self):
         job = self.root / 'job'
-        e.prepare(self.pdf(), job)
-        out, _ = e.export(job, approve_all=True)
+        pipeline.prepare(self.pdf(), job)
+        out, _ = pdf_export.export(job, approve_all=True)
         old = (job / 'last_export.json').read_bytes()
-        digest = e.sha(out)
-        original = e.save_json
+        digest = store.sha(out)
+        original = store.save_json
 
         def fail(path, data):
             if str(path).endswith('.qc.json'):
                 raise OSError('disk error')
             return original(path, data)
 
-        with patch.object(e, 'save_json', side_effect=fail):
+        with patch.object(pdf_export, 'save_json', side_effect=fail):
             with self.assertRaises(OSError):
-                e.export(job)
+                pdf_export.export(job)
         self.assertEqual((job / 'last_export.json').read_bytes(), old)
-        self.assertEqual(e.sha(out), digest)
+        self.assertEqual(store.sha(out), digest)
 
     def test_batch_safe_names_and_64_id(self):
         case = self.root / 'case'
@@ -1220,10 +1232,10 @@ class EngineSafetyTests(unittest.TestCase):
         self.pdf().rename(case / 'Nguyen_Van_An.pdf')
         self.pdf('second.pdf').rename(case / 'NGUYEN VAN AN.pdf')
         job = self.root / 'job'
-        e.prepare_case(case, job, 'A' * 64)
+        pipeline.prepare_case(case, job, 'A' * 64)
         with self.assertRaises(ValueError):
-            e.export_case(job)
-        result = e.export_case(job, approve_all=True)
+            pdf_export.export_case(job)
+        result = pdf_export.export_case(job, approve_all=True)
         self.assertEqual(result['count'], 2)
         self.assertEqual(len(set(result['outputs'])), 2)
         self.assertTrue(all(Path(p).name.startswith('A' * 64 + '_F') for p in result['outputs']))
@@ -1231,10 +1243,10 @@ class EngineSafetyTests(unittest.TestCase):
     def test_stream_watermark_preserves_underlying_text(self):
         src = self.pdf(watermark=True)
         job = self.root / 'job'
-        data = e.prepare(src, job)
+        data = pipeline.prepare(src, job)
         with fitz.open(job / 'working_private.pdf') as d:
             self.assertIn('Ho Thi Minh Chau', d[0].get_text())
-        out, qc = e.export(job, approve_all=True)
+        out, qc = pdf_export.export(job, approve_all=True)
         self.assertTrue(out.exists())
         self.assertGreater(qc['watermarks_removed'], 0)
         self.assertEqual(qc['watermarks_removed'], sum(p['watermark_streams_removed'] for p in qc['page_results']))
@@ -1242,13 +1254,13 @@ class EngineSafetyTests(unittest.TestCase):
     def test_hash_stream_matches(self):
         p = self.root / 'bytes'
         p.write_bytes(b'abc' * 1000000)
-        self.assertEqual(e.sha(p), hashlib.sha256(p.read_bytes()).hexdigest())
+        self.assertEqual(store.sha(p), hashlib.sha256(p.read_bytes()).hexdigest())
 
     def test_initial_white_gap_does_not_expand(self):
         d = fitz.open()
         p = d.new_page(width=500, height=200)
         p.insert_text((145, 80), 'Clinical')
-        r = e.expand_rects_with_pixel_ink(p, [[20, 65, 100, 85]], max_expand_pt=80)
+        r = signatures.expand_rects_with_pixel_ink(p, [[20, 65, 100, 85]], max_expand_pt=80)
         self.assertEqual(r, [[20, 65, 100, 85]])
         d.close()
 
@@ -1258,20 +1270,20 @@ class EngineSafetyTests(unittest.TestCase):
             doc[0].clean_contents()
             doc.save(self.root / 'merged.pdf')
         job = self.root / 'job'
-        e.prepare(self.root / 'merged.pdf', job)
+        pipeline.prepare(self.root / 'merged.pdf', job)
         with self.assertRaisesRegex(ValueError, 'UNSAFE_WATERMARK_REMOVAL'):
-            e.export(job, approve_all=True)
+            pdf_export.export(job, approve_all=True)
 
     def test_watermark_removal_matches_clean_reference_pixels(self):
         src = self.pdf(watermark=True)
         clean = self.pdf('clean.pdf')
         job = self.root / 'job'
-        data = e.prepare(src, job)
+        data = pipeline.prepare(src, job)
         for q in data['pages'][0]['proposals']:
             if q['kind'] != 'WATERMARK_TEXT':
                 q['selected'] = False
-        e.save_json(job / 'review.json', data)
-        out, _ = e.export(job, approve_all=True)
+        store.save_json(job / 'review.json', data)
+        out, _ = pdf_export.export(job, approve_all=True)
         with fitz.open(out) as result, fitz.open(clean) as reference:
             # Same pixel grid: output is a lossless full-page render of the clean source.
             a = result[0].get_pixmap(dpi=200, alpha=False)
@@ -1281,11 +1293,11 @@ class EngineSafetyTests(unittest.TestCase):
 
     def test_watermark_deselect_preserves_stream(self):
         job = self.root / 'job'
-        data = e.prepare(self.pdf(watermark=True), job)
+        data = pipeline.prepare(self.pdf(watermark=True), job)
         for q in data['pages'][0]['proposals']:
             q['selected'] = False
-        e.save_json(job / 'review.json', data)
-        out, _ = e.export(job, approve_all=True)
+        store.save_json(job / 'review.json', data)
+        out, _ = pdf_export.export(job, approve_all=True)
         with fitz.open(out) as result, fitz.open(job / 'working_private.pdf') as ref:
             a = result[0].get_pixmap(dpi=200)
             b = ref[0].get_pixmap(dpi=200)
@@ -1293,37 +1305,37 @@ class EngineSafetyTests(unittest.TestCase):
 
     def test_pointer_failure_keeps_old_generation(self):
         job = self.root / 'job'
-        e.prepare(self.pdf(), job)
-        out, _ = e.export(job, approve_all=True)
+        pipeline.prepare(self.pdf(), job)
+        out, _ = pdf_export.export(job, approve_all=True)
         old = (job / 'last_export.json').read_bytes()
-        original = e.save_json
+        original = store.save_json
 
         def fail(path, data):
             if Path(path).name == 'last_export.json':
                 raise OSError('pointer denied')
             return original(path, data)
 
-        with patch.object(e, 'save_json', side_effect=fail):
+        with patch.object(pdf_export, 'save_json', side_effect=fail):
             with self.assertRaises(OSError):
-                e.export(job)
+                pdf_export.export(job)
         self.assertEqual((job / 'last_export.json').read_bytes(), old)
         self.assertTrue(out.exists())
 
     def test_legacy_removed_streams_require_source_recheck(self):
         job = self.root / 'job'
-        data = e.prepare(self.pdf(), job)
+        data = pipeline.prepare(self.pdf(), job)
         data['watermarks_removed'] = [{'page': 1}]
-        e.save_json(job / 'review.json', data)
+        store.save_json(job / 'review.json', data)
         with self.assertRaisesRegex(ValueError, 'SOURCE_RECHECK_REQUIRED'):
-            e.export(job, approve_all=True)
+            pdf_export.export(job, approve_all=True)
 
     def test_audit_manual_region_updates_current_text(self):
         job = self.root / 'job'
-        data = e.prepare(self.pdf(), job)
+        data = pipeline.prepare(self.pdf(), job)
         for q in data['pages'][0]['proposals']:
             q['selected'] = False
         data['pages'][0]['manual_rects'] = [[65, 45, 160, 70]]
-        e.generate_audit_markdown(job, data)
+        job_audit.generate_audit_markdown(job, data)
         raw = (job / 'AUDIT_SUMMARY.md').read_text(encoding='utf8')
         self.assertNotIn('Ho ten: Nguyen Van An', raw)
 
@@ -1339,9 +1351,9 @@ class EngineSafetyTests(unittest.TestCase):
             d.save(src)
             d.close()
             job = self.root / f'job{rotation}'
-            data = e.prepare(src, job)
+            data = pipeline.prepare(src, job)
             self.assertEqual((data['pages'][0]['width'], data['pages'][0]['height']), (expected.width, expected.height))
-            out, _ = e.export(job, approve_all=True)
+            out, _ = pdf_export.export(job, approve_all=True)
             with fitz.open(out) as result:
                 self.assertEqual(result[0].rect, expected)
 
@@ -1358,8 +1370,8 @@ class EngineSafetyTests(unittest.TestCase):
         p.insert_image(fitz.Rect(0, 50, 600, 450), stream=pix.tobytes('png'))
         d.save(src)
         d.close()
-        with patch.object(e.page_rules, 'scan_mode', return_value='OCR_RULES'):
-            data = e.prepare(src, self.root / 'mixedjob')  # a readable scan
+        with patch.object(page_rules, 'scan_mode', return_value='OCR_RULES'):
+            data = pipeline.prepare(src, self.root / 'mixedjob')  # a readable scan
         self.assertTrue(data['pages'][0]['ocr_used'])
         self.assertTrue(any('TRAN THI BAN' in q['text'].upper() for q in data['pages'][0]['proposals']))
 
@@ -1371,12 +1383,12 @@ class EngineSafetyTests(unittest.TestCase):
             p.insert_text((450, 500), 'Tran Thi Mai_20260803161916', rotate=90)
             doc.save(self.root / 'both.pdf')
         job = self.root / 'job'
-        data = e.prepare(self.root / 'both.pdf', job)
+        data = pipeline.prepare(self.root / 'both.pdf', job)
         watermarks = [q for q in data['pages'][0]['proposals'] if q['kind'] == 'WATERMARK_TEXT']
         self.assertTrue(any(q['stream_xrefs'] for q in watermarks))
         self.assertTrue(any(not q['stream_xrefs'] for q in watermarks))
         with self.assertRaisesRegex(ValueError, 'UNSAFE_WATERMARK_REMOVAL'):
-            e.export(job, approve_all=True)
+            pdf_export.export(job, approve_all=True)
 
     def test_unscoped_graphics_state_watermark_is_not_safe(self):
         src = self.pdf(watermark=True)
@@ -1389,9 +1401,9 @@ class EngineSafetyTests(unittest.TestCase):
             doc.update_stream(xref, raw[1:-1])
             doc.save(self.root / 'unscoped.pdf')
         job = self.root / 'job'
-        data = e.prepare(self.root / 'unscoped.pdf', job)
+        data = pipeline.prepare(self.root / 'unscoped.pdf', job)
         with self.assertRaisesRegex(ValueError, 'UNSAFE_WATERMARK_REMOVAL'):
-            e.export(job, approve_all=True)
+            pdf_export.export(job, approve_all=True)
 
     def test_image_object_removal_over_protected_ocr_is_rejected(self):
         d = fitz.open()
@@ -1407,7 +1419,7 @@ class EngineSafetyTests(unittest.TestCase):
             'protected_rects': [[70, 70, 100, 90]],
         }
         with self.assertRaisesRegex(ValueError, 'Clinical overlap'):
-            e.apply_review_to_page(p, review, 1)
+            redact.apply_review_to_page(p, review, 1)
         d.close()
 
     def test_audit_masks_fallback_image_text_but_keeps_native_under_removed_image(self):
@@ -1419,8 +1431,8 @@ class EngineSafetyTests(unittest.TestCase):
             ],
             'manual_rects': [],
         }
-        self.assertNotIn('SECRET', e.build_review_markdown(text, chars, review, [[40, 25, 100, 45]], len(text)))
-        self.assertIn('SECRET', e.build_review_markdown(text, chars, review, [], len(text)))
+        self.assertNotIn('SECRET', job_audit.build_review_markdown(text, chars, review, [[40, 25, 100, 45]], len(text)))
+        self.assertIn('SECRET', job_audit.build_review_markdown(text, chars, review, [], len(text)))
 
     def test_small_raster_phone_strip_requires_ocr(self):
         d = fitz.open()
@@ -1435,7 +1447,7 @@ class EngineSafetyTests(unittest.TestCase):
         p.insert_image(fitz.Rect(20, 60, 140, 85), stream=pix.tobytes('png'))
         d.save(src)
         d.close()
-        data = e.prepare(src, self.root / 'stripjob')
+        data = pipeline.prepare(src, self.root / 'stripjob')
         self.assertTrue(data['pages'][0]['ocr_used'])
         analysis = json.loads((self.root / 'stripjob/analysis_private/1.json').read_text())
         self.assertIn('0912345678', analysis['text'])
@@ -1443,26 +1455,26 @@ class EngineSafetyTests(unittest.TestCase):
     def test_recover_job_verifies_source_hash_and_preserves_old_job(self):
         source = self.pdf()
         old = self.root / 'old'
-        data = e.prepare(source, old)
+        data = pipeline.prepare(source, old)
         data['watermarks_removed'] = [{'page': 1}]
-        e.save_json(old / 'review.json', data)
+        store.save_json(old / 'review.json', data)
         before = (old / 'review.json').read_bytes()
         wrong = self.pdf('wrong.pdf')
         with wrong.open('ab') as f:
             f.write(b'changed')
         with self.assertRaisesRegex(ValueError, 'Source hash'):
-            e.recover_job(old, wrong, self.root / 'bad')
+            pipeline.recover_job(old, wrong, self.root / 'bad')
         self.assertFalse((self.root / 'bad').exists())
         self.assertEqual((old / 'review.json').read_bytes(), before)
-        recovered = e.recover_job(old, source, self.root / 'recovered')
+        recovered = pipeline.recover_job(old, source, self.root / 'recovered')
         self.assertFalse(any(p['reviewed'] for p in recovered['pages']))
         self.assertNotEqual(data['job_id'], recovered['job_id'])
         self.assertEqual((old / 'review.json').read_bytes(), before)
 
     def test_audit_header_identifies_review_snapshot(self):
         job = self.root / 'job'
-        data = e.prepare(self.pdf(), job)
-        raw = e.generate_audit_markdown(job, data).read_text(encoding='utf8')
+        data = pipeline.prepare(self.pdf(), job)
+        raw = job_audit.generate_audit_markdown(job, data).read_text(encoding='utf8')
         self.assertIn(data['job_id'], raw)
         self.assertIn(data['working_sha256'], raw)
         self.assertIn('revision', raw)
@@ -1470,23 +1482,23 @@ class EngineSafetyTests(unittest.TestCase):
 
     def test_ocr_settings_change_invalidates_analysis(self):
         job = self.root / 'job'
-        data = e.prepare(self.pdf(), job)
+        data = pipeline.prepare(self.pdf(), job)
         path = job / 'analysis_private/1.json'
         analysis = json.loads(path.read_text())
         analysis['ocr_settings_fingerprint'] = 'old'
-        e.save_json(path, analysis)
-        with patch.object(e, 'ocr_settings_fingerprint', return_value='changed'):
+        store.save_json(path, analysis)
+        with patch.object(store, 'ocr_settings_fingerprint', return_value='changed'):
             with self.assertRaisesRegex(ValueError, 'OCR settings changed'):
-                e.ensure_job(job)
+                store.ensure_job(job)
 
     def test_legacy_analysis_rebuilt_without_autoapproval(self):
         job = self.root / 'job'
-        data = e.prepare(self.pdf(), job)
+        data = pipeline.prepare(self.pdf(), job)
         data['pages'][0]['reviewed'] = True
         data.pop('job_id')
-        e.save_json(job / 'review.json', data)
+        store.save_json(job / 'review.json', data)
         (job / 'analysis_private/1.json').unlink()
-        migrated = e.ensure_job(job)
+        migrated = store.ensure_job(job)
         self.assertIn('job_id', migrated)
         self.assertFalse(migrated['pages'][0]['reviewed'])
         self.assertTrue((job / 'analysis_private/1.json').exists())
@@ -1501,11 +1513,11 @@ class EngineSafetyTests(unittest.TestCase):
             doc.save(src)
             doc.close()
             job = self.root / f'ar{rotation}'
-            data = e.prepare(src, job)
+            data = pipeline.prepare(src, job)
             analysis = json.loads((job / 'analysis_private/1.json').read_text())
             data['pages'][0]['proposals'] = []
-            data['pages'][0]['manual_rects'] = e.span_rects(analysis['chars'], 0, 6)
-            raw = e.generate_audit_markdown(job, data).read_text(encoding='utf8')
+            data['pages'][0]['manual_rects'] = pdf_text.span_rects(analysis['chars'], 0, 6)
+            raw = job_audit.generate_audit_markdown(job, data).read_text(encoding='utf8')
             self.assertNotIn('SECRET', raw)
 
     def test_case_xml_parse_once(self):
@@ -1530,7 +1542,7 @@ class EngineSafetyTests(unittest.TestCase):
         own = second.get_contents()[0]
         doc.xref_set_key(second.xref, 'Contents', f'[{own} 0 R {shared} 0 R]')
         before = doc[1].get_text()
-        rect = e.rotated_watermark_rects(doc[0])[0][1]
+        rect = watermark.rotated_watermark_rects(doc[0])[0][1]
         review = {
             'proposals': [
                 {
@@ -1543,7 +1555,7 @@ class EngineSafetyTests(unittest.TestCase):
             ],
             'manual_rects': [],
         }
-        e.apply_review_to_page(doc[0], review, 1)
+        redact.apply_review_to_page(doc[0], review, 1)
         self.assertNotIn('Ho Thi Minh Chau', doc[0].get_text())
         self.assertEqual(doc[1].get_text(), before)
         doc.close()
@@ -1553,7 +1565,7 @@ class EngineSafetyTests(unittest.TestCase):
         directory.mkdir()
         payload = {'text': 'Clinical C34', 'chars': [[0, 0, [1.0, 2.0, 3.0, 4.0], 'C']]}
         path = directory / '1.json'
-        e.save_json(path, payload)
+        store.save_json(path, payload)
         self.assertEqual(json.loads(path.read_text(encoding='utf8')), payload)
         self.assertNotIn('\n', path.read_text(encoding='utf8'))
 
@@ -1573,7 +1585,7 @@ class EngineSafetyTests(unittest.TestCase):
             return original(p, *args, **kwargs)
 
         with patch.object(fitz.Page, 'get_text', capture):
-            text, chars = e.char_map(page)
+            text, chars = pdf_text.char_map(page)
         self.assertEqual(text, reference)
         self.assertTrue(all(text[offset] == ch for offset, _, _, ch in chars))
         self.assertFalse(
@@ -1588,8 +1600,8 @@ class EngineSafetyTests(unittest.TestCase):
         doc.close()
 
     def test_prepare_reuses_native_char_map_per_page(self):
-        with patch.object(e, 'char_map', wraps=e.char_map) as capture:
-            e.prepare(self.pdf(), self.root / 'job')
+        with patch.object(pipeline, 'char_map', wraps=pdf_text.char_map) as capture:
+            pipeline.prepare(self.pdf(), self.root / 'job')
         self.assertEqual(capture.call_count, 1)
 
     def test_diagonal_watermark_over_clinical_ink_matches_clean_pixels(self):
@@ -1607,13 +1619,13 @@ class EngineSafetyTests(unittest.TestCase):
             doc.save(path)
             doc.close()
         job = self.root / 'job'
-        data = e.prepare(source, job)
+        data = pipeline.prepare(source, job)
         marks = [q for q in data['pages'][0]['proposals'] if q['kind'] == 'WATERMARK_TEXT']
         self.assertTrue(marks)
         for q in data['pages'][0]['proposals']:
             q['selected'] = q['kind'] == 'WATERMARK_TEXT'
-        e.save_json(job / 'review.json', data)
-        out, _ = e.export(job, approve_all=True)
+        store.save_json(job / 'review.json', data)
+        out, _ = pdf_export.export(job, approve_all=True)
         with fitz.open(out) as result, fitz.open(clean) as reference:
             self.assertEqual(result[0].get_pixmap(dpi=200).samples, reference[0].get_pixmap(dpi=200).samples)
 
@@ -1631,8 +1643,8 @@ class EngineSafetyTests(unittest.TestCase):
             page.insert_image(fitz.Rect(30, 200, 110, 250), stream=pix.tobytes('png'))
             docs.append(doc)
         actual, reference = docs
-        rect = e.rotated_watermark_rects(actual[0])[0][1]
-        refs = e.watermark_streams(actual[0], rect)
+        rect = watermark.rotated_watermark_rects(actual[0])[0][1]
+        refs = watermark.watermark_streams(actual[0], rect)
         self.assertTrue(refs)
         review = {
             'proposals': [
@@ -1646,7 +1658,7 @@ class EngineSafetyTests(unittest.TestCase):
             ],
             'manual_rects': [],
         }
-        e.apply_review_to_page(actual[0], review, 1)
+        redact.apply_review_to_page(actual[0], review, 1)
         self.assertEqual(actual[0].get_pixmap(dpi=150).samples, reference[0].get_pixmap(dpi=150).samples)
         actual.close()
         reference.close()
@@ -1657,8 +1669,8 @@ class EngineSafetyTests(unittest.TestCase):
         page.insert_text((200, 500), 'Ho Thi Minh Chau_20260803161916', rotate=90)
         for i in range(40):
             page.draw_line((30 + i * 5, 140), (33 + i * 5, 145), color=(0, 0, 0))
-        with patch.object(e, 'ContentStream', wraps=e.ContentStream) as parsed:
-            self.assertTrue(e.watermark_streams(page))
+        with patch.object(watermark, 'ContentStream', wraps=watermark.ContentStream) as parsed:
+            self.assertTrue(watermark.watermark_streams(page))
         self.assertEqual(parsed.call_count, 1)
         doc.close()
 
@@ -1672,11 +1684,11 @@ class EngineSafetyTests(unittest.TestCase):
                 shape.draw_rect(fitz.Rect(250 + 3.5 * i, 30, 252 + 3.5 * i, 70))
             shape.finish(color=None, fill=(0, 0, 0))
             shape.commit()
-            found = e.barcode_rects(p, p.get_drawings())
+            found = graphics.barcode_rects(p, p.get_drawings())
             self.assertEqual(len(found), 1)
             self.assertGreaterEqual(found[0][2], 250 + 3.5 * 34 + 2 + 0.99)
             self.assertLessEqual(found[0][0], 249.01)  # whole run, 1pt margin
-            self.assertEqual(found, e.barcode_rects(p, p.get_cdrawings()))
+            self.assertEqual(found, graphics.barcode_rects(p, p.get_cdrawings()))
 
     def test_barcode_with_wide_bars_is_masked_whole(self):
         rng = random.Random(1)
@@ -1687,7 +1699,7 @@ class EngineSafetyTests(unittest.TestCase):
                 width = 1.3 * rng.choice((1, 2, 3, 4))
                 p.draw_rect(fitz.Rect(x, 30, x + width, 70), color=None, fill=(0, 0, 0))
                 x += width + 1.3 * rng.choice((1, 2, 3, 4))
-            found = e.barcode_rects(p, p.get_drawings())
+            found = graphics.barcode_rects(p, p.get_drawings())
             self.assertEqual(len(found), 1)
             self.assertGreaterEqual(found[0][2], x - 5.2)
 
@@ -1698,7 +1710,7 @@ class EngineSafetyTests(unittest.TestCase):
                 p.draw_rect(
                     fitz.Rect(250 + 3 * i, 30, 252 + 3 * i, 70.49 if i % 2 else 70.51), color=None, fill=(0, 0, 0)
                 )
-            self.assertEqual(len(e.barcode_rects(p, p.get_drawings())), 1)
+            self.assertEqual(len(graphics.barcode_rects(p, p.get_drawings())), 1)
 
     def test_table_borders_and_text_are_not_barcodes(self):
         with fitz.open() as d:
@@ -1710,7 +1722,7 @@ class EngineSafetyTests(unittest.TestCase):
                     fitz.Rect(40, 100 + 9 * i, 520, 100.5 + 9 * i), color=None, fill=(0, 0, 0)
                 )  # level rules are not bars either
             p.insert_text((60, 120), 'Glucose 5.2 mmol/L')
-            self.assertEqual(e.barcode_rects(p, p.get_drawings()), [])
+            self.assertEqual(graphics.barcode_rects(p, p.get_drawings()), [])
 
     def wrapped_name_page(self, lines):
         """Page, text and chars of (point, text) lines drawn in order; the name proposals are made by hand."""
@@ -1718,7 +1730,7 @@ class EngineSafetyTests(unittest.TestCase):
         p = d.new_page(width=600, height=400)
         for point, value in lines:
             p.insert_text(point, value)
-        text, chars = e.char_map(p)
+        text, chars = pdf_text.char_map(p)
         self.addCleanup(d.close)
         return p, text, chars
 
@@ -1730,7 +1742,7 @@ class EngineSafetyTests(unittest.TestCase):
             text=value,
             rule='test',
             selected=selected,
-            rects=e.span_rects(chars, a, a + len(value)),
+            rects=pdf_text.span_rects(chars, a, a + len(value)),
             clinical_overlap=False,
         )
 
@@ -1746,7 +1758,7 @@ class EngineSafetyTests(unittest.TestCase):
         )
         name = self.name_proposal(text, chars, 'Duong Thi Thuy')
         tail = self.name_proposal(text, chars, 'Linh', False, 'PERSON_NAME_UNCLASSIFIED')
-        out = e.extend_wrapped_name_tails([name, tail], text, chars)
+        out = name_rules.extend_wrapped_name_tails([name, tail], text, chars)
         self.assertEqual([q['text'] for q in out], ['Duong Thi Thuy Linh'])
         self.assertTrue(out[0]['selected'])
         self.assertTrue(any(fitz.Rect(r).contains(fitz.Rect(tail['rects'][0])) for r in out[0]['rects']))
@@ -1757,10 +1769,12 @@ class EngineSafetyTests(unittest.TestCase):
         )
         a = text.index('Tong')
         f = Finding('HEALTHCARE_STAFF_NAME', a, a + 14, 0.99, 'Tong Thi Khanh', 'v20_title_name')
-        name = dict(self.name_proposal(text, chars, 'Tong Thi Khanh'), rects=e.staff_name_rects(text, chars, f))
-        out = e.extend_wrapped_name_tails([name], text, chars)
+        name = dict(
+            self.name_proposal(text, chars, 'Tong Thi Khanh'), rects=name_rules.staff_name_rects(text, chars, f)
+        )
+        out = name_rules.extend_wrapped_name_tails([name], text, chars)
         self.assertEqual(out[0]['text'], 'Tong Thi Khanh Hoa')
-        hoa = fitz.Rect(e.span_rects(chars, text.index('Hoa'), text.index('Hoa') + 3)[0])
+        hoa = fitz.Rect(pdf_text.span_rects(chars, text.index('Hoa'), text.index('Hoa') + 3)[0])
         self.assertTrue(any(fitz.Rect(r).contains(hoa) for r in out[0]['rects']))
 
     def test_wrap_extension_never_takes_gender_clinical_labels_or_other_columns(self):
@@ -1775,12 +1789,12 @@ class EngineSafetyTests(unittest.TestCase):
         ):  # same margin but two lines down
             _, text, chars = self.wrapped_name_page([((300, 90), 'Duong Thi Thuy'), ((below[0], below[1]), below[2])])
             name = self.name_proposal(text, chars, 'Duong Thi Thuy')
-            out = e.extend_wrapped_name_tails([name], text, chars)
+            out = name_rules.extend_wrapped_name_tails([name], text, chars)
             self.assertEqual((out[0]['text'], out[0]['rects']), ('Duong Thi Thuy', name['rects']), below)
         _, text, chars = self.wrapped_name_page([((300, 90), 'Duong Thi Thuy'), ((300, 101), 'Linh')])
         unselected = self.name_proposal(text, chars, 'Duong Thi Thuy', False)
         self.assertEqual(
-            e.extend_wrapped_name_tails([unselected], text, chars)[0]['text'], 'Duong Thi Thuy'
+            name_rules.extend_wrapped_name_tails([unselected], text, chars)[0]['text'], 'Duong Thi Thuy'
         )  # only a selected name is extended
 
     def test_centered_wrapped_name_under_signature_is_extended(self):
@@ -1790,8 +1804,10 @@ class EngineSafetyTests(unittest.TestCase):
         )
         a = text.index('Duong')
         f = Finding('HEALTHCARE_STAFF_NAME', a, a + 14, 0.99, 'Duong Thi Thuy', 'v20_title_name')
-        name = dict(self.name_proposal(text, chars, 'Duong Thi Thuy'), rects=e.staff_name_rects(text, chars, f))
-        self.assertEqual(e.extend_wrapped_name_tails([name], text, chars)[0]['text'], 'Duong Thi Thuy Linh')
+        name = dict(
+            self.name_proposal(text, chars, 'Duong Thi Thuy'), rects=name_rules.staff_name_rects(text, chars, f)
+        )
+        self.assertEqual(name_rules.extend_wrapped_name_tails([name], text, chars)[0]['text'], 'Duong Thi Thuy Linh')
 
     def test_wrap_extension_never_takes_the_value_of_a_stacked_field(self):
         # "label: value" rows under a name field: the word under the name is the next field's value, not a wrapped tail.
@@ -1804,7 +1820,7 @@ class EngineSafetyTests(unittest.TestCase):
                 [((40, 90), label), ((150, 90), name), ((40, 101), next_label), ((150, 101), value)]
             )
             proposal = self.name_proposal(text, chars, name)
-            out = e.extend_wrapped_name_tails([proposal], text, chars)
+            out = name_rules.extend_wrapped_name_tails([proposal], text, chars)
             self.assertEqual((out[0]['text'], out[0]['rects']), (name, proposal['rects']), value)
 
     def test_wrap_extension_tail_must_be_a_capitalised_word_not_lowercase_accented(self):
@@ -1827,12 +1843,14 @@ class EngineSafetyTests(unittest.TestCase):
         ):
             text, chars = synthetic([(300, 90, name), (300, 103, tail)])
             proposal = self.name_proposal(text, chars, name)
-            self.assertEqual(e.extend_wrapped_name_tails([proposal], text, chars)[0]['text'], name, tail)
+            self.assertEqual(name_rules.extend_wrapped_name_tails([proposal], text, chars)[0]['text'], name, tail)
         text, chars = synthetic(
             [(300, 90, 'DUONG THI THUY'), (300, 103, 'LINH')]
         )  # an all-caps tail still joins an all-caps name
         self.assertEqual(
-            e.extend_wrapped_name_tails([self.name_proposal(text, chars, 'DUONG THI THUY')], text, chars)[0]['text'],
+            name_rules.extend_wrapped_name_tails([self.name_proposal(text, chars, 'DUONG THI THUY')], text, chars)[0][
+                'text'
+            ],
             'DUONG THI THUY LINH',
         )
 
@@ -1842,7 +1860,7 @@ class EngineSafetyTests(unittest.TestCase):
             for i in range(20):  # 3pt bars, 2pt gaps, heights 12-60 on one baseline
                 height = 12 + (i * 37) % 49
                 p.draw_rect(fitz.Rect(100 + 5 * i, 300 - height, 103 + 5 * i, 300), color=None, fill=(0, 0, 0))
-            self.assertEqual(e.barcode_rects(p, p.get_drawings()), [])
+            self.assertEqual(graphics.barcode_rects(p, p.get_drawings()), [])
 
     def test_staff_column_headers_confirm_context_required_names(self):
         for heading, expected in (
@@ -1864,7 +1882,7 @@ class EngineSafetyTests(unittest.TestCase):
                 'memorized_staff_ocr_full',
                 'CONTEXT_REQUIRED',
             )
-            self.assertEqual(e.signature_heading_confirms(f, text, chars), expected, heading)
+            self.assertEqual(signatures.signature_heading_confirms(f, text, chars), expected, heading)
 
     def draw_drug_test_table(self, p):
         p.insert_text((40, 90), 'Ho ten BN: NGUYEN VAN PHAM          Tuoi: 67          Gioi tinh: Nam', fontsize=9)
@@ -1909,8 +1927,8 @@ class EngineSafetyTests(unittest.TestCase):
         )  # the same name, no tail and no column heading
         d.save(self.root / 'two.pdf')
         d.close()
-        with patch.object(e, 'ocr_pdf_pages', return_value={1: ('', []), 2: ('', [])}):
-            review = e.prepare(self.root / 'two.pdf', self.root / 'job', case_xml_index=[])
+        with patch_prepare_ocr(return_value={1: ('', []), 2: ('', [])}):
+            review = pipeline.prepare(self.root / 'two.pdf', self.root / 'job', case_xml_index=[])
         self.assertTrue(
             any(q['text'] == 'Duong Thi Thuy Linh' and q['selected'] for q in review['pages'][0]['proposals'])
         )
@@ -1923,8 +1941,8 @@ class EngineSafetyTests(unittest.TestCase):
         self.draw_drug_test_table(d.new_page(width=595, height=842))
         d.save(self.root / 'table.pdf')
         d.close()
-        with patch.object(e, 'ocr_pdf_pages', return_value={1: ('', [])}):
-            review = e.prepare(self.root / 'table.pdf', self.root / 'job', case_xml_index=[])
+        with patch_prepare_ocr(return_value={1: ('', [])}):
+            review = pipeline.prepare(self.root / 'table.pdf', self.root / 'job', case_xml_index=[])
         chosen = [fitz.Rect(r) for q in review['pages'][0]['proposals'] if q['selected'] for r in q['rects']]
         with fitz.open(self.root / 'table.pdf') as src:
             page = src[0]
@@ -1955,7 +1973,7 @@ class EngineSafetyTests(unittest.TestCase):
             return original(page, *args, **kwargs)
 
         with patch.object(fitz.Page, 'get_drawings', capture):
-            self.assertTrue(e.watermark_streams(page))
+            self.assertTrue(watermark.watermark_streams(page))
         self.assertEqual(len(calls), 2)
         doc.close()
 

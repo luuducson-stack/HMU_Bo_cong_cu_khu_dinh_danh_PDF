@@ -8,9 +8,9 @@ from hmu import REPO_ROOT
 # hmu/__init__.py sets the PyMuPDF glyph-height option that all text geometry depends on.
 PROCESSING = (
     'hmu/__init__.py',
-    'engine.py',
-    'hmu/detect/page_rules.py',
-    'hmu/detect/recognizers.py',
+    'hmu/pdf/**/*.py',
+    'hmu/jobs/**/*.py',
+    'hmu/detect/**/*.py',
     'hmu/ocr/**/*.py',
     'output_qc.py',
     'batch_worker.py',
@@ -18,9 +18,9 @@ PROCESSING = (
 VERIFIER = (
     'hmu/__init__.py',
     'output_qc.py',
-    'engine.py',
-    'hmu/detect/page_rules.py',
-    'hmu/detect/recognizers.py',
+    'hmu/pdf/**/*.py',
+    'hmu/jobs/**/*.py',
+    'hmu/detect/**/*.py',
     'hmu/ocr/**/*.py',
 )
 RULES = ('hmu/detect/page_rules.py',)

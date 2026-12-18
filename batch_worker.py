@@ -53,7 +53,7 @@ def folder_deid_values(row):
     A big folder takes seconds to read and every file in it asks, so the result is cached in the queue directory.
     """
     from hmu.detect import page_rules
-    import engine
+    from hmu.jobs import store
 
     folder = patient_folder(row)
     if folder is None:
@@ -74,7 +74,7 @@ def folder_deid_values(row):
     if cache and not skipped:
         try:
             cache.parent.mkdir(parents=True, exist_ok=True)
-            engine.save_json(cache, values)
+            store.save_json(cache, values)
         except (OSError, ValueError):
             pass  # two workers can write the same cache at once; it only saves time
     return values
@@ -124,7 +124,9 @@ def process_job(row, *, ocr_workers, render_workers):
 
 
 def _process_job(row, *, ocr_workers, render_workers):
-    import engine
+    from hmu.detect import pipeline, proposals
+    from hmu.jobs import store
+    from hmu.pdf import export as pdf_export
     from output_qc import verify_output, content_digest
 
     root = Path(row['job_dir'])
@@ -138,7 +140,7 @@ def _process_job(row, *, ocr_workers, render_workers):
     checkpoint = root / 'prepare_checkpoint.json'
 
     def progress(stage, message=''):
-        engine.save_json(
+        store.save_json(
             root / 'progress.json',
             {'stage': stage, 'message': message, 'updated': time.time(), 'attempt_id': row.get('attempt_id')},
         )
@@ -148,12 +150,12 @@ def _process_job(row, *, ocr_workers, render_workers):
         stored = json.loads(checkpoint.read_text(encoding='utf8'))
         if stored != fingerprint:
             raise ValueError('Processing version changed; enqueue a new generation from the original')
-        review = engine.ensure_job(job)
+        review = store.ensure_job(job)
     else:
         # Preserve a partial attempt for diagnosis; prepare always owns a new directory.
         if job.exists():
             job.rename(root / f'incomplete_{time.time_ns()}')
-        review = engine.prepare(
+        review = pipeline.prepare(
             source,
             job,
             study_id='CASE_' + row['id'][:16],
@@ -165,7 +167,7 @@ def _process_job(row, *, ocr_workers, render_workers):
             render_workers=render_workers,
             progress_cb=lambda msg: progress('PREPARING', msg),
         )
-        engine.save_json(checkpoint, fingerprint)
+        store.save_json(checkpoint, fingerprint)
     timings['prepare'] = time.perf_counter() - start
     progress('EXPORTING')
     phase = time.perf_counter()
@@ -195,19 +197,19 @@ def _process_job(row, *, ocr_workers, render_workers):
                 generation.is_relative_to((job / 'exports').resolve())
                 and candidate.parent == generation
                 and candidate.is_file()
-                and engine.sha(candidate) == records[0].get('output_sha256')
+                and store.sha(candidate) == records[0].get('output_sha256')
             ):
                 pdf = candidate
     if pdf is None:
         try:
-            pdf, _ = engine.export(job, draft=True, progress_cb=lambda msg: progress('EXPORTING', msg))
+            pdf, _ = pdf_export.export(job, draft=True, progress_cb=lambda msg: progress('EXPORTING', msg))
         except ValueError as exc:
             # A selected region touching clinical text must not kill the file: hand it to QC/human as a warning.
-            auto_deselected = engine.deselect_clinical_overlaps(job) if 'Clinical overlap' in str(exc) else []
+            auto_deselected = proposals.deselect_clinical_overlaps(job) if 'Clinical overlap' in str(exc) else []
             if not auto_deselected:
                 raise
-            review = engine.ensure_job(job)
-            pdf, _ = engine.export(job, draft=True, progress_cb=lambda msg: progress('EXPORTING', msg))
+            review = store.ensure_job(job)
+            pdf, _ = pdf_export.export(job, draft=True, progress_cb=lambda msg: progress('EXPORTING', msg))
     timings['export'] = time.perf_counter() - phase
     progress('VERIFYING')
     phase = time.perf_counter()
@@ -222,13 +224,13 @@ def _process_job(row, *, ocr_workers, render_workers):
     qc_feedback = []
     for _ in range(FEEDBACK_PASSES):
         candidates = feedback_candidates(verification['findings'])
-        added = engine.apply_qc_feedback(job, candidates) if candidates else []
+        added = proposals.apply_qc_feedback(job, candidates) if candidates else []
         if not added:
             break
         qc_feedback += added
-        review = engine.ensure_job(job)
+        review = store.ensure_job(job)
         progress('EXPORTING')
-        pdf, _ = engine.export(job, draft=True, progress_cb=lambda msg: progress('EXPORTING', msg))
+        pdf, _ = pdf_export.export(job, draft=True, progress_cb=lambda msg: progress('EXPORTING', msg))
         progress('VERIFYING')
         verification = verify_output(
             job,
@@ -256,7 +258,7 @@ def _process_job(row, *, ocr_workers, render_workers):
         code_hashes=code_hashes,
         attempt_id=row.get('attempt_id'),
     )
-    engine.save_json(
+    store.save_json(
         root / (f"result_{row['attempt_id']}.json" if row.get('attempt_id') else 'worker_result.json'), result
     )
     progress('NEEDS_REVIEW')
@@ -277,7 +279,7 @@ def main():
     try:
         process_job(request['job'], ocr_workers=request['ocr_workers'], render_workers=request['render_workers'])
     except Exception as exc:
-        import engine
+        from hmu.jobs import store
         from hmu.errors import record_error_event
 
         row = request['job']
@@ -293,7 +295,7 @@ def main():
             job_id=row.get('id'),
             queue_id=row.get('id'),
         )
-        engine.save_json(
+        store.save_json(
             job_dir / f"error_{row['attempt_id']}.json",
             {
                 **err,

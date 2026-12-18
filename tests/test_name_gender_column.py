@@ -1,5 +1,5 @@
 import unittest
-import engine
+from hmu.detect import names
 from hmu.detect import recognizers as h
 
 
@@ -14,7 +14,7 @@ def chars_for(text, boundary, gap):
 class NameGenderColumn(unittest.TestCase):
     def run_case(self, text, gap):
         f = h.Finding('PATIENT_NAME', 0, len(text), 0.99, text, 'v20_strict_field')
-        return engine.name_geometry_valid(f, chars_for(text, text.rindex(' ') + 1, gap)), f
+        return names.name_geometry_valid(f, chars_for(text, text.rindex(' ') + 1, gap)), f
 
     def test_far_gender_cell_is_trimmed(self):
         ok, f = self.run_case('NGUYỄN VĂN THỬA Näm', 90)

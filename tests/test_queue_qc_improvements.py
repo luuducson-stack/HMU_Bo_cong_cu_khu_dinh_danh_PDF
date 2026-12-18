@@ -18,7 +18,9 @@ import fitz
 import app
 import batch
 import batch_worker
-import engine
+from hmu.detect import names, pipeline, proposals
+from hmu.jobs import store
+from hmu.pdf import export as pdf_export, text as pdf_text
 
 
 def protect(job, page_number, rect):
@@ -26,7 +28,7 @@ def protect(job, page_number, rect):
     cache = Path(job) / 'analysis_private' / f'{page_number}.json'
     analysis = json.loads(cache.read_text(encoding='utf8'))
     analysis['protected_rects'] = [list(rect)]
-    engine.save_json(cache, analysis)
+    store.save_json(cache, analysis)
 
 
 def make_pdf(path, text='Ho ten: Nguyen Van An'):
@@ -60,13 +62,13 @@ class PatientFolderSeedTests(Fixture):
         source = make_pdf(self.root / 'Data_Root' / '9900000002_TRẦN_THỊ_MẪU' / 'a.pdf')
         _, row = self.enqueue_and_claim(source)
         seen = {}
-        real = engine.prepare
+        real = pipeline.prepare
 
         def spy(*args, **kwargs):
             seen.update(kwargs)
             return real(*args, **kwargs)
 
-        with patch('engine.prepare', spy):
+        with patch('hmu.detect.pipeline.prepare', spy):
             self.process(row)
         self.assertIn('TRẦN THỊ MẪU', (seen.get('external_seeds') or {}).get('PATIENT_NAME', []))
 
@@ -74,13 +76,13 @@ class PatientFolderSeedTests(Fixture):
         source = make_pdf(self.root / 'input' / 'a.pdf')
         _, row = self.enqueue_and_claim(source)
         seen = {}
-        real = engine.prepare
+        real = pipeline.prepare
 
         def spy(*args, **kwargs):
             seen.update(kwargs)
             return real(*args, **kwargs)
 
-        with patch('engine.prepare', spy):
+        with patch('hmu.detect.pipeline.prepare', spy):
             self.process(row)
         self.assertFalse((seen.get('external_seeds') or {}).get('PATIENT_NAME'))
 
@@ -88,7 +90,7 @@ class PatientFolderSeedTests(Fixture):
 class FolderNameConfirmationTests(Fixture):
     def prepare(self, text, seeds):
         source = make_pdf(self.root / 'src.pdf', text)
-        return engine.prepare(source, self.root / 'job', case_xml_index=[], external_seeds=seeds)
+        return pipeline.prepare(source, self.root / 'job', case_xml_index=[], external_seeds=seeds)
 
     def patient_proposals(self, data):
         return [q for q in data['pages'][0]['proposals'] if q['kind'] == 'PATIENT_NAME']
@@ -128,27 +130,27 @@ class AddressCompletionTests(unittest.TestCase):
 
     def test_holes_between_masked_pieces_of_one_address_line_are_filled(self):
         chars, w = words_line(['Dia', 'chi:', 'Xa', 'Nam', 'Thanh', 'Hoa', 'Viet'])
-        out = engine.complete_address_rects([list(w[2] | w[3]), list(w[5] | w[6])], chars)
+        out = names.complete_address_rects([list(w[2] | w[3]), list(w[5] | w[6])], chars)
         self.assertEqual(len(out), 1)
         self.assertTrue(fitz.Rect(out[0]).contains(w[4]), 'the skipped word must be covered')
         self.assertFalse(fitz.Rect(out[0]).intersects(w[1]), 'the label must stay readable')
 
     def test_viet_nam_is_completed_when_nam_is_missing(self):
         chars, w = words_line(['Xa', 'Phu', 'Viet', 'Nam', 'Khoa'])
-        out = engine.complete_address_rects([list(w[0] | w[2])], chars)
+        out = names.complete_address_rects([list(w[0] | w[2])], chars)
         self.assertTrue(fitz.Rect(out[0]).contains(w[3]))
         self.assertFalse(fitz.Rect(out[0]).intersects(w[4]), 'the next field label must not be swallowed')
 
     def test_a_far_away_piece_or_another_line_is_left_alone(self):
         chars, w = words_line(['Xa', 'Phu', 'a', 'b', 'c', 'd', 'e', 'Hoa'])
         pieces = [list(w[0] | w[1]), list(w[7])]
-        self.assertEqual(len(engine.complete_address_rects(pieces, chars)), 2)
+        self.assertEqual(len(names.complete_address_rects(pieces, chars)), 2)
         other = [list(fitz.Rect(50, 300, 70, 310))]
-        self.assertEqual(engine.complete_address_rects(other, chars), other)
+        self.assertEqual(names.complete_address_rects(other, chars), other)
 
     def test_nam_after_a_word_other_than_viet_is_not_added(self):
         chars, w = words_line(['Xa', 'Phu', 'Nam'])
-        out = engine.complete_address_rects([list(w[0] | w[1])], chars)
+        out = names.complete_address_rects([list(w[0] | w[1])], chars)
         self.assertFalse(fitz.Rect(out[0]).intersects(w[2]))
 
 
@@ -168,38 +170,38 @@ class QcFeedbackTests(Fixture):
 
     def job(self):
         job = self.root / 'job'
-        engine.prepare(make_pdf(self.root / 'src.pdf', 'Dia chi: Xa Phu'), job, case_xml_index=[])
+        pipeline.prepare(make_pdf(self.root / 'src.pdf', 'Dia chi: Xa Phu'), job, case_xml_index=[])
         return job
 
     def test_apply_qc_feedback_masks_the_finding_rect_and_keeps_export_valid(self):
         job = self.job()
-        before = engine.ensure_job(job)['revision']
-        added = engine.apply_qc_feedback(job, [self.finding()])
+        before = store.ensure_job(job)['revision']
+        added = proposals.apply_qc_feedback(job, [self.finding()])
         self.assertEqual([(a['page'], a['kind']) for a in added], [(1, 'ADDRESS_VN')])
-        review = engine.ensure_job(job)
+        review = store.ensure_job(job)
         proposal = [q for q in review['pages'][0]['proposals'] if q['rule'] == 'qc_feedback:v20_strict_field']
         self.assertEqual(len(proposal), 1)
         self.assertTrue(proposal[0]['selected'])
         self.assertEqual(proposal[0]['rects'], [[40, 200, 120, 215]])
         self.assertEqual(review['revision'], before + 1)
-        engine.export(job, draft=True)
+        pdf_export.export(job, draft=True)
 
     def test_feedback_never_masks_protected_clinical_text(self):
         job = self.job()
         protect(job, 1, [60, 205, 80, 212])
-        self.assertEqual(engine.apply_qc_feedback(job, [self.finding()]), [])
+        self.assertEqual(proposals.apply_qc_feedback(job, [self.finding()]), [])
 
     def test_the_same_finding_is_not_added_twice(self):
         job = self.job()
-        engine.apply_qc_feedback(job, [self.finding()])
-        self.assertEqual(engine.apply_qc_feedback(job, [self.finding()]), [])
+        proposals.apply_qc_feedback(job, [self.finding()])
+        self.assertEqual(proposals.apply_qc_feedback(job, [self.finding()]), [])
 
     def test_worker_applies_feedback_once_for_labelled_candidates_only(self):
         # The source page has no readable address (as on real pages); only the OCR of the exported PDF reads one.
         source = make_pdf(self.root / 'input' / 'a.pdf', 'Phieu kham')
         _, row = self.enqueue_and_claim(source)
         with fitz.open(make_pdf(self.root / 'ocr_view.pdf', 'Dia chi: Xa Phu, Ha Noi')) as doc:
-            native = engine.char_map(doc[0])
+            native = pdf_text.char_map(doc[0])
         with patch('output_qc.ocr_pdf_pages', return_value={1: native}):
             result = batch_worker.process_job(row, ocr_workers=1, render_workers=1)
         self.assertTrue(
@@ -218,7 +220,7 @@ class QcFeedbackTests(Fixture):
                 doc.new_page(width=500, height=300).insert_text((30, y), 'Dia chi: Xa Phu, Ha Noi')
                 doc.save(pdf)
             with fitz.open(pdf) as doc:
-                views.append({1: engine.char_map(doc[0])})
+                views.append({1: pdf_text.char_map(doc[0])})
         with patch('output_qc.ocr_pdf_pages', side_effect=[views[0], views[1], views[1], views[1]]) as ocr:
             result = batch_worker.process_job(row, ocr_workers=1, render_workers=1)
         self.assertEqual(len(result['qc_feedback']), 2, 'a value that shows up again elsewhere needs a second pass')
@@ -261,7 +263,7 @@ class QcFeedbackTests(Fixture):
 class ClinicalOverlapTests(Fixture):
     def prepared_job(self):
         job = self.root / 'job'
-        data = engine.prepare(make_pdf(self.root / 'src.pdf'), job, case_xml_index=[])
+        data = pipeline.prepare(make_pdf(self.root / 'src.pdf'), job, case_xml_index=[])
         chosen = next(q for q in data['pages'][0]['proposals'] if q['selected'] and q['rects'])
         protect(job, 1, chosen['rects'][0])
         return job, chosen
@@ -269,28 +271,28 @@ class ClinicalOverlapTests(Fixture):
     def test_deselect_clinical_overlaps_lets_draft_export_proceed(self):
         job, chosen = self.prepared_job()
         with self.assertRaisesRegex(ValueError, 'Clinical overlap'):
-            engine.export(job, draft=True)
-        deselected = engine.deselect_clinical_overlaps(job)
+            pdf_export.export(job, draft=True)
+        deselected = proposals.deselect_clinical_overlaps(job)
         self.assertEqual([(d['page'], d['id']) for d in deselected], [(1, chosen['id'])])
-        review = engine.ensure_job(job)
+        review = store.ensure_job(job)
         self.assertFalse(next(q for q in review['pages'][0]['proposals'] if q['id'] == chosen['id'])['selected'])
-        engine.export(job, draft=True)
+        pdf_export.export(job, draft=True)
 
     def test_manual_rect_over_clinical_text_is_still_refused(self):
         job, chosen = self.prepared_job()
-        review = engine.ensure_job(job)
+        review = store.ensure_job(job)
         for q in review['pages'][0]['proposals']:
             q['selected'] = False
         review['pages'][0]['manual_rects'] = [list(chosen['rects'][0])]
-        engine.save_json(job / 'review.json', review)
-        self.assertEqual(engine.deselect_clinical_overlaps(job), [])
+        store.save_json(job / 'review.json', review)
+        self.assertEqual(proposals.deselect_clinical_overlaps(job), [])
         with self.assertRaisesRegex(ValueError, 'Clinical overlap'):
-            engine.export(job, draft=True)
+            pdf_export.export(job, draft=True)
 
     def test_worker_turns_overlap_into_reviewable_findings_instead_of_failure(self):
         source = make_pdf(self.root / 'input' / 'a.pdf')
         _, row = self.enqueue_and_claim(source)
-        real = engine.prepare
+        real = pipeline.prepare
 
         def prepare_with_overlap(*args, **kwargs):
             data = real(*args, **kwargs)
@@ -299,7 +301,7 @@ class ClinicalOverlapTests(Fixture):
             protect(job, 1, chosen['rects'][0])
             return data
 
-        with patch('engine.prepare', prepare_with_overlap):
+        with patch('hmu.detect.pipeline.prepare', prepare_with_overlap):
             result = self.process(row, ocr_text='Ho ten: Nguyen Van An Clinical C34')
         self.assertEqual(result['state'], 'NEEDS_REVIEW')
         self.assertEqual(len(result['auto_deselected']), 1)
@@ -314,7 +316,7 @@ class BlockedFileDetailTests(Fixture):
         result = self.process(row)
         batch.finish_worker(self.db, ident, result)
         job = Path(row['job_dir']) / 'review'
-        engine.approve_all_pages(job)
+        store.approve_all_pages(job)
         qc_path = job / 'output_verification_private.json'
         qc = json.loads(qc_path.read_text(encoding='utf8'))
         qc['findings'] = [
@@ -337,7 +339,7 @@ class BlockedFileDetailTests(Fixture):
         ]
         qc['unreadable_pages'] = []
         qc['status'] = 'NEEDS_REVIEW'
-        engine.save_json(qc_path, qc)
+        store.save_json(qc_path, qc)
         return ident, source, job
 
     def test_polling_summary_lists_page_kind_reason_but_never_text(self):
@@ -397,7 +399,7 @@ class BlockedFileDetailTests(Fixture):
 
     def test_resolved_warnings_are_not_listed_as_blocking(self):
         ident, source, job = self.blocked_job()
-        review = engine.ensure_job(job)
+        review = store.ensure_job(job)
         batch.resolve_finding(
             self.db,
             ident,

@@ -6,7 +6,9 @@ import unittest
 from unittest.mock import patch
 
 import fitz
-import engine
+from hmu.detect import pipeline
+from hmu.jobs import store
+from hmu.pdf import export as pdf_export, text as pdf_text
 
 
 class OutputQcTests(unittest.TestCase):
@@ -34,7 +36,7 @@ class OutputQcTests(unittest.TestCase):
                 review['pages'][0]['proposals'] = [
                     q for q in review['pages'][0]['proposals'] if q['id'] not in {'near-mask', 'selected-field'}
                 ] + [candidate, mask]
-                engine.save_json(self.job / 'review.json', review)
+                store.save_json(self.job / 'review.json', review)
                 self.product = self.root / f'near-{ink}.pdf'
                 with fitz.open() as raw, fitz.open() as pdf:
                     p = raw.new_page(width=300, height=240)
@@ -47,7 +49,7 @@ class OutputQcTests(unittest.TestCase):
                 with fitz.open() as benign:
                     p = benign.new_page(width=300, height=240)
                     p.insert_text((20, 110), 'Clinical stable glucose 5.2')
-                    report = self.verify({1: engine.char_map(p)})
+                    report = self.verify({1: pdf_text.char_map(p)})
                 flagged = any(f.get('proposal_id') == 'near-mask' for f in report['findings'])
                 self.assertEqual(flagged, ink)
 
@@ -62,7 +64,7 @@ class OutputQcTests(unittest.TestCase):
             rule='explicit_identity_column_cell',
         )
         self.review['pages'][0]['proposals'].append(q)
-        engine.save_json(self.job / 'review.json', self.review)
+        store.save_json(self.job / 'review.json', self.review)
         self.product = self.root / 'remaining-cell.pdf'
         with fitz.open() as raw, fitz.open() as pdf:
             p = raw.new_page(width=300, height=240)
@@ -74,7 +76,7 @@ class OutputQcTests(unittest.TestCase):
         with fitz.open() as d:
             p = d.new_page(width=300, height=240)
             p.insert_text((20, 110), 'Clinical stable glucose 5.2')
-            report = self.verify({1: engine.char_map(p)})
+            report = self.verify({1: pdf_text.char_map(p)})
         self.assertTrue(any(f['reason'] == 'identity_cell_not_blank' for f in report['findings']))
         self.assertNotEqual(report['status'], 'PASS')
 
@@ -106,8 +108,8 @@ class OutputQcTests(unittest.TestCase):
             p.insert_text((20, 35), 'Ho ten: NGUYEN VAN AN')
             p.insert_text((20, 110), 'Clinical stable glucose 5.2')
             d.save(self.source)
-        self.review = engine.prepare(self.source, self.job, case_xml_index=[])
-        self.product, _ = engine.export(self.job, draft=True)
+        self.review = pipeline.prepare(self.source, self.job, case_xml_index=[])
+        self.product, _ = pdf_export.export(self.job, draft=True)
 
     def verify(self, maps):
         with patch.object(self.qc, 'ocr_pdf_pages', return_value=maps):
@@ -127,7 +129,7 @@ class OutputQcTests(unittest.TestCase):
 
     def test_visible_patient_name_remains_a_finding(self):
         with fitz.open(self.source) as d:
-            maps = {1: engine.char_map(d[0])}
+            maps = {1: pdf_text.char_map(d[0])}
         report = self.verify(maps)
         self.assertEqual(report['status'], 'NEEDS_REVIEW')
         self.assertTrue(any(f['kind'] == 'PATIENT_NAME' for f in report['findings']))
@@ -136,9 +138,9 @@ class OutputQcTests(unittest.TestCase):
         with fitz.open() as d:
             p = d.new_page(width=300, height=240)
             p.insert_text((20, 110), 'Clinical stable glucose 5.2')
-            report = self.verify({1: engine.char_map(p)})
+            report = self.verify({1: pdf_text.char_map(p)})
         self.assertEqual(report['status'], 'PASS')
-        self.assertEqual(report['pdf_sha256'], engine.sha(self.product))
+        self.assertEqual(report['pdf_sha256'], store.sha(self.product))
         stored = json.loads((self.job / 'review.json').read_text(encoding='utf8'))
         self.assertFalse(any(p['reviewed'] for p in stored['pages']))
 
@@ -153,7 +155,7 @@ class OutputQcTests(unittest.TestCase):
         with fitz.open() as d:
             p = d.new_page(width=300, height=240)
             p.insert_text((20, 110), 'Clinical stable glucose 5.2')
-            maps = {1: engine.char_map(p)}
+            maps = {1: pdf_text.char_map(p)}
         self.verify(maps)
         with self.product.open('ab') as f:
             f.write(b'\n% changed\n')
@@ -162,7 +164,7 @@ class OutputQcTests(unittest.TestCase):
                 self.job, self.product, expected_revision=self.review['revision'], ocr_workers=1
             )
         self.assertTrue(ocr.called)
-        self.assertEqual(report['pdf_sha256'], engine.sha(self.product))
+        self.assertEqual(report['pdf_sha256'], store.sha(self.product))
 
     def test_unselected_name_candidate_blocks_automatic_clearance(self):
         data = json.loads((self.job / 'review.json').read_text(encoding='utf8'))
@@ -177,11 +179,11 @@ class OutputQcTests(unittest.TestCase):
                 review_status='CONTEXT_REQUIRED',
             )
         )
-        engine.save_json(self.job / 'review.json', data)
+        store.save_json(self.job / 'review.json', data)
         with fitz.open() as d:
             p = d.new_page(width=300, height=240)
             p.insert_text((20, 110), 'Clinical stable glucose 5.2')
-            report = self.verify({1: engine.char_map(p)})
+            report = self.verify({1: pdf_text.char_map(p)})
         self.assertEqual(report['status'], 'NEEDS_REVIEW')
         self.assertTrue(any(f['reason'] == 'unselected_source_candidate' for f in report['findings']))
 
@@ -196,14 +198,14 @@ class OutputQcTests(unittest.TestCase):
         data['revision'] += 1
         data['pages'][0]['reviewed'] = True
         data['pages'][0]['note'] = 'Checked'
-        engine.save_json(self.job / 'review.json', data)
+        store.save_json(self.job / 'review.json', data)
         with patch.object(self.qc, 'ocr_pdf_pages', side_effect=AssertionError('Review only must not repeat OCR')):
             result = self.qc.verify_output(self.job, self.product, expected_revision=data['revision'], ocr_workers=1)
         self.assertEqual(result['revision'], data['revision'])
         self.assertEqual(result['content_sha256'], first['content_sha256'])
         data['revision'] += 1
         data['pages'][0]['manual_rects'] = [[15, 15, 25, 25]]
-        engine.save_json(self.job / 'review.json', data)
+        store.save_json(self.job / 'review.json', data)
         with patch.object(self.qc, 'ocr_pdf_pages', return_value=maps) as ocr:
             self.qc.verify_output(self.job, self.product, expected_revision=data['revision'], ocr_workers=1)
         self.assertTrue(ocr.called)

@@ -2,7 +2,10 @@ import copy, json, tempfile, unittest
 from pathlib import Path
 from unittest.mock import patch
 import fitz
-import app, engine
+import app
+import hmu
+from hmu.jobs import store
+from hmu.pdf import export as pdf_export
 from benchmarks import benchmark_real_workflow as bench
 
 
@@ -19,7 +22,10 @@ class RealBenchmarkTests(unittest.TestCase):
 
     def test_real_benchmark_preserves_source_and_uses_new_jobs(self):
         before = self.source.read_bytes()
-        with patch.object(engine, 'approve_all_pages', side_effect=AssertionError('no auto-approval')):
+        with (
+            patch.object(store, 'approve_all_pages', side_effect=AssertionError('no auto-approval')) as guard,
+            patch.object(pdf_export, 'approve_all_pages', guard),
+        ):
             a = bench.run(self.source, self.root / 'a')
             b = bench.run(self.source, self.root / 'b')
         self.assertEqual(self.source.read_bytes(), before)
@@ -31,7 +37,7 @@ class RealBenchmarkTests(unittest.TestCase):
         job = self.root / 'reference'
         job.mkdir()
         (job / 'review.json').write_text(
-            json.dumps({'source_sha256': engine.sha(self.source), 'policy': 'old-policy', 'dpi': 200})
+            json.dumps({'source_sha256': store.sha(self.source), 'policy': 'old-policy', 'dpi': 200})
         )
         with patch.object(app, 'create_server', side_effect=AssertionError('must validate first')):
             with self.assertRaisesRegex(ValueError, 'policy'):
@@ -41,7 +47,7 @@ class RealBenchmarkTests(unittest.TestCase):
         job = self.root / 'reference'
         job.mkdir()
         (job / 'review.json').write_text(
-            json.dumps({'source_sha256': engine.sha(self.source), 'policy': engine.POLICY, 'dpi': 600})
+            json.dumps({'source_sha256': store.sha(self.source), 'policy': hmu.POLICY, 'dpi': 600})
         )
         with patch.object(app, 'create_server', side_effect=AssertionError('must validate first')):
             with self.assertRaisesRegex(ValueError, 'DPI'):

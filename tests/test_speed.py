@@ -4,9 +4,12 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 import fitz
-import engine as e
+from hmu.detect import graphics, pipeline, signatures
+from hmu.jobs import audit, store
+from hmu.pdf import export as pdf_export, redact, render, text as pdf_text
 from hmu import ocr
 from hmu.ocr import windows as ocr_windows
+from fakes import patch_prepare_ocr
 
 
 class SpeedTests(unittest.TestCase):
@@ -24,11 +27,11 @@ class SpeedTests(unittest.TestCase):
             p.set_contents(x)
             infos = p.get_image_info()
             names = {x[7] for x in p.get_images(full=True)}
-            with patch.object(e.re, 'fullmatch', wraps=e.re.fullmatch) as validate:
-                spans = e._graphics_image_spans(p, raw, [[20, 20, 40, 40]], infos, names)
+            with patch.object(redact.re, 'fullmatch', wraps=redact.re.fullmatch) as validate:
+                spans = redact._graphics_image_spans(p, raw, [[20, 20, 40, 40]], infos, names)
             self.assertTrue(spans)
             self.assertLess(validate.call_count, 50, 'Outline operands must be skipped in the compiled scanner')
-            self.assertEqual(e.remove_selected_image_paints(p, [[20, 20, 40, 40]]), [0])
+            self.assertEqual(redact.remove_selected_image_paints(p, [[20, 20, 40, 40]]), [0])
             self.assertIn(b'1 2 3 4 5 6 c S', doc.xref_stream(p.get_contents()[0]))
 
     def test_deleting_annotation_or_widget_keeps_partial_scan_pixel_fallback(self):
@@ -53,7 +56,7 @@ class SpeedTests(unittest.TestCase):
                     a = p.add_rect_annot(fitz.Rect(20, 20, 40, 40))
                     roi = list(a.rect)
                 proposals.append(dict(kind='SIGNATURE_IMAGE', selected=True, rects=[roi], clinical_overlap=False))
-                rects, removed, fallback = e.apply_review_to_page(
+                rects, removed, fallback = redact.apply_review_to_page(
                     p, dict(proposals=proposals, manual_rects=[], protected_rects=[]), 1
                 )
                 self.assertEqual(rects, [roi])
@@ -82,7 +85,7 @@ class SpeedTests(unittest.TestCase):
                 protected_rects=[],
             )
             self.assertEqual(len(p.get_image_info()), 1)
-            e.apply_review_to_page(p, review, 1)
+            redact.apply_review_to_page(p, review, 1)
             self.assertEqual(list(p.widgets() or []), [])
             self.assertEqual(p.get_image_info(), [])
 
@@ -104,7 +107,7 @@ class SpeedTests(unittest.TestCase):
                 manual_rects=[],
                 protected_rects=[],
             )
-            rects, removed, fallback = e.apply_review_to_page(p, review, 1)
+            rects, removed, fallback = redact.apply_review_to_page(p, review, 1)
             self.assertEqual(removed, [0, 1])
             self.assertEqual(rects, [])
             self.assertEqual(fallback, [])
@@ -130,7 +133,7 @@ class SpeedTests(unittest.TestCase):
             doc.update_stream(x, raw)
             p.set_contents(x)
             self.assertEqual(len(p.get_image_info()), 2)
-            self.assertEqual(e.remove_selected_image_paints(p, [[10, 10, 30, 30]]), [])
+            self.assertEqual(redact.remove_selected_image_paints(p, [[10, 10, 30, 30]]), [])
             self.assertEqual(len(p.get_image_info()), 1)
 
     def test_image_rewrite_text_guard_restores_original_content_references(self):
@@ -142,7 +145,7 @@ class SpeedTests(unittest.TestCase):
             references = p.get_contents()
             text = p.get_text()
             with patch.object(fitz.Page, 'get_text', side_effect=[text, 'changed native text']):
-                self.assertEqual(e.remove_selected_image_paints(p, [[20, 20, 40, 40]]), [])
+                self.assertEqual(redact.remove_selected_image_paints(p, [[20, 20, 40, 40]]), [])
             self.assertEqual(p.get_contents(), references)
             self.assertEqual(p.get_text(), text)
             self.assertEqual(len(p.get_image_info()), 1)
@@ -168,23 +171,23 @@ class SpeedTests(unittest.TestCase):
                 control.update_stream(cx, raw.replace(('/' + name + ' Do').encode(), b''))
                 cp.set_contents(cx)
                 expected = cp.get_pixmap(dpi=200).samples
-                self.assertEqual(e.remove_selected_image_paints(p, [[20, 20, 40, 40]]), [0])
+                self.assertEqual(redact.remove_selected_image_paints(p, [[20, 20, 40, 40]]), [0])
                 self.assertEqual(p.get_pixmap(dpi=200).samples, expected)
                 self.assertEqual(p.get_image_info(), [])
 
     def test_prior_geometry_v5_job_requires_fresh_recognition(self):
         job = self.root / 'old_policy'
-        data = e.prepare(self.source, job, case_xml_index=[])
+        data = pipeline.prepare(self.source, job, case_xml_index=[])
         data['policy'] = 'remove_names_dob_phone_address_staff_signatures_keep_age_clinical_and_record_ids_geometry_v5'
-        e.save_json(job / 'review.json', data)
+        store.save_json(job / 'review.json', data)
         with self.assertRaisesRegex(ValueError, 'policy changed'):
-            e.ensure_job(job)
+            store.ensure_job(job)
 
     def test_render_worker_error_does_not_return_partial_pages(self):
         out = self.root / 'failedrenders'
         out.mkdir()
         with self.assertRaises(fitz.FileNotFoundError):
-            e._render_scan_pages(self.root / 'missing.pdf', list(range(1, 65)), 200, out)
+            render._render_scan_pages(self.root / 'missing.pdf', list(range(1, 65)), 200, out)
         self.assertEqual(list(out.iterdir()), [])
 
     def test_empty_native_text_does_not_extract_a_second_textpage(self):
@@ -192,14 +195,16 @@ class SpeedTests(unittest.TestCase):
         with fitz.open() as doc:
             p = doc.new_page(width=100, height=100)
             self.assertEqual(p.get_text('text', sort=False), '')
-            self.assertEqual(e.char_map(p), ('', []))
+            self.assertEqual(pdf_text.char_map(p), ('', []))
             doc.save(source)
         with (
-            patch.object(e, 'char_map', side_effect=AssertionError('second textpage')),
-            patch.object(e, 'rotated_watermark_rects', side_effect=AssertionError('empty native watermark extraction')),
-            patch.object(e, 'ocr_pdf_pages', return_value={1: ('', [])}),
+            patch.object(pipeline, 'char_map', side_effect=AssertionError('second textpage')),
+            patch.object(
+                pipeline, 'rotated_watermark_rects', side_effect=AssertionError('empty native watermark extraction')
+            ),
+            patch_prepare_ocr(return_value={1: ('', [])}),
         ):
-            data = e.prepare(source, self.root / 'blankjob', case_xml_index=[])
+            data = pipeline.prepare(source, self.root / 'blankjob', case_xml_index=[])
         self.assertTrue(data['pages'][0]['ocr_used'])
 
     def test_render_processes_preserve_pages_and_pixels(self):
@@ -216,7 +221,7 @@ class SpeedTests(unittest.TestCase):
                     annot = p.add_rect_annot(fitz.Rect(4, 24, 25, 31))
                     annot.update()
             doc.save(source)
-        records = e._render_scan_pages(source, list(range(1, 65)), 200, out)
+        records = render._render_scan_pages(source, list(range(1, 65)), 200, out)
         self.assertEqual(sorted(r['page'] for r in records), list(range(1, 65)))
         with fitz.open(source) as doc:
             for pn in (1, 32, 64):
@@ -228,10 +233,10 @@ class SpeedTests(unittest.TestCase):
 
     def test_export_bulk_white_mask_matches_pixel_oracle(self):
         job = self.root / 'job'
-        data = e.prepare(self.source, job, case_xml_index=[])
+        data = pipeline.prepare(self.source, job, case_xml_index=[])
         data['pages'][0]['proposals'] = []
         data['pages'][0]['manual_rects'] = [[17.13, 26.73, 117.89, 46.91]]
-        e.save_json(job / 'review.json', data)
+        store.save_json(job / 'review.json', data)
         with fitz.open(job / 'working_private.pdf') as source:
             expected = source[0].get_pixmap(dpi=200, alpha=False)
             expected.set_rect(
@@ -240,7 +245,7 @@ class SpeedTests(unittest.TestCase):
             )
             rgb = expected.samples
         with patch.object(fitz.Pixmap, 'set_rect', side_effect=AssertionError('per-channel Python setter')):
-            out, _ = e.export(job, draft=True)
+            out, _ = pdf_export.export(job, draft=True)
         with fitz.open(out) as result:
             actual = fitz.Pixmap(result, result[0].get_images()[0][0])
             self.assertEqual(actual.samples, rgb)
@@ -253,9 +258,9 @@ class SpeedTests(unittest.TestCase):
         ]
         drawings.extend(dict(rect=(1, 1, 2, 2)) for _ in range(2100))
         with fitz.open(self.source) as doc:
-            self.assertEqual(e.vector_qr_rects(doc[0], drawings), [[10.0, 10.0, 48.0, 48.0]])
+            self.assertEqual(graphics.vector_qr_rects(doc[0], drawings), [[10.0, 10.0, 48.0, 48.0]])
             with patch.object(fitz, 'Rect', wraps=fitz.Rect) as rectangles:
-                self.assertEqual(e.vector_qr_rects(doc[0], drawings), [[10.0, 10.0, 48.0, 48.0]])
+                self.assertEqual(graphics.vector_qr_rects(doc[0], drawings), [[10.0, 10.0, 48.0, 48.0]])
             self.assertLessEqual(rectangles.call_count, 102)
 
     def test_audit_geometry_is_converted_once_without_changing_masks(self):
@@ -269,12 +274,12 @@ class SpeedTests(unittest.TestCase):
             'manual_rects': [[0, 0, 2, 5]],
         }
         self.assertEqual(
-            e.build_review_markdown(text, chars, review, native_length=6),
+            audit.build_review_markdown(text, chars, review, native_length=6),
             '[ĐÃ XÓA:REGION]B [ĐÃ XÓA:PATIENT_NAME] [ĐÃ XÓA:SIGNATURE_IMAGE][ĐÃ XÓA:SIGNATURE_IMAGE]',
         )
         many = chars * 100
         with patch.object(fitz, 'Rect', wraps=fitz.Rect) as rectangles:
-            e.build_review_markdown(text, many, review, native_length=6)
+            audit.build_review_markdown(text, many, review, native_length=6)
         self.assertLessEqual(rectangles.call_count, len(many) + 10)
 
     def setUp(self):
@@ -290,23 +295,26 @@ class SpeedTests(unittest.TestCase):
 
     def test_export_audit_reuses_applied_masks(self):
         job = self.root / 'job'
-        e.prepare(self.source, job, case_xml_index=[])
-        with patch.object(e, 'apply_review_to_page', wraps=e.apply_review_to_page) as apply:
-            e.export(job, draft=True)
+        pipeline.prepare(self.source, job, case_xml_index=[])
+        with (
+            patch.object(pdf_export, 'apply_review_to_page', wraps=redact.apply_review_to_page) as apply,
+            patch.object(audit, 'apply_review_to_page', apply),
+        ):
+            pdf_export.export(job, draft=True)
         self.assertEqual(apply.call_count, 1)
 
     def test_generated_audit_records_current_revision(self):
         job = self.root / 'job'
-        data = e.prepare(self.source, job, case_xml_index=[])
+        data = pipeline.prepare(self.source, job, case_xml_index=[])
         self.assertEqual((job / 'audit_revision.txt').read_text(), str(data['revision']))
 
     def test_lossless_stream_uses_fast_compression(self):
         import zlib
 
         job = self.root / 'job'
-        e.prepare(self.source, job, case_xml_index=[])
+        pipeline.prepare(self.source, job, case_xml_index=[])
         with patch.object(zlib, 'compress', wraps=zlib.compress) as compress:
-            out, _ = e.export(job, draft=True)
+            out, _ = pdf_export.export(job, draft=True)
         self.assertTrue(any(c.args[1:] == (1,) for c in compress.call_args_list))
         with fitz.open(out) as doc:
             self.assertEqual(doc[0].get_text(), '')
@@ -317,7 +325,7 @@ class SpeedTests(unittest.TestCase):
             p = doc.new_page()
             p.insert_text((20, 40), 'Ho ten: TRINHVANHU0NG')
             doc.save(self.root / 'source_private.pdf')
-        data = e.prepare(
+        data = pipeline.prepare(
             self.root / 'source_private.pdf',
             self.root / 'job',
             case_xml_index=[],
@@ -329,8 +337,8 @@ class SpeedTests(unittest.TestCase):
 
     def test_no_matching_image_skips_stream_parser(self):
         with fitz.open(self.source) as doc:
-            with patch.object(e, 'ContentStream', side_effect=AssertionError('unnecessary parse')):
-                self.assertEqual(e.remove_selected_image_paints(doc[0], [[10, 10, 15, 15]]), [])
+            with patch.object(redact, 'ContentStream', side_effect=AssertionError('unnecessary parse')):
+                self.assertEqual(redact.remove_selected_image_paints(doc[0], [[10, 10, 15, 15]]), [])
 
     def test_image_removal_preserves_text_and_has_graphics_fast_path(self):
         with fitz.open(self.source) as doc:
@@ -343,7 +351,7 @@ class SpeedTests(unittest.TestCase):
             other.insert_image(rect, xref=xref)
             p = doc[0]
             text = p.get_text()
-            self.assertEqual(e.remove_selected_image_paints(p, [list(rect)]), [0])
+            self.assertEqual(redact.remove_selected_image_paints(p, [list(rect)]), [0])
             self.assertEqual(p.get_text(), text)
             self.assertEqual(len(doc[1].get_image_info()), 1)
         with fitz.open() as doc:
@@ -351,8 +359,8 @@ class SpeedTests(unittest.TestCase):
             p.draw_line((10, 100), (180, 100))
             expected = p.get_pixmap(dpi=200).samples
             p.insert_image(fitz.Rect(10, 10, 30, 30), pixmap=pix, keep_proportion=False)
-            with patch.object(e, '_LocatedContentStream', side_effect=AssertionError('unneeded full parser')):
-                self.assertEqual(e.remove_selected_image_paints(p, [[10, 10, 30, 30]]), [0])
+            with patch.object(redact, '_LocatedContentStream', side_effect=AssertionError('unneeded full parser')):
+                self.assertEqual(redact.remove_selected_image_paints(p, [[10, 10, 30, 30]]), [0])
             self.assertEqual(p.get_pixmap(dpi=200).samples, expected)
 
     def test_compact_drawings_same_candidates(self):
@@ -361,16 +369,18 @@ class SpeedTests(unittest.TestCase):
             p.draw_line((10, 150), (150, 150))
             for i in range(20):
                 p.draw_rect(fitz.Rect(10 + i * 3, 120, 11 + i * 3, 145), fill=(0, 0, 0))
-            self.assertEqual(e.barcode_rects(p, p.get_drawings()), e.barcode_rects(p, p.get_cdrawings()))
-            self.assertEqual(e.vector_qr_rects(p, p.get_drawings()), e.vector_qr_rects(p, p.get_cdrawings()))
+            self.assertEqual(graphics.barcode_rects(p, p.get_drawings()), graphics.barcode_rects(p, p.get_cdrawings()))
+            self.assertEqual(
+                graphics.vector_qr_rects(p, p.get_drawings()), graphics.vector_qr_rects(p, p.get_cdrawings())
+            )
 
     def test_cached_displaylist_matches_ink_regions(self):
         with fitz.open(self.source) as doc:
             p = doc[0]
             rects = [[20, 30, 100, 45]]
-            expected = e.expand_rects_with_pixel_ink(p, rects)
+            expected = signatures.expand_rects_with_pixel_ink(p, rects)
             with patch.object(fitz.Page, 'get_pixmap', side_effect=AssertionError('reparse')):
-                actual = e.expand_rects_with_pixel_ink(p, rects, _display_list=p.get_displaylist())
+                actual = signatures.expand_rects_with_pixel_ink(p, rects, _display_list=p.get_displaylist())
             self.assertEqual(expected, actual)
 
     def test_prerendered_png_does_not_decode_again(self):
@@ -391,14 +401,14 @@ class SpeedTests(unittest.TestCase):
             p.insert_image(fitz.Rect(10, 10, 30, 30), pixmap=pix)
             p.insert_image(fitz.Rect(100, 100, 160, 160), pixmap=pix)
             p.add_redact_annot(fitz.Rect(100, 100, 160, 160))
-            e.remove_selected_image_paints(p, [[10, 10, 30, 30]])
+            redact.remove_selected_image_paints(p, [[10, 10, 30, 30]])
             self.assertEqual(len(p.get_image_info()), 1)
             self.assertEqual(len(list(p.annots())), 1)
 
     def test_fast_preview_png_same_rgb(self):
         with fitz.open(self.source) as doc:
             pix = doc[0].get_pixmap(dpi=200, alpha=False)
-            e.save_preview(pix, self.root / 'fast.png')
+            render.save_preview(pix, self.root / 'fast.png')
             self.assertEqual(fitz.Pixmap(str(self.root / 'fast.png')).samples, pix.samples)
 
     def test_ocr_pipe_progress_before_exit_and_timeout(self):
@@ -432,7 +442,7 @@ class SpeedTests(unittest.TestCase):
             pix.clear_with(0)
             p.insert_image(fitz.Rect(10, 10, 30, 30), pixmap=pix)
             before = [doc.xref_stream(x) for x in p.get_contents()]
-            e.remove_selected_image_paints(p, [[10, 10, 30, 30]])
+            redact.remove_selected_image_paints(p, [[10, 10, 30, 30]])
             after = b'\n'.join(doc.xref_stream(x) for x in p.get_contents())
             for stream in before[:-1]:
                 self.assertIn(stream, after)
@@ -444,18 +454,18 @@ class SpeedTests(unittest.TestCase):
             p.add_redact_annot(fitz.Rect(15, 80, 250, 120))
             before = p.get_text()
             review = {'proposals': [], 'manual_rects': [[20, 30, 120, 45]], 'protected_rects': []}
-            e.apply_review_to_page(p, review, 1)
+            redact.apply_review_to_page(p, review, 1)
             self.assertEqual(p.get_text(), before)
             self.assertEqual(len(list(p.annots())), 1)
 
     def test_audit_cache_rejects_changed_selection(self):
         job = self.root / 'job'
-        data = e.prepare(self.source, job, case_xml_index=[])
+        data = pipeline.prepare(self.source, job, case_xml_index=[])
         cache = {}
-        e._write_export_pair(job, data, self.root / 'result.pdf', True, applied_pages=cache)
+        pdf_export._write_export_pair(job, data, self.root / 'result.pdf', True, applied_pages=cache)
         data['pages'][0]['manual_rects'] = [[10, 10, 15, 15]]
         with self.assertRaisesRegex(ValueError, 'snapshot'):
-            e.generate_audit_markdown(job, data, applied_pages=cache)
+            audit.generate_audit_markdown(job, data, applied_pages=cache)
 
     def test_duplicate_pixels_distinct_image_resources_are_both_removed(self):
         with fitz.open() as doc:
@@ -467,7 +477,7 @@ class SpeedTests(unittest.TestCase):
             doc.update_object(b, doc.xref_object(a))
             doc.update_stream(b, doc.xref_stream(a))
             p.insert_image(fitz.Rect(80, 80, 100, 100), xref=b)
-            removed = e.remove_selected_image_paints(p, [[10, 10, 30, 30], [80, 80, 100, 100]])
+            removed = redact.remove_selected_image_paints(p, [[10, 10, 30, 30], [80, 80, 100, 100]])
             self.assertEqual(removed, [0, 1])
             self.assertEqual(p.get_image_info(), [])
 
@@ -479,7 +489,7 @@ class SpeedTests(unittest.TestCase):
             original = doc.xref_stream(p.get_contents()[0])
             a = p.insert_image(fitz.Rect(10, 10, 30, 30), pixmap=pix)
             p.insert_image(fitz.Rect(80, 80, 100, 100), xref=a)
-            self.assertEqual(e.remove_selected_image_paints(p, [[10, 10, 30, 30]]), [0])
+            self.assertEqual(redact.remove_selected_image_paints(p, [[10, 10, 30, 30]]), [0])
             after = b'\n'.join(doc.xref_stream(x) for x in p.get_contents())
             self.assertIn(original, after)
             self.assertEqual(len(p.get_image_info()), 1)
@@ -492,8 +502,8 @@ class SpeedTests(unittest.TestCase):
             pix.clear_with(0)
             x = p.insert_image(fitz.Rect(10, 10, 30, 30), pixmap=pix)
             p.insert_image(fitz.Rect(80, 80, 100, 100), xref=x)
-            with patch.object(e, '_LocatedContentStream', side_effect=AssertionError('full parser')):
-                self.assertEqual(e.remove_selected_image_paints(p, [[10, 10, 30, 30]]), [0])
+            with patch.object(redact, '_LocatedContentStream', side_effect=AssertionError('full parser')):
+                self.assertEqual(redact.remove_selected_image_paints(p, [[10, 10, 30, 30]]), [0])
             self.assertEqual(len(p.get_image_info()), 1)
 
     def test_nested_form_image_is_not_falsely_reported_removed(self):
@@ -516,7 +526,7 @@ class SpeedTests(unittest.TestCase):
             doc.update_stream(stream, raw)
             p.set_contents(stream)
             self.assertEqual(len(p.get_image_info()), 2)
-            self.assertEqual(e.remove_selected_image_paints(p, [[10, 10, 30, 30], [80, 80, 100, 100]]), [0])
+            self.assertEqual(redact.remove_selected_image_paints(p, [[10, 10, 30, 30], [80, 80, 100, 100]]), [0])
             self.assertEqual(len(p.get_image_info()), 1)
 
     def test_graphics_scanner_ignores_operator_letters_inside_pdf_names(self):
@@ -535,16 +545,16 @@ class SpeedTests(unittest.TestCase):
             doc.update_stream(stream, raw)
             p.set_contents(stream)
             self.assertEqual([list(i['bbox']) for i in p.get_image_info()], [[50, 130, 70, 150], [0, 130, 20, 150]])
-            self.assertEqual(e.remove_selected_image_paints(p, [[0, 130, 20, 150]]), [0])
+            self.assertEqual(redact.remove_selected_image_paints(p, [[0, 130, 20, 150]]), [0])
             self.assertEqual([list(i['bbox']) for i in p.get_image_info()], [[50, 130, 70, 150]])
 
     def test_graphics_scanner_rejects_unknown_tokens(self):
         with fitz.open(self.source) as doc:
             for raw in (b'BX Strange.q EX', b'12bad', b'/Im 2 Do', b'/Im 2 cm', b'[0 1] Strange', b'Q', b'q'):
                 with self.subTest(raw=raw):
-                    self.assertIsNone(e._graphics_image_spans(doc[0], raw, [], [], set()))
+                    self.assertIsNone(redact._graphics_image_spans(doc[0], raw, [], [], set()))
             self.assertEqual(
-                e._graphics_image_spans(doc[0], b'q [0 1] 0 d 1 0 0 1 0 0 cm /Other \n Do Q', [], [], set()), []
+                redact._graphics_image_spans(doc[0], b'q [0 1] 0 d 1 0 0 1 0 0 cm /Other \n Do Q', [], [], set()), []
             )
 
     def test_audit_cache_rotations_match_recomputed_masks(self):
@@ -554,14 +564,14 @@ class SpeedTests(unittest.TestCase):
                 doc[0].set_rotation(angle)
                 doc.save(source)
             job = self.root / f'job{angle}'
-            data = e.prepare(source, job, case_xml_index=[])
+            data = pipeline.prepare(source, job, case_xml_index=[])
             data['pages'][0]['manual_rects'] = [[10, 10, 20, 20]]
             if data['pages'][0]['proposals']:
                 data['pages'][0]['proposals'][0]['selected'] = False
             cache = {}
-            e._write_export_pair(job, data, self.root / f'out{angle}.pdf', True, applied_pages=cache)
-            cached = e.generate_audit_markdown(job, data, applied_pages=cache).read_text(encoding='utf8')
-            recomputed = e.generate_audit_markdown(job, data).read_text(encoding='utf8')
+            pdf_export._write_export_pair(job, data, self.root / f'out{angle}.pdf', True, applied_pages=cache)
+            cached = audit.generate_audit_markdown(job, data, applied_pages=cache).read_text(encoding='utf8')
+            recomputed = audit.generate_audit_markdown(job, data).read_text(encoding='utf8')
             self.assertEqual(cached, recomputed)
 
     def test_overlapping_signature_removal_keeps_underlying_picture(self):
@@ -574,7 +584,7 @@ class SpeedTests(unittest.TestCase):
             sig = fitz.Pixmap(fitz.csRGB, fitz.IRect(0, 0, 20, 20), False)
             sig.clear_with(0)
             p.insert_image(fitz.Rect(80, 80, 100, 100), pixmap=sig)
-            self.assertEqual(e.remove_selected_image_paints(p, [[80, 80, 100, 100]]), [0])
+            self.assertEqual(redact.remove_selected_image_paints(p, [[80, 80, 100, 100]]), [0])
             self.assertEqual(p.get_pixmap(dpi=150).samples, expected)
 
     def test_inline_image_fallback_preserves_following_text_geometry(self):
@@ -588,7 +598,7 @@ class SpeedTests(unittest.TestCase):
                 stream, b'q 20 0 0 20 10 150 cm BI /W 1 /H 1 /BPC 8 /CS /RGB ID \x00\x00\x00 EI Q\n' + raw
             )
             p.set_contents(stream)
-            self.assertEqual(e.remove_selected_image_paints(p, [[10, 30, 30, 50]]), [0])
+            self.assertEqual(redact.remove_selected_image_paints(p, [[10, 30, 30, 50]]), [0])
             self.assertEqual(p.get_image_info(), [])
             self.assertEqual(p.get_text('words'), original)
 
@@ -642,7 +652,7 @@ class SpeedTests(unittest.TestCase):
                             'items': [('c', (r[0], r[1]), (r[2], r[1]), (r[0], r[3]), (r[2], r[3]))],
                         }
                     )
-            self.assertEqual(e.vector_qr_rects(page, shapes), [])
+            self.assertEqual(graphics.vector_qr_rects(page, shapes), [])
 
     def test_source_basename_overrides_private_path_identity(self):
         from hmu.detect.recognizers import extract_case_seeds
@@ -686,5 +696,5 @@ class SpeedTests(unittest.TestCase):
                 control.update_stream(ref, prefix + b'\n'.join(raw for x, raw in chunks if x not in selected_streams))
                 cp.set_contents(ref)
                 expected = cp.get_pixmap(dpi=200).samples
-                self.assertEqual(e.remove_selected_image_paints(p, rects), list(range(8)))
+                self.assertEqual(redact.remove_selected_image_paints(p, rects), list(range(8)))
                 self.assertEqual(p.get_pixmap(dpi=200).samples, expected)

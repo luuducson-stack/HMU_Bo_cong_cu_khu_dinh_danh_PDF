@@ -10,10 +10,11 @@ import shutil
 import time
 import unicodedata
 
-import engine
+from hmu.jobs import store
 from hmu import system
 from hmu.errors import vi_message
-from engine import export, save_json
+from hmu.jobs.store import save_json
+from hmu.pdf.export import export
 
 _WINDOWS_RESERVED_NAMES = {
     'CON',
@@ -313,10 +314,10 @@ def export_reviewed_folder(owner, destination, *, internal_root, progress_cb=Non
         indices.add(index)
         name = item.get('source_name', 'PDF đang mở')
         try:
-            review = engine.ensure_job(job)
+            review = store.ensure_job(job)
             name = item.get('source_name', review.get('original_name', review.get('source_file', name)))
             if not all(p['reviewed'] for p in review['pages']):
-                raise engine.ReviewError(
+                raise store.ReviewError(
                     'Cần duyệt tất cả trang trước khi xuất',
                     pages=[p['page'] for p in review['pages'] if not p['reviewed']],
                 )
@@ -354,7 +355,7 @@ def export_reviewed_folder(owner, destination, *, internal_root, progress_cb=Non
             folder_name = owner.name
     else:
         job, _ = approved[0]
-        review = engine.ensure_job(job)
+        review = store.ensure_job(job)
         if review.get('target_folder'):
             folder_name = Path(review['target_folder']).name
         elif review.get('source_path'):
@@ -381,7 +382,7 @@ def export_reviewed_folder(owner, destination, *, internal_root, progress_cb=Non
     try:
         for job, name in approved:
             out, qc = export(job, draft=False, output_path=staging / name, progress_cb=progress_cb)
-            if engine.sha(out) != qc['output_sha256']:
+            if store.sha(out) != qc['output_sha256']:
                 raise ValueError('Output hash mismatch')
             records.append(
                 dict(

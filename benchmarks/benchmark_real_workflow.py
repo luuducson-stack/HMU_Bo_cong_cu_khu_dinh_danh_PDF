@@ -14,19 +14,21 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 PRODUCT_ROOT = Path(__file__).resolve().parents[1]
-PRODUCT_HASHES = {
-    n: hashlib.sha256((PRODUCT_ROOT / n).read_bytes()).hexdigest()
-    for n in (
-        'engine.py',
+from hmu import fingerprint as code_fingerprint
+
+PRODUCT_HASHES = code_fingerprint.code_hashes(
+    (
+        'hmu/pdf/**/*.py',
+        'hmu/jobs/**/*.py',
+        'hmu/detect/**/*.py',
         'app.py',
-        'hmu/ocr/__init__.py',
-        'hmu/ocr/windows.py',
-        'hmu/detect/recognizers.py',
+        'hmu/ocr/**/*.py',
         'benchmarks/benchmark_real_workflow.py',
     )
-}
+)
 import app
-import engine
+import hmu
+from hmu.jobs import store
 from benchmark_workflow import TaskMemory
 
 
@@ -52,14 +54,14 @@ def run(source, root, review_job=None):
     source, root = Path(source), Path(root)
     if root.exists():
         raise ValueError('Use a new benchmark root')
-    source_hash = engine.sha(source)
+    source_hash = store.sha(source)
     hashes = dict(PRODUCT_HASHES)
-    if hashes != {n: engine.sha(PRODUCT_ROOT / n) for n in hashes}:
+    if hashes != {n: store.sha(PRODUCT_ROOT / n) for n in hashes}:
         raise ValueError('Product changed since benchmark import')
     reference = json.loads((Path(review_job) / 'review.json').read_text(encoding='utf8')) if review_job else None
     if reference and reference['source_sha256'] != source_hash:
         raise ValueError('Reference source differs')
-    if reference and reference.get('policy') != engine.POLICY:
+    if reference and reference.get('policy') != hmu.POLICY:
         raise ValueError('Reference policy differs')
     if reference and reference.get('dpi') != 200:
         raise ValueError('Reference DPI must be200')
@@ -97,7 +99,7 @@ def run(source, root, review_job=None):
             )
             data = state['review']
             job = next(root.glob('*/review'))
-            engine.save_json(job / 'automatic_review_private.json', data)
+            store.save_json(job / 'automatic_review_private.json', data)
             prepared = time.perf_counter()
             if reference:
                 if [(p['width'], p['height']) for p in data['pages']] != [
@@ -108,7 +110,7 @@ def run(source, root, review_job=None):
                 for p in data['pages']:
                     p['reviewed'] = False
                 data['revision'] += 1
-                engine.save_json(job / 'review.json', data)
+                store.save_json(job / 'review.json', data)
             # Applying a frozen reference stands in for human review and is outside both intervals.
             export_start = time.perf_counter()
             result = json.loads(
@@ -121,8 +123,8 @@ def run(source, root, review_job=None):
             )
             pdf = request('GET', '/download?job_id=' + data['job_id'])
             end = time.perf_counter()
-        assert engine.sha(source) == source_hash
-        assert hashes == {n: engine.sha(PRODUCT_ROOT / n) for n in hashes}, 'Product changed during benchmark'
+        assert store.sha(source) == source_hash
+        assert hashes == {n: store.sha(PRODUCT_ROOT / n) for n in hashes}, 'Product changed during benchmark'
         assert hashlib.sha256(pdf).hexdigest() == result['qc']['output_sha256']
         total = machine_seconds(prepared - start, end - export_start)
         return {

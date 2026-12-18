@@ -9,13 +9,26 @@ import unittest
 
 import fitz
 
-import engine
+from hmu.detect import pipeline
+from hmu.jobs import store
+from hmu.pdf import export as pdf_export
 from hmu.errors import record_error_event, vi_message
 from test_queue_qc_improvements import make_pdf
 
 VIETNAMESE = re.compile(r'[ạảãàáâầấẩẫậăằắẳẵặèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵđ]', re.I)
 SOURCES = (
-    'engine',
+    'hmu/pdf/text',
+    'hmu/pdf/render',
+    'hmu/pdf/watermark',
+    'hmu/pdf/redact',
+    'hmu/pdf/export',
+    'hmu/jobs/store',
+    'hmu/jobs/audit',
+    'hmu/detect/names',
+    'hmu/detect/signatures',
+    'hmu/detect/graphics',
+    'hmu/detect/proposals',
+    'hmu/detect/pipeline',
     'app',
     'batch',
     'delivery',
@@ -36,12 +49,12 @@ class LocatedExportErrors(unittest.TestCase):
 
     def test_clinical_overlap_names_page_region_code_and_file(self):
         job = self.root / 'job'
-        data = engine.prepare(make_pdf(self.root / 'src.pdf'), job, case_xml_index=[])
+        data = pipeline.prepare(make_pdf(self.root / 'src.pdf'), job, case_xml_index=[])
         data['pages'][0]['manual_rects'] = [[25, 105, 170, 125]]  # hand-drawn box over the ICD-10 code C34
         data['pages'][0]['reviewed'] = True
-        engine.save_json(job / 'review.json', data)
-        with self.assertRaises(engine.ReviewError) as caught:
-            engine.export(job)
+        store.save_json(job / 'review.json', data)
+        with self.assertRaises(store.ReviewError) as caught:
+            pdf_export.export(job)
         where = caught.exception.where
         self.assertEqual((where['page'], where['kind'], where['code'], where['file']), (1, 'MANUAL', 'C34', 'src.pdf'))
         message = vi_message(str(caught.exception), where)
@@ -56,9 +69,9 @@ class LocatedExportErrors(unittest.TestCase):
                 doc.new_page(width=300, height=200).insert_text((20, 40), 'Phieu kham')
             doc.save(pdf)
         job = self.root / 'job'
-        engine.prepare(pdf, job, case_xml_index=[])
-        with self.assertRaises(engine.ReviewError) as caught:
-            engine.export(job)
+        pipeline.prepare(pdf, job, case_xml_index=[])
+        with self.assertRaises(store.ReviewError) as caught:
+            pdf_export.export(job)
         self.assertEqual((caught.exception.where['pages'], caught.exception.where['file']), ([1, 2], 'two.pdf'))
         message = vi_message(str(caught.exception), caught.exception.where)
         for part in ('Chưa duyệt hết', '1, 2', 'bản nháp'):
@@ -155,12 +168,12 @@ class RecordedErrors(unittest.TestCase):
                 self.assertNotIn(english, text)
 
     def test_error_with_a_location_is_a_file_error_named_after_its_file(self):
-        error = engine.ReviewError('Review all pages, or export a draft for review', pages=[1, 2], file='a.pdf')
+        error = store.ReviewError('Review all pages, or export a draft for review', pages=[1, 2], file='a.pdf')
         record = record_error_event(None, error, stage='EXPORT')
         self.assertEqual((record['category'], record['source_file']), ('FILE_ERROR', 'a.pdf'))
 
     def test_record_carries_where_and_a_vietnamese_located_message(self):
-        error = engine.ReviewError(
+        error = store.ReviewError(
             'Clinical overlap on page 2; correct the selected region',
             page=2,
             kind='SIGNATURE_IMAGE',

@@ -18,7 +18,7 @@ import app
 import batch
 import batch_worker
 import delivery
-import engine
+from hmu.jobs import store
 import output_qc
 
 
@@ -219,7 +219,7 @@ class RealWorkspaceE2ETests(unittest.TestCase):
 
             # Approve all pages for the job so it meets QC requirements for release
             job_review_dir = Path(row['job_dir']) / 'review'
-            approved_state = engine.approve_all_pages(job_review_dir)
+            approved_state = store.approve_all_pages(job_review_dir)
 
             # Resolve any findings through the real HTTP API endpoint
             findings = res['verification'].get('findings', [])

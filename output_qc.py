@@ -11,7 +11,9 @@ import unicodedata
 
 import fitz
 from hmu.detect import page_rules
-import engine
+from hmu.detect import names as name_rules, proposals, signatures
+from hmu.jobs import store
+from hmu.pdf import render, text as pdf_text
 from hmu.detect import recognizers
 from hmu import fingerprint
 from hmu.ocr import ocr_pdf_pages, ocr_settings_fingerprint
@@ -130,7 +132,7 @@ def leaked_value_findings(review, maps):
         and page_rules.VAL.match(q.get('text', ''))
     }
     return [
-        _visible(pn, kind, value, engine.span_rects(chars, *m.span()), 'qc_leaked_value')
+        _visible(pn, kind, value, pdf_text.span_rects(chars, *m.span()), 'qc_leaked_value')
         for pn, (text, chars) in sorted(maps.items())
         for value, kind in sorted(values.items())
         # [^\W_] is any letter or digit: the value must not be part of a longer number or word.
@@ -170,7 +172,7 @@ def folder_name_findings(pn, text, chars, names):
     hits = {}
     for i, ((m, a), (n, b)) in enumerate(zip(words, words[1:])):
         if a[:1].isupper() and b[:1].isupper() and (fold(a), fold(b)) in pairs:
-            first, second = engine.span_rects(chars, *m.span()), engine.span_rects(chars, *n.span())
+            first, second = pdf_text.span_rects(chars, *m.span()), pdf_text.span_rects(chars, *n.span())
             if _neighbours(first, second):
                 hits.update({i: first, i + 1: second})
     return [
@@ -201,10 +203,10 @@ def verify_output(
     job = Path(job)
     pdf = Path(pdf)
     start = time.perf_counter()
-    review = engine.ensure_job(job)
+    review = store.ensure_job(job)
     if type(expected_revision) is not int or review['revision'] != expected_revision:
         raise ValueError('Review revision changed before verification')
-    digest = engine.sha(pdf)
+    digest = store.sha(pdf)
     fingerprint = verifier_fingerprint()
     review_hash = _review_digest(review)
     cache = job / 'output_verification_private.json'
@@ -223,10 +225,10 @@ def verify_output(
             return old
         if all(old.get(k) == v for k, v in identity.items() if k not in {'revision', 'review_sha256'}):
             current = json.loads((job / 'review.json').read_text(encoding='utf8'))
-            if _review_digest(current) != review_hash or engine.sha(pdf) != digest:
+            if _review_digest(current) != review_hash or store.sha(pdf) != digest:
                 raise ValueError('PDF or review changed')
             rebound = {**old, **identity, 'reused_ocr': True}
-            engine.save_json(cache, rebound)
+            store.save_json(cache, rebound)
             return rebound
     expected = len(review['pages'])
     findings = []
@@ -253,7 +255,7 @@ def verify_output(
     maps = {}
     if structural:
         with tempfile.TemporaryDirectory(prefix='verify_', dir=job) as temporary:
-            engine._render_scan_pages(pdf, pages, 200, temporary, max_workers=render_workers)
+            render._render_scan_pages(pdf, pages, 200, temporary, max_workers=render_workers)
             maps = ocr_pdf_pages(
                 pdf,
                 pages,
@@ -314,13 +316,13 @@ def verify_output(
                     if pixels.count(255) != len(pixels):
                         nonblank.add(pn)
                 if pn in maps and maps[pn][0].strip():
-                    column_findings[pn] = engine.signature_column_proposals(
+                    column_findings[pn] = signatures.signature_column_proposals(
                         *maps[pn], doc[pn - 1].rect, page=doc[pn - 1]
                     )
         unreadable = [pn for pn in pages if pn not in maps or (not maps[pn][0].strip() and pn in nonblank)]
         seeds = _seeds(review)
         texts = [maps.get(pn, ('', []))[0] for pn in pages]
-        validator = lambda index, f: engine.name_geometry_valid(f, maps.get(index + 1, ('', []))[1])
+        validator = lambda index, f: name_rules.name_geometry_valid(f, maps.get(index + 1, ('', []))[1])
         found, _ = recognizers.analyze_hmu_document(texts, external_seeds=seeds, _finding_validator=validator)
         for pn, fs in enumerate(found, 1):
             text, chars = maps.get(pn, ('', []))
@@ -338,8 +340,8 @@ def verify_output(
                         review_status='PENDING_REVIEW',
                     )
                 )
-            extra = engine.additional_findings(text, seeds)
-            engine._check_name_geometry(extra, lambda f: engine.name_geometry_valid(f, chars))
+            extra = proposals.additional_findings(text, seeds)
+            recognizers._check_name_geometry(extra, lambda f: name_rules.name_geometry_valid(f, chars))
             for f in fs + extra:
                 if f.entity_type not in PII_TYPES:
                     continue
@@ -348,7 +350,7 @@ def verify_output(
                         page=pn,
                         kind=f.entity_type,
                         text=f.text,
-                        rects=engine.span_rects(chars, f.start, f.end),
+                        rects=pdf_text.span_rects(chars, f.start, f.end),
                         score=f.score,
                         rule=f.rule,
                         reason='visible_output_candidate',
@@ -404,7 +406,7 @@ def verify_output(
         'scope': 'Visible PDF OCR plus source candidates; not exhaustive independent PII ground truth',
     }
     current = json.loads((job / 'review.json').read_text(encoding='utf8'))
-    if _review_digest(current) != review_hash or engine.sha(pdf) != digest:
+    if _review_digest(current) != review_hash or store.sha(pdf) != digest:
         raise ValueError('PDF or review revision changed during verification')
-    engine.save_json(cache, result)
+    store.save_json(cache, result)
     return result

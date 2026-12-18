@@ -12,7 +12,9 @@ import time
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import batch
 from hmu import system
-import engine
+import hmu
+from hmu import fingerprint as code_fingerprint
+from hmu.jobs import store
 
 
 def summarize(rows, seconds):
@@ -47,7 +49,7 @@ def run_batch_benchmark(manifest: Path, destination: Path, *, jobs: int, ocr_wor
         raise ValueError('Duplicate case IDs')
     sources = [Path(c['source_path_private']) for c in cases]
     for c, p in zip(cases, sources):
-        if engine.sha(p) != c['source_sha256']:
+        if store.sha(p) != c['source_sha256']:
             raise ValueError('Corpus hash changed')
     db = destination / 'queue.sqlite3'
     ids = batch.enqueue(db, sources)
@@ -79,18 +81,8 @@ def run_batch_benchmark(manifest: Path, destination: Path, *, jobs: int, ocr_wor
         'sample_count': len(samples),
         'max_sample_gap_seconds': max((b['seconds'] - a['seconds'] for a, b in zip(samples, samples[1:])), default=0),
         'disk_bytes': sum(p.stat().st_size for p in destination.rglob('*') if p.is_file()),
-        'policy': engine.POLICY,
-        'code_hashes': {
-            p.name: engine.sha(p)
-            for p in [
-                Path(batch.__file__),
-                Path(engine.__file__),
-                Path(__file__).parents[1] / 'batch_worker.py',
-                Path(__file__).parents[1] / 'output_qc.py',
-                Path(__file__).parents[1] / 'hmu' / 'ocr' / '__init__.py',
-                Path(__file__).parents[1] / 'hmu' / 'detect' / 'recognizers.py',
-            ]
-        },
+        'policy': hmu.POLICY,
+        'code_hashes': code_fingerprint.code_hashes(('batch.py',) + code_fingerprint.PROCESSING),
         'cases': [
             dict(
                 case_id=c['case_id'],
@@ -108,8 +100,8 @@ def run_batch_benchmark(manifest: Path, destination: Path, *, jobs: int, ocr_wor
         ],
         'scope': 'Fresh job cache; OS cache uncontrolled. Machine PASS is not independent ground truth or human release.',
     }
-    engine.save_json(destination / 'ram_samples.json', samples)
-    engine.save_json(destination / 'measurement.json', result)
+    store.save_json(destination / 'ram_samples.json', samples)
+    store.save_json(destination / 'measurement.json', result)
     return result
 
 

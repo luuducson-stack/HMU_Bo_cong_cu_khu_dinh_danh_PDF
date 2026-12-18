@@ -252,7 +252,8 @@ class AppTests(unittest.TestCase):
         self.assertFalse(Path(row['job_dir']).exists())
 
     def test_folder_release_route_exports_reviewed_and_lists_unreviewed_without_private_package_names(self):
-        import batch, batch_worker, engine
+        import batch, batch_worker
+        from hmu.jobs import store
         from unittest.mock import patch
 
         db = self.root / 'jobs' / 'batch' / 'queue.sqlite3'
@@ -270,7 +271,7 @@ class AppTests(unittest.TestCase):
                 result = batch_worker.process_job(row, ocr_workers=1, render_workers=1)
             batch.finish_worker(db, ident, result)
             if n == 0:
-                engine.approve_all_pages(Path(row['job_dir']) / 'review')
+                store.approve_all_pages(Path(row['job_dir']) / 'review')
             sources.append(source)
             ids.append(ident)
         body = {'paths': [str(sources[0].parent)], 'destination': str(self.root / 'hand_off')}
@@ -624,9 +625,9 @@ class AppTests(unittest.TestCase):
 
     def test_repeated_state_reads_do_not_revalidate_entire_pdf(self):
         from unittest.mock import patch
-        import engine
+        from hmu.jobs import store
 
-        with patch('engine.ensure_job', wraps=engine.ensure_job) as check:
+        with patch('hmu.jobs.store.ensure_job', wraps=store.ensure_job) as check:
             self.upload()
             for _ in range(5):
                 self.assertEqual(self.req('GET', '/state')[0], 200)
@@ -1423,14 +1424,14 @@ class AppTests(unittest.TestCase):
 
     def test_interrupted_folder_prepare_checkpoints_completed_files_and_resumes_without_reprocessing(self):
         from unittest.mock import patch
-        import engine
+        from hmu.detect import pipeline
 
         case_dir = self.root / 'ca_benh_3_files'
         case_dir.mkdir(exist_ok=True)
         for idx in range(1, 4):
             (case_dir / f'ho_so_{idx:02d}.pdf').write_bytes(self.pdf())
         prepared_calls = []
-        orig_prepare = engine.prepare
+        orig_prepare = pipeline.prepare
 
         def flaky_prepare(pdf_file, sub_job, *args, **kwargs):
             prepared_calls.append(Path(pdf_file).name)
@@ -1438,7 +1439,7 @@ class AppTests(unittest.TestCase):
                 raise RuntimeError('Terminal closed during file 3')
             return orig_prepare(pdf_file, sub_job, *args, **kwargs)
 
-        with patch('engine.prepare', side_effect=flaky_prepare):
+        with patch('hmu.detect.pipeline.prepare', side_effect=flaky_prepare):
             code, err_res = self.req('POST', '/open_path', {'path': str(case_dir), 'study_id': 'RESUME_CASE'})
             self.assertEqual(code, 400, err_res)
         # 2 files were prepared before crash; checkpoint manifest & last_session must exist
@@ -1455,7 +1456,7 @@ class AppTests(unittest.TestCase):
             resumed_calls.append(Path(pdf_file).name)
             return orig_prepare(pdf_file, sub_job, *args, **kwargs)
 
-        with patch('engine.prepare', side_effect=tracking_prepare):
+        with patch('hmu.detect.pipeline.prepare', side_effect=tracking_prepare):
             code, ok_res = self.req('POST', '/open_path', {'path': str(case_dir), 'study_id': 'RESUME_CASE'})
             self.assertEqual(code, 200, ok_res)
         self.assertEqual(resumed_calls, ['ho_so_03.pdf'])
@@ -1474,7 +1475,7 @@ class AppTests(unittest.TestCase):
         """
         import secrets, time, hashlib, sys
         from unittest.mock import patch
-        import engine
+        from hmu.detect import pipeline
 
         def log(msg):
             sys.stderr.write(f"\n[REAL-TEST-LOG] {msg}\n")
@@ -1524,7 +1525,7 @@ class AppTests(unittest.TestCase):
         # --- CHẶNG 2: NGẮT QUÃNG KHI ĐANG QUÉT ---
         log(f"[CHẶNG 2: NGẮT QUÃNG GIỮA CHỪNG KHI ĐANG QUÉT]")
         prepared_order = []
-        orig_prepare = engine.prepare
+        orig_prepare = pipeline.prepare
 
         def interrupted_prepare(pdf_file, sub_job, *args, **kwargs):
             pname = Path(pdf_file).name
@@ -1534,7 +1535,7 @@ class AppTests(unittest.TestCase):
                 raise RuntimeError(f"Terminal crash simulation on {pname}")
             return orig_prepare(pdf_file, sub_job, *args, **kwargs)
 
-        with patch('engine.prepare', side_effect=interrupted_prepare):
+        with patch('hmu.detect.pipeline.prepare', side_effect=interrupted_prepare):
             code, err_res = self.req(
                 'POST', '/open_path', {'path': str(case_dir), 'study_id': study_id, 'destination': str(dest_dir)}
             )
@@ -1561,7 +1562,7 @@ class AppTests(unittest.TestCase):
             resumed_order.append(pname)
             return orig_prepare(pdf_file, sub_job, *args, **kwargs)
 
-        with patch('engine.prepare', side_effect=tracking_prepare):
+        with patch('hmu.detect.pipeline.prepare', side_effect=tracking_prepare):
             code, ok_res = self.req(
                 'POST', '/open_path', {'path': str(case_dir), 'study_id': study_id, 'destination': str(dest_dir)}
             )
