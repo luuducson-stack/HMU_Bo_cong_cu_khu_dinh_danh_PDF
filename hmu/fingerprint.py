@@ -5,8 +5,17 @@ import hashlib
 from hmu import REPO_ROOT
 
 # Paths relative to the repo root, or globs such as 'dir/**/*.py'.
-PROCESSING = ('engine.py', 'deid_rules.py', 'hmu_recognizers.py', 'ocr_helper.py', 'output_qc.py', 'batch_worker.py')
-VERIFIER = ('output_qc.py', 'engine.py', 'deid_rules.py', 'hmu_recognizers.py', 'ocr_helper.py')
+# hmu/__init__.py sets the PyMuPDF glyph-height option that all text geometry depends on.
+PROCESSING = (
+    'hmu/__init__.py',
+    'engine.py',
+    'deid_rules.py',
+    'hmu_recognizers.py',
+    'ocr_helper.py',
+    'output_qc.py',
+    'batch_worker.py',
+)
+VERIFIER = ('hmu/__init__.py', 'output_qc.py', 'engine.py', 'deid_rules.py', 'hmu_recognizers.py', 'ocr_helper.py')
 RULES = ('deid_rules.py',)
 
 

@@ -198,7 +198,7 @@ Không dùng `psutil`: thêm một phụ thuộc cho vài chục dòng đọc `/
 
 ## 9. Fingerprint
 
-- `processing_fingerprint`: `source_sha256`, `POLICY`, và băm từng file `.py` (khóa là đường dẫn tương đối dạng posix, sắp xếp) trong `hmu/detect/`, `hmu/pdf/`, `hmu/ocr/`, `hmu/jobs/`, `hmu/qc.py`, `hmu/batch/worker.py`.
+- `processing_fingerprint`: `source_sha256`, `POLICY`, và băm từng file `.py` (khóa là đường dẫn tương đối dạng posix, sắp xếp) trong `hmu/detect/`, `hmu/pdf/`, `hmu/ocr/`, `hmu/jobs/`, `hmu/qc.py`, `hmu/batch/worker.py`, và `hmu/__init__.py` (chứa thiết lập `fitz.TOOLS.set_small_glyph_heights` mà mọi hình học chữ phụ thuộc).
 - `verifier_fingerprint`: như trên trừ `batch/worker.py`, cộng `ocr_settings_fingerprint()`.
 - Băm "quy tắc" cho cache giá trị theo folder (`batch_worker.py:59`) đổi sang `hmu/detect/page_rules.py`.
 - Kiểm "mã đổi trong lúc chạy job" (`batch_worker.py:167`) dùng cùng danh sách.

@@ -342,7 +342,7 @@ Quy tắc chung cho Task 5–13:
 
 - [ ] **Step 1: Test đỏ** thêm vào `tests/test_architecture.py`:
   - `test_root_python_files_are_app_and_stubs`: tập `*.py` ở gốc = `{'app.py'} ∪ {f'{s}.py' for s in STUBS}`, với `STUBS` đủ 12 tên: `error_pipeline, batch_runtime, ocr_helper, hmu_recognizers, deid_rules, engine, output_qc, batch, batch_worker, delivery, case_approval, updater`.
-  - `test_processing_fingerprint_covers_all_detection_code`: tập khóa `code_hashes(PROCESSING)` = mọi `.py` dưới `hmu/detect`, `hmu/pdf`, `hmu/ocr`, `hmu/jobs` + `hmu/qc.py` + `hmu/batch/worker.py`; `VERIFIER` = như trên trừ `hmu/batch/worker.py`.
+  - `test_processing_fingerprint_covers_all_detection_code`: tập khóa `code_hashes(PROCESSING)` = mọi `.py` dưới `hmu/detect`, `hmu/pdf`, `hmu/ocr`, `hmu/jobs` + `hmu/qc.py` + `hmu/batch/worker.py` + `hmu/__init__.py` (chứa thiết lập `fitz.TOOLS` mà mọi hình học chữ phụ thuộc); `VERIFIER` = như trên trừ `hmu/batch/worker.py`.
 - [ ] **Step 2:** FAIL → chuyển 3 file, sửa import, đặt `PROCESSING`/`VERIFIER` dạng glob cuối cùng.
 - [ ] **Step 3:** G1–G7.
 - [ ] **Step 4: Commit** `refactor: delivery, case approval and updater into hmu; root keeps app.py and stubs`

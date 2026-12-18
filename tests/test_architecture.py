@@ -124,6 +124,8 @@ class ArchitectureTests(unittest.TestCase):
                 with self.subTest(f'{label}: {rel}'):
                     text = (REPO_ROOT / rel).read_text(encoding='utf8')
                     self.assertFalse(text.startswith('raise ImportError'), 'a stub is not code')
+        for label in ('PROCESSING', 'VERIFIER'):
+            self.assertIn('hmu/__init__.py', fingerprint.code_hashes(getattr(fingerprint, label)), label)
         found = fingerprint.code_hashes(('hmu/**/*.py',))  # glob form, used once files move into hmu/
         self.assertIn('hmu/fingerprint.py', found)
         self.assertEqual(list(found), sorted(found))
