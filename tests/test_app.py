@@ -237,7 +237,7 @@ class AppTests(unittest.TestCase):
         db = self.root / 'jobs' / 'batch' / 'queue.sqlite3'
         ident = batch.enqueue(db, [source])[0]
         row = batch.claim_next(db)
-        with patch('output_qc.ocr_pdf_pages', return_value={1: ('Clinical stable', [])}):
+        with patch('hmu.qc.ocr_pdf_pages', return_value={1: ('Clinical stable', [])}):
             result = batch_worker.process_job(row, ocr_workers=1, render_workers=1)
         batch.finish_worker(db, ident, result)
         self.assertEqual(self.req('POST', '/batch/open_job', {'queue_id': ident})[0], 200)
@@ -267,7 +267,7 @@ class AppTests(unittest.TestCase):
                 doc.save(source)
             ident = batch.enqueue(db, [source])[0]
             row = batch.claim_next(db)
-            with patch('output_qc.ocr_pdf_pages', return_value={1: ('Clinical stable', [])}):
+            with patch('hmu.qc.ocr_pdf_pages', return_value={1: ('Clinical stable', [])}):
                 result = batch_worker.process_job(row, ocr_workers=1, render_workers=1)
             batch.finish_worker(db, ident, result)
             if n == 0:
@@ -324,7 +324,7 @@ class AppTests(unittest.TestCase):
         db = self.root / 'jobs' / 'batch' / 'queue.sqlite3'
         ids = batch.enqueue(db, sources)
         row = batch.claim_next(db)
-        with patch('output_qc.ocr_pdf_pages', return_value={1: ('Clinical stable', [])}):
+        with patch('hmu.qc.ocr_pdf_pages', return_value={1: ('Clinical stable', [])}):
             result = batch_worker.process_job(row, ocr_workers=1, render_workers=1)
         batch.set_stage_result(db, ids[0], expected_state='PREPARING', result=result)
         batch.claim_next(db)
@@ -366,7 +366,7 @@ class AppTests(unittest.TestCase):
         db = self.root / 'jobs' / 'batch' / 'queue.sqlite3'
         ident = batch.enqueue(db, [source])[0]
         row = batch.claim_next(db)
-        with patch('output_qc.ocr_pdf_pages', return_value={1: ('Clinical stable', [])}):
+        with patch('hmu.qc.ocr_pdf_pages', return_value={1: ('Clinical stable', [])}):
             result = batch_worker.process_job(row, ocr_workers=1, render_workers=1)
         batch.set_stage_result(db, ident, expected_state='PREPARING', result=result)
         code, state = self.req('POST', '/batch/open_job', {'queue_id': ident})
@@ -1298,7 +1298,7 @@ class AppTests(unittest.TestCase):
         ids = batch.enqueue(db, [s1, s2])
         r1 = batch.claim_next(db)
         r2 = batch.claim_next(db)
-        with patch('output_qc.ocr_pdf_pages', return_value={1: ('Clinical stable', [])}):
+        with patch('hmu.qc.ocr_pdf_pages', return_value={1: ('Clinical stable', [])}):
             res1 = batch_worker.process_job(r1, ocr_workers=1, render_workers=1)
         batch.set_stage_result(
             db, ids[0], expected_state='PREPARING', result={'state': 'FAILED', 'error': 'Export verify failed'}

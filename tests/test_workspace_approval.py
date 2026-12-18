@@ -177,7 +177,7 @@ class WorkspaceIssuesTests(WorkspaceFixture):
 
     def forget_scan_rules(self, ident):
         """As if prepared before the scan rules (dot18): the page has no scan_mode; QC still matches the review."""
-        from output_qc import content_digest
+        from hmu.qc import content_digest
 
         review = store.ensure_job(self.review_dir(ident))
         for page in review['pages']:
@@ -379,7 +379,7 @@ class ApproveWorkspaceTests(WorkspaceFixture):
         ocr = {pn: ('Clinical C34 / Glucose 5.2', []) for pn in (1, 2)}
 
         def run():
-            with patch('output_qc.ocr_pdf_pages', return_value=ocr):
+            with patch('hmu.qc.ocr_pdf_pages', return_value=ocr):
                 batch.finish_worker(
                     self.db, ident, batch_worker.process_job(batch.claim_next(self.db), ocr_workers=1, render_workers=1)
                 )

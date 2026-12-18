@@ -380,7 +380,7 @@ class BatchTests(unittest.TestCase):
         for ident, text in [(ids[0], "Benh nhan so 1"), (ids[1], "Benh nhan so 2")]:
             row = self.batch.claim_next(self.db)
             self.assertEqual(row['id'], ident)
-            with patch('output_qc.ocr_pdf_pages', return_value={1: (text, [])}):
+            with patch('hmu.qc.ocr_pdf_pages', return_value={1: (text, [])}):
                 res = batch_worker.process_job(row, ocr_workers=1, render_workers=1)
             self.batch.finish_worker(self.db, ident, res)
             store.approve_all_pages(Path(row['job_dir']) / 'review')

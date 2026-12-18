@@ -1214,7 +1214,7 @@ def create_server(root: Path, active: Path | None = None, port: int = 0, repo_di
                         else:
                             save_session()
                         if active_queue_id:
-                            from output_qc import content_digest
+                            from hmu.qc import content_digest
 
                             row = batch.get_job(batch_db, active_queue_id)
                             # Only page-reviewed flags/notes changed on a delivered file: its output is still valid, keep it delivered.

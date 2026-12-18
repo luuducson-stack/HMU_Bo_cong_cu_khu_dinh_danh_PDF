@@ -190,7 +190,7 @@ class ScanWorkspaceTests(WorkspaceFixture):
         review = store.ensure_job(self.review_dir(ident))
         del review['pages'][0]['scan_mode']
         store.save_json(path, review)
-        from output_qc import content_digest
+        from hmu.qc import content_digest
 
         self.block(ident, findings=[], content_sha256=content_digest(review))  # an old job's QC matched its review
         self.assertEqual((self.entry(ident)['category'], self.entry(ident)['scan_pages']), ('NEEDS_EYE', [1]))

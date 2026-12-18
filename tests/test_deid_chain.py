@@ -821,7 +821,8 @@ class TextRuleTests(unittest.TestCase):
         self.assertEqual(values, {'MEDICAL_RECORD_ID': ['HS-2026-77'], 'PATIENT_ID': []})  # caller's dict untouched
 
 
-import batch, batch_worker, output_qc
+import batch, batch_worker
+from hmu import qc as output_qc
 import hmu
 from hmu.detect import names, pipeline
 from hmu.jobs import store
@@ -980,7 +981,7 @@ class EngineIntegrationTests(unittest.TestCase):
             self.assertLess(
                 max(final[0].get_pixmap(clip=fitz.Rect(rect) + (5, 5, -5, -5), colorspace=fitz.csGRAY).samples), 120
             )
-        with patch('output_qc.ocr_pdf_pages', return_value={1: ('', [])}):
+        with patch('hmu.qc.ocr_pdf_pages', return_value={1: ('', [])}):
             qc = output_qc.verify_output(
                 self.root / 'job', Path(out), expected_revision=data['revision'], ocr_workers=1
             )
@@ -1320,7 +1321,7 @@ class QcTests(unittest.TestCase):
         return src, job, data, pdf
 
     def verify(self, job, pdf, data, maps=None):
-        with patch('output_qc.ocr_pdf_pages', return_value=maps or {1: ('', [])}):
+        with patch('hmu.qc.ocr_pdf_pages', return_value=maps or {1: ('', [])}):
             return output_qc.verify_output(job, pdf, expected_revision=data['revision'], ocr_workers=1)
 
     def test_verify_reports_leaked_values_and_folder_names(self):

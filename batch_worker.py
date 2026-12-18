@@ -127,7 +127,7 @@ def _process_job(row, *, ocr_workers, render_workers):
     from hmu.detect import pipeline, proposals
     from hmu.jobs import store
     from hmu.pdf import export as pdf_export
-    from output_qc import verify_output, content_digest
+    from hmu.qc import verify_output, content_digest
 
     root = Path(row['job_dir'])
     root.mkdir(parents=True, exist_ok=True)

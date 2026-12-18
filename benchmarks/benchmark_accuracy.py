@@ -6,7 +6,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import fitz
-from output_qc import _covered
+from hmu.qc import _covered
 
 
 def evaluate_regions(labels, predictions):

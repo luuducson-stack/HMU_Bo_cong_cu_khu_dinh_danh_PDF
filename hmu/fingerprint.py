@@ -12,12 +12,12 @@ PROCESSING = (
     'hmu/jobs/**/*.py',
     'hmu/detect/**/*.py',
     'hmu/ocr/**/*.py',
-    'output_qc.py',
+    'hmu/qc.py',
     'batch_worker.py',
 )
 VERIFIER = (
     'hmu/__init__.py',
-    'output_qc.py',
+    'hmu/qc.py',
     'hmu/pdf/**/*.py',
     'hmu/jobs/**/*.py',
     'hmu/detect/**/*.py',

@@ -196,7 +196,7 @@ class CaseApprovalTests(unittest.TestCase):
         db = self.root / 'jobs' / 'batch' / 'queue.sqlite3'
         ident = batch.enqueue(db, [source])[0]
         row = batch.claim_next(db)
-        with patch('output_qc.ocr_pdf_pages', return_value={1: ('Clinical stable', [])}):
+        with patch('hmu.qc.ocr_pdf_pages', return_value={1: ('Clinical stable', [])}):
             result = batch_worker.process_job(row, ocr_workers=1, render_workers=1)
         batch.set_stage_result(db, ident, expected_state='PREPARING', result=result)
         code, state = self.req('POST', '/batch/open_job', {'queue_id': ident})

@@ -32,7 +32,7 @@ SOURCES = (
     'app',
     'batch',
     'delivery',
-    'output_qc',
+    'hmu/qc',
     'hmu/ocr/__init__',
     'hmu/ocr/windows',
     'batch_worker',

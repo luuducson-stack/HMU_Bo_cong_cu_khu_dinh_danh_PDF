@@ -94,10 +94,10 @@ class OutputQcTests(unittest.TestCase):
         self.assertEqual(report['unreadable_pages'], [1])
 
     def setUp(self):
-        self.assertIsNotNone(importlib.util.find_spec('output_qc'), 'Final PDF verifier is missing')
-        import output_qc
+        self.assertIsNotNone(importlib.util.find_spec('hmu.qc'), 'Final PDF verifier is missing')
+        from hmu import qc
 
-        self.qc = output_qc
+        self.qc = qc
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)

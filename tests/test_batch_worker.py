@@ -29,7 +29,7 @@ class WorkerTests(unittest.TestCase):
         self.row = batch.claim_next(self.db)
 
     def test_worker_exports_individual_draft_without_waiting_for_human(self):
-        with patch('output_qc.ocr_pdf_pages', return_value={1: ('Clinical stable glucose 5.2', [])}):
+        with patch('hmu.qc.ocr_pdf_pages', return_value={1: ('Clinical stable glucose 5.2', [])}):
             result = self.worker.process_job(self.row, ocr_workers=1, render_workers=1)
         self.assertEqual(result['state'], 'NEEDS_REVIEW')
         self.assertTrue(Path(result['output']).is_file())
@@ -39,7 +39,7 @@ class WorkerTests(unittest.TestCase):
         self.assertGreater(result['machine_seconds'], 0)
 
     def test_resume_uses_complete_prepare_checkpoint(self):
-        with patch('output_qc.ocr_pdf_pages', return_value={1: ('Clinical stable glucose 5.2', [])}):
+        with patch('hmu.qc.ocr_pdf_pages', return_value={1: ('Clinical stable glucose 5.2', [])}):
             first = self.worker.process_job(self.row, ocr_workers=1, render_workers=1)
         with patch('hmu.detect.pipeline.prepare', side_effect=AssertionError('valid prepare must not run twice')):
             second = self.worker.process_job(self.row, ocr_workers=1, render_workers=1)
@@ -47,7 +47,7 @@ class WorkerTests(unittest.TestCase):
         self.assertEqual(first['verification']['pdf_sha256'], second['verification']['pdf_sha256'])
 
     def completed(self):
-        with patch('output_qc.ocr_pdf_pages', return_value={1: ('Clinical stable glucose 5.2', [])}):
+        with patch('hmu.qc.ocr_pdf_pages', return_value={1: ('Clinical stable glucose 5.2', [])}):
             result = self.worker.process_job(self.row, ocr_workers=1, render_workers=1)
         batch.set_stage_result(self.db, self.ident, expected_state='PREPARING', result=result)
         return result, Path(self.row['job_dir']) / 'review'
@@ -108,7 +108,7 @@ class WorkerTests(unittest.TestCase):
         root = Path(self.row['job_dir'])
         root.mkdir(parents=True)
         store.save_json(root / 'request_a1.json', dict(job=self.row))
-        with patch('output_qc.ocr_pdf_pages', return_value={1: ('Clinical stable glucose 5.2', [])}):
+        with patch('hmu.qc.ocr_pdf_pages', return_value={1: ('Clinical stable glucose 5.2', [])}):
             self.worker.process_job(self.row, ocr_workers=1, render_workers=1)
         batch.recover_queue(self.db)
         self.assertEqual(batch.get_job(self.db, self.ident)['state'], 'NEEDS_REVIEW')
@@ -131,7 +131,7 @@ class WorkerTests(unittest.TestCase):
         self.assertEqual(store.ensure_job(job)['pages'][0]['manual_rects'], [[5, 5, 15, 15]])
 
     def test_unresolved_warning_blocks_release_until_explicit_adjudication(self):
-        import output_qc
+        from hmu import qc
         from hmu.jobs import store
 
         result, job = self.completed()

@@ -19,7 +19,7 @@ import batch
 import batch_worker
 import delivery
 from hmu.jobs import store
-import output_qc
+from hmu import qc
 
 
 class RealWorkspaceE2ETests(unittest.TestCase):

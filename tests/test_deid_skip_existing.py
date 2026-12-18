@@ -451,7 +451,7 @@ class SkipExistingHttpTests(unittest.TestCase):
 
     def process_all(self):
         while row := batch.claim_next(self.db):
-            with patch('output_qc.ocr_pdf_pages', return_value={1: ('Clinical C34 / Glucose 5.2', [])}):
+            with patch('hmu.qc.ocr_pdf_pages', return_value={1: ('Clinical C34 / Glucose 5.2', [])}):
                 res = batch_worker.process_job(row, ocr_workers=1, render_workers=1)
             batch.finish_worker(self.db, row['id'], res)
             store.approve_all_pages(Path(row['job_dir']) / 'review')

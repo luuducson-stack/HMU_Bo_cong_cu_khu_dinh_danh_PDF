@@ -53,7 +53,7 @@ class Fixture(unittest.TestCase):
         return ident, batch.claim_next(self.db)
 
     def process(self, row, ocr_text='Clinical C34 / Glucose 5.2'):
-        with patch('output_qc.ocr_pdf_pages', return_value={1: (ocr_text, [])}):
+        with patch('hmu.qc.ocr_pdf_pages', return_value={1: (ocr_text, [])}):
             return batch_worker.process_job(row, ocr_workers=1, render_workers=1)
 
 
@@ -202,7 +202,7 @@ class QcFeedbackTests(Fixture):
         _, row = self.enqueue_and_claim(source)
         with fitz.open(make_pdf(self.root / 'ocr_view.pdf', 'Dia chi: Xa Phu, Ha Noi')) as doc:
             native = pdf_text.char_map(doc[0])
-        with patch('output_qc.ocr_pdf_pages', return_value={1: native}):
+        with patch('hmu.qc.ocr_pdf_pages', return_value={1: native}):
             result = batch_worker.process_job(row, ocr_workers=1, render_workers=1)
         self.assertTrue(
             result['qc_feedback'], 'a labelled address still readable on the output must trigger one fix-up pass'
@@ -221,7 +221,7 @@ class QcFeedbackTests(Fixture):
                 doc.save(pdf)
             with fitz.open(pdf) as doc:
                 views.append({1: pdf_text.char_map(doc[0])})
-        with patch('output_qc.ocr_pdf_pages', side_effect=[views[0], views[1], views[1], views[1]]) as ocr:
+        with patch('hmu.qc.ocr_pdf_pages', side_effect=[views[0], views[1], views[1], views[1]]) as ocr:
             result = batch_worker.process_job(row, ocr_workers=1, render_workers=1)
         self.assertEqual(len(result['qc_feedback']), 2, 'a value that shows up again elsewhere needs a second pass')
         self.assertEqual(ocr.call_count, 3, 'verify, fix-up verify, second fix-up verify: never a third pass')

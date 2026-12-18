@@ -397,7 +397,7 @@ def resume_queue(db_path: Path) -> None:
 def recover_queue(db_path: Path) -> dict:
     # Caller owns the coordinator lock: no live worker may still publish here.
     from hmu.jobs import store
-    from output_qc import content_digest, verifier_fingerprint
+    from hmu.qc import content_digest, verifier_fingerprint
 
     counts = {'requeued': 0, 'reconciled': 0}
     for row in list_jobs(db_path, details=False):
@@ -880,7 +880,7 @@ class StaleOutput(ValueError):
 
 def current_verification(row, expected_revision):
     from hmu.jobs import store
-    from output_qc import content_digest, verifier_fingerprint
+    from hmu.qc import content_digest, verifier_fingerprint
 
     job = Path(row['job_dir']) / 'review'
     review = store.ensure_job(job)
