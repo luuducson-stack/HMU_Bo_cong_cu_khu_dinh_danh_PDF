@@ -11,7 +11,7 @@ from engine import (
     export_case,
     approve_all_pages,
 )
-from ocr_helper import ocr_pdf_pages
+from hmu.ocr import ocr_pdf_pages
 
 
 class WorkflowTests(unittest.TestCase):

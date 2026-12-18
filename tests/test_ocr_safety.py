@@ -4,7 +4,8 @@ import subprocess
 from pathlib import Path
 import fitz
 from unittest.mock import patch
-import ocr_helper as ocr
+from hmu import ocr
+from hmu.ocr import windows as ocr_windows
 
 
 class OcrSafetyTests(unittest.TestCase):
@@ -74,7 +75,9 @@ class OcrSafetyTests(unittest.TestCase):
         with (
             patch.object(ocr.platform, 'platform', return_value='Windows-test'),
             patch.object(
-                ocr.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0, 'en-US\n4096\n', '')
+                ocr_windows.subprocess,
+                'run',
+                return_value=subprocess.CompletedProcess([], 0, 'en-US\n4096\n', ''),
             ) as run,
         ):
             first = ocr.ocr_settings_fingerprint()
@@ -84,7 +87,9 @@ class OcrSafetyTests(unittest.TestCase):
         ocr.ocr_settings_fingerprint.cache_clear()
         with (
             patch.object(ocr.platform, 'platform', return_value='Windows-test'),
-            patch.object(ocr.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0, 'vi-VN\n4096\n', '')),
+            patch.object(
+                ocr_windows.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0, 'vi-VN\n4096\n', '')
+            ),
         ):
             self.assertNotEqual(first, ocr.ocr_settings_fingerprint())
         ocr.ocr_settings_fingerprint.cache_clear()

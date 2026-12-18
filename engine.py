@@ -31,7 +31,7 @@ from hmu_recognizers import (
     _SIG_HEADING,
     _HEADING,
 )
-from ocr_helper import ocr_pdf_pages, ocr_pdf_regions, ocr_settings_fingerprint
+from hmu.ocr import ocr_pdf_pages, ocr_pdf_regions, ocr_settings_fingerprint
 import deid_rules
 from hmu import VERSION, POLICY
 

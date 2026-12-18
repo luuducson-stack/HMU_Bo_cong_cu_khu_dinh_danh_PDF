@@ -5,7 +5,8 @@ from pathlib import Path
 from unittest.mock import patch
 import fitz
 import engine as e
-import ocr_helper
+from hmu import ocr
+from hmu.ocr import windows as ocr_windows
 
 
 class SpeedTests(unittest.TestCase):
@@ -378,7 +379,7 @@ class SpeedTests(unittest.TestCase):
         with fitz.open(self.source) as doc:
             doc[0].get_pixmap(dpi=200).save(images / '1.png')
         with patch.object(fitz, 'Pixmap', side_effect=AssertionError('redundant decode')):
-            maps = ocr_helper.ocr_pdf_pages(self.source, [1], pre_rendered_dir=images)
+            maps = ocr.ocr_pdf_pages(self.source, [1], pre_rendered_dir=images)
         self.assertIn(1, maps)
         self.assertTrue(maps[1][0].strip())
 
@@ -410,7 +411,7 @@ class SpeedTests(unittest.TestCase):
             stderr=subprocess.PIPE,
             text=True,
         ) as proc:
-            ocr_helper._read_ocr_process(proc, 5, lambda line: seen.append((line, proc.poll())))
+            ocr_windows._read_ocr_process(proc, 5, lambda line: seen.append((line, proc.poll())))
         self.assertTrue(seen)
         self.assertIsNone(seen[0][1])
         with subprocess.Popen(
@@ -420,7 +421,7 @@ class SpeedTests(unittest.TestCase):
             text=True,
         ) as proc:
             with self.assertRaises(RuntimeError):
-                ocr_helper._read_ocr_process(proc, 0.1, lambda line: None)
+                ocr_windows._read_ocr_process(proc, 0.1, lambda line: None)
             self.assertIsNotNone(proc.poll())
 
     def test_image_removal_preserves_original_vector_stream_bytes(self):
@@ -604,16 +605,16 @@ class SpeedTests(unittest.TestCase):
             text=True,
         ) as proc:
             with self.assertRaisesRegex(ValueError, 'callback'):
-                ocr_helper._read_ocr_process(proc, 5, fail)
+                ocr_windows._read_ocr_process(proc, 5, fail)
             self.assertIsNotNone(proc.poll())
 
     def test_invalid_prerender_png_rejected_before_ocr(self):
         images = self.root / 'images'
         images.mkdir()
         (images / '1.png').write_bytes(b'not a png')
-        with patch.object(ocr_helper.subprocess, 'Popen', side_effect=AssertionError('must not launch')):
+        with patch.object(ocr_windows.subprocess, 'Popen', side_effect=AssertionError('must not launch')):
             with self.assertRaisesRegex(ValueError, 'PNG'):
-                ocr_helper.ocr_pdf_pages(self.source, [1], pre_rendered_dir=images)
+                ocr.ocr_pdf_pages(self.source, [1], pre_rendered_dir=images)
 
     def test_filename_seed_rejects_paths_and_normalizes_unicode(self):
         from hmu_recognizers import extract_case_seeds

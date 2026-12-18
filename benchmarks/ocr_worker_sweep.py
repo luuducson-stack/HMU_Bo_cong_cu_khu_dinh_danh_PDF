@@ -5,7 +5,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from benchmark_workflow import build_pdf, TaskMemory
-from ocr_helper import ocr_pdf_pages
+from hmu import fingerprint as code_fingerprint
+from hmu.ocr import ocr_pdf_pages
 
 out = {}
 pages = int(sys.argv[2]) if len(sys.argv) > 2 else 10
@@ -19,9 +20,7 @@ with tempfile.TemporaryDirectory(prefix='hmu_worker_') as td:
     with fitz.open(p) as doc:
         assert len(doc) == pages, 'Page count differs'
     pre_rendered = Path(sys.argv[6]) if len(sys.argv) > 6 else None
-    out['ocr_helper_sha256'] = hashlib.sha256(
-        (Path(__file__).resolve().parents[1] / 'ocr_helper.py').read_bytes()
-    ).hexdigest()
+    out['ocr_code_sha256'] = code_fingerprint.code_hashes(('hmu/ocr/**/*.py',))
     out['corpus_sha256'] = hashlib.sha256(p.read_bytes()).hexdigest()
     expected = None
     for count in [int(n) for n in sys.argv[4].split(',')] if len(sys.argv) > 4 else [1, 2, 4, 6]:

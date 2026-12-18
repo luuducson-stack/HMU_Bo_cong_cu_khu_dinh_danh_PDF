@@ -13,28 +13,26 @@ import threading
 import time
 import traceback
 
+from hmu import REPO_ROOT
+
 CATEGORY_FILE_ERROR = "FILE_ERROR"
 CATEGORY_CODE_ERROR = "CODE_ERROR"
 CATEGORY_CONFLICT_ERROR = "CONFLICT_ERROR"
 
-_PROJECT_FILES = {
-    'app.py',
-    'batch.py',
-    'batch_worker.py',
-    'windows.py',
-    'delivery.py',
-    'engine.py',
-    'hmu_recognizers.py',
-    'ocr_helper.py',
-    'output_qc.py',
-    'errors.py',
-}
+_VENV = REPO_ROOT / '.venv'
 
 _REPORT_LOCK = threading.Lock()
 
 
 def iso_now() -> str:
     return datetime.now().astimezone().isoformat()
+
+
+def _is_project_frame(filename: str) -> bool:
+    if filename.startswith('<'):  # exec/eval/frozen code has no file
+        return False
+    path = Path(filename).resolve()
+    return path.is_relative_to(REPO_ROOT) and not path.is_relative_to(_VENV)
 
 
 def extract_code_location(exc: BaseException) -> dict | None:
@@ -54,7 +52,7 @@ def extract_code_location(exc: BaseException) -> dict | None:
             continue
         if 'site-packages' in frame.filename:
             continue
-        if fname in _PROJECT_FILES or fname.startswith('test_'):
+        if _is_project_frame(frame.filename) or fname.startswith('test_'):
             chosen = frame
             break
 

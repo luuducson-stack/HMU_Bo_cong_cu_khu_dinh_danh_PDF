@@ -14,7 +14,7 @@ import deid_rules
 import engine
 import hmu_recognizers as recognizers
 from hmu import fingerprint
-from ocr_helper import ocr_pdf_pages, ocr_settings_fingerprint
+from hmu.ocr import ocr_pdf_pages, ocr_settings_fingerprint
 
 PII_TYPES = {
     'PATIENT_NAME',

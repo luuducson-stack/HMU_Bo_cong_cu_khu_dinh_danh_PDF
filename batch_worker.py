@@ -271,9 +271,9 @@ def main():
         raise SystemExit('Worker ownership handshake missing')
     request = json.loads(Path(args.request).read_text(encoding='utf8'))
     if request.get('ocr_fingerprint'):
-        import ocr_helper
+        from hmu import ocr
 
-        ocr_helper.INHERITED_FINGERPRINT[200] = request['ocr_fingerprint']
+        ocr.INHERITED_FINGERPRINT[200] = request['ocr_fingerprint']
     try:
         process_job(request['job'], ocr_workers=request['ocr_workers'], render_workers=request['render_workers'])
     except Exception as exc:

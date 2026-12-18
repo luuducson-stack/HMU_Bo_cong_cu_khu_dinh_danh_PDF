@@ -11,11 +11,11 @@ PROCESSING = (
     'engine.py',
     'deid_rules.py',
     'hmu_recognizers.py',
-    'ocr_helper.py',
+    'hmu/ocr/**/*.py',
     'output_qc.py',
     'batch_worker.py',
 )
-VERIFIER = ('hmu/__init__.py', 'output_qc.py', 'engine.py', 'deid_rules.py', 'hmu_recognizers.py', 'ocr_helper.py')
+VERIFIER = ('hmu/__init__.py', 'output_qc.py', 'engine.py', 'deid_rules.py', 'hmu_recognizers.py', 'hmu/ocr/**/*.py')
 RULES = ('deid_rules.py',)
 
 

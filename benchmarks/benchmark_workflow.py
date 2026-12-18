@@ -231,10 +231,11 @@ def main():
         ap.error('runs must be positive and warmup nonnegative')
     root = Path(__file__).resolve().parents[1]
     sys.path.insert(0, str(Path(args.source_dir).resolve() if args.source_dir else root))
-    import engine, fitz, pypdf, ocr_helper
+    import engine, fitz, pypdf
+    from hmu import fingerprint as code_fingerprint, ocr
 
     if args.workers:
-        original = ocr_helper.ocr_pdf_pages
+        original = ocr.ocr_pdf_pages
 
         def configured(*a, **kw):
             return original(*a, **kw, max_workers=args.workers)
@@ -262,10 +263,7 @@ def main():
         'source_dir': str(Path(engine.__file__).parent),
         'runs': args.runs,
         'warmup_runs': args.warmup,
-        'source_hashes': {
-            name: hashlib.sha256((Path(engine.__file__).parent / name).read_bytes()).hexdigest()
-            for name in ['engine.py', 'hmu_recognizers.py', 'ocr_helper.py']
-        },
+        'source_hashes': code_fingerprint.code_hashes(code_fingerprint.PROCESSING),
         'workers': args.workers,
         'memory_scope': 'peak_python_rss is cumulative OS peak; peak_task_sampled_rss sums Python and live descendant OCR processes sampled every 100ms',
         'cases': {},

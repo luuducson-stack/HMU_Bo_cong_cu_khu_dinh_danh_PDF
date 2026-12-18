@@ -16,7 +16,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 PRODUCT_ROOT = Path(__file__).resolve().parents[1]
 PRODUCT_HASHES = {
     n: hashlib.sha256((PRODUCT_ROOT / n).read_bytes()).hexdigest()
-    for n in ('engine.py', 'app.py', 'ocr_helper.py', 'hmu_recognizers.py', 'benchmarks/benchmark_real_workflow.py')
+    for n in (
+        'engine.py',
+        'app.py',
+        'hmu/ocr/__init__.py',
+        'hmu/ocr/windows.py',
+        'hmu_recognizers.py',
+        'benchmarks/benchmark_real_workflow.py',
+    )
 }
 import app
 import engine
