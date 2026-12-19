@@ -164,9 +164,7 @@ def prepare(
                     'redacted_markdown': _build_redacted_markdown(text, selected_findings_for_md),
                 }
             )
-    select_confirmed_name_repeats(data['pages'])
-    save_json(job / 'review.json', data)
-    generate_audit_markdown(job, data)
+    _finish(job, data)
     return data
 
 
@@ -792,6 +790,13 @@ def _page_review(
         q['rects'] = clamped_rects
     proposals = [q for q in proposals if q['rects']]
     return proposals, selected_findings_for_md, protected_rects, page_scan_mode
+
+
+def _finish(job, data):
+    """Confirm name repeats across pages, then write review.json and the audit summary."""
+    select_confirmed_name_repeats(data['pages'])
+    save_json(job / 'review.json', data)
+    generate_audit_markdown(job, data)
 
 
 def prepare_case(case_path, job_root, study_id='HMU_CASE_0001', progress_cb=None, resume=False, on_file_prepared=None):
