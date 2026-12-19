@@ -19,14 +19,14 @@ Hệ thống hoạt động **hoàn toàn Offline** trên máy trạm cục bộ
 
 ## ✨ Tính Năng Nổi Bật
 
-1. **Bộ Nhận Diện PHI Tiếng Việt Chuyên Biệt (`hmu_recognizers.py`)**:
+1. **Bộ Nhận Diện PHI Tiếng Việt Chuyên Biệt (`hmu/detect/recognizers.py`)**:
    - Nhận diện chính xác họ tên bệnh nhân, ngày sinh, số tuổi.
    - Định danh địa chỉ hành chính Việt Nam (Tỉnh/Thành phố, Quận/Huyện, Xã/Phường, thôn xóm).
    - Số định danh cá nhân: Số CMND, CCCD (12 số), mã thẻ BHYT (15 ký tự), số điện thoại, email.
    - Vùng chữ ký số, chữ ký bác sĩ điều trị, dấu mộc, mã QR.
    - Tự động phát hiện và xử lý watermark nền an toàn mà không làm mất thông tin bệnh học phía dưới.
 
-2. **Giao Diện Duyệt Tương Tác Hiện Đại (`app.py`, `ui/`)**:
+2. **Giao Diện Duyệt Tương Tác Hiện Đại (`app.py`, `hmu/web/`, `ui/`)**:
    - Chạy trên nền tảng Web Localhost trực quan (cổng mặc định `8765`).
    - Khung Canvas tương tác mượt mà: Phóng to (Zoom), Thu nhỏ, Kéo thả (Pan).
    - Thao tác khoanh vùng nhanh: Thêm vùng xóa thủ công, điều chỉnh hộp bounding box, đổi nhãn phân loại, xóa nhầm/phục hồi.
@@ -34,13 +34,13 @@ Hệ thống hoạt động **hoàn toàn Offline** trên máy trạm cục bộ
    - **Pill Toast Notification System**: Thông báo trạng thái thời gian thực (`success`, `info`, `error`) tinh tế với hiệu ứng mượt mà.
    - Tính năng Tự động lưu (Auto-save) và ghi nhớ tiến trình làm việc.
 
-3. **Hệ Thống Xử Lý Hàng Loạt & Điều Phối Hàng Đợi (`batch.py`, `batch_runtime.py`)**:
+3. **Hệ Thống Xử Lý Hàng Loạt & Điều Phối Hàng Đợi (`hmu/batch/`, `hmu/system/`)**:
    - Quản lý hàng đợi xử lý hàng nghìn tệp PDF cùng lúc.
    - Kiến trúc Supervisor đa tiến trình (Process Isolation) với cơ sở dữ liệu SQLite chế độ WAL (Write-Ahead Logging) cho hiệu năng đọc/ghi tối ưu.
    - Tự động phát hiện trùng lặp hồ sơ dựa trên hàm băm (Hashing & deduplication).
    - Cơ chế giám sát Worker, cô lập lỗi và phục hồi tác vụ tự động.
 
-4. **Kiểm Định Chất Lượng & Bàn Giao (`output_qc.py`, `delivery.py`)**:
+4. **Kiểm Định Chất Lượng & Bàn Giao (`hmu/qc.py`, `hmu/delivery.py`)**:
    - Báo cáo QC tự động cho từng ca bệnh (`QC.json`).
    - Kiểm tra rò rỉ vùng định danh trước khi bàn giao.
    - Quản lý thế hệ xuất bất biến (`exports/<export_id>/`).
@@ -51,26 +51,37 @@ Hệ thống hoạt động **hoàn toàn Offline** trên máy trạm cục bộ
 
 ```text
 HMU_Bo_cong_cu_khu_dinh_danh_PDF/
-├── app.py                   # HTTP Localhost Server & API điều khiển Review UI
-├── batch.py                 # Bộ giám sát (Supervisor) xử lý hàng loạt & API Hàng đợi
-├── batch_runtime.py         # Quản lý tiến trình Worker chạy ngầm và ghi log
-├── batch_worker.py          # Worker thực thi xử lý hồ sơ độc lập
-├── engine.py                # Core Engine: Bóc tách text, vẽ mask, rasterize PDF
-├── hmu_recognizers.py       # Bộ nhận diện thực thể định danh PHI y tế tiếng Việt
-├── ocr_helper.py            # Tích hợp OCR nhận diện chữ trên trang quét/scan
-├── output_qc.py             # Bộ kiểm tra chất lượng bản xuất & chống rò rỉ thông tin
-├── delivery.py              # Đóng gói hồ sơ và xuất thư mục bàn giao
+├── app.py                   # Lối vào: khởi động máy chủ localhost (MO_CONG_CU.bat chạy file này)
+├── hmu/                     # Toàn bộ mã xử lý (xem ARCHITECTURE.md)
+│   ├── __main__.py          # CLI: python -m hmu prepare|export|prepare-case|export-case|recover
+│   ├── errors.py            # Ghi và phân loại lỗi
+│   ├── fingerprint.py       # Băm mã xử lý để biết job nào phải chạy lại
+│   ├── system/              # Phần phụ thuộc hệ điều hành: khóa file, tiến trình worker, Desktop, hộp chọn thư mục
+│   ├── ocr/                 # OCR nhận diện chữ trên trang quét/scan (bộ OCR Windows ở windows.py)
+│   ├── detect/              # Nhận diện PHI tiếng Việt, quy tắc theo trang, chữ ký, mã vạch/QR, chuẩn bị job
+│   ├── pdf/                 # Bóc tách text, dựng ảnh trang, watermark, vẽ mask, xuất PDF
+│   ├── jobs/                # Thư mục job: review.json và báo cáo audit
+│   ├── qc.py                # Bộ kiểm tra chất lượng bản xuất & chống rò rỉ thông tin
+│   ├── batch/               # Hàng đợi SQLite, bộ điều phối, worker, duyệt, bàn giao (python -m hmu.batch)
+│   ├── delivery.py          # Đóng gói hồ sơ và xuất thư mục bàn giao
+│   ├── case_approval.py     # Duyệt cả ca (thư mục nhiều PDF)
+│   ├── updater.py           # Kiểm tra và áp dụng bản cập nhật
+│   └── web/                 # Máy chủ HTTP localhost, trạng thái phiên và bảng API (routes/)
+├── engine.py, batch.py, ... # 12 file vỏ một dòng của các module cũ: import vào sẽ báo lỗi, chỉ đường tới hmu/
 ├── requirements.txt         # Danh sách thư viện Python phụ thuộc
 │
 ├── ui/                      # Mã nguồn giao diện người dùng
 │   ├── review.html          # Bộ khung giao diện HTML
 │   ├── review.css           # Định kiểu CSS & hiệu ứng Pill Toast
-│   ├── review.js            # Logic tương tác Canvas, phím tắt & API client
+│   ├── js/                  # Logic giao diện chia theo màn hình (00-core.js ... 90-boot.js)
 │   └── build_review.py      # Script build đóng gói thành single-file review.html
 ├── review.html              # Bản giao diện biên dịch độc lập (Single-file HTML)
+├── tests/                   # Kiểm thử Python (unittest) và giao diện (Node)
+├── benchmarks/              # Đo tốc độ, so khớp kết quả che (parity.py)
 │
 ├── CAI_DAT_WINDOWS.bat      # Script tự động tạo virtualenv & cài đặt cho Windows 11
 ├── MO_CONG_CU.bat           # Script khởi động nhanh công cụ trên Windows
+├── ARCHITECTURE.md          # Bản đồ mã nguồn cho người bảo trì
 ├── HUONG_DAN_SU_DUNG.md     # Tài liệu hướng dẫn sử dụng chi tiết cho người vận hành
 └── README.md                # Tài liệu tổng quan dự án (Tài liệu này)
 ```
@@ -123,14 +134,16 @@ Hệ thống hỗ trợ thực thi dòng lệnh không cần giao diện ngườ
 
 ```bash
 # 1. Chuẩn bị hồ sơ và tiền xử lý nhận diện PHI
-python engine.py prepare "duong_dan/benh_an_goc.pdf" --job "HMU_JOBS/CASE_0001"
+python -X utf8 -m hmu prepare "duong_dan/benh_an_goc.pdf" --job "HMU_JOBS/CASE_0001"
 
 # 2. Duyệt tự động tất cả các trang theo đề xuất của nhận diện (Headless mode)
-python -c "from engine import approve_all_pages; approve_all_pages('HMU_JOBS/CASE_0001')"
+python -c "from hmu.jobs.store import approve_all_pages; approve_all_pages('HMU_JOBS/CASE_0001')"
 
 # 3. Xuất hồ sơ PDF đã khử định danh và tạo báo cáo QC
-python engine.py export --job "HMU_JOBS/CASE_0001"
+python -X utf8 -m hmu export --job "HMU_JOBS/CASE_0001"
 ```
+
+Các lệnh trên chạy từ thư mục gốc của công cụ (nơi có `app.py`). Ca nhiều PDF dùng `prepare-case` và `export-case`; hàng đợi dùng `python -X utf8 -m hmu.batch enqueue|run|status`. Chi tiết ở `ARCHITECTURE.md` và `HUONG_DAN_SU_DUNG.md`.
 
 ---
 

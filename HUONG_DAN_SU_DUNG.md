@@ -35,10 +35,12 @@ DICOM/JPEG độc lập cần quy trình riêng về header/metadata và pixel; 
 
 ## Dòng lệnh cho CNTT (tùy chọn)
 
+Chạy từ thư mục công cụ (thư mục có `app.py`):
+
 ```bat
-python engine.py prepare "benh_an.pdf" --job "HMU_JOBS\CASE_001"
+python -X utf8 -m hmu prepare "benh_an.pdf" --job "HMU_JOBS\CASE_001"
 python app.py --job "HMU_JOBS\CASE_001"
-python engine.py export --job "HMU_JOBS\CASE_001"
+python -X utf8 -m hmu export --job "HMU_JOBS\CASE_001"
 ```
 
 Lệnh export từ chối bản chính thức nếu chưa duyệt đủ trang, PDF làm việc bị thay đổi, vùng ngoài trang hoặc vùng được đánh dấu chồng lên mã ICD. Tất cả thao tác giữ PDF gốc nguyên vẹn.
@@ -63,7 +65,7 @@ Kiểm thử phát hiện và offset; kiểm thử xuất/xóa bằng PDF giả 
 Job có `SOURCE_RECHECK_REQUIRED` không được dùng working PDF để chứng minh dữ liệu đã được bảo toàn. Dùng PDF nguồn có SHA-256 khớp bản ghi cũ, tạo job mới riêng:
 
 ```bat
-.venv\Scripts\python.exe engine.py recover --job "HMU_JOBS\job_cu" --source "PDF_nguon.pdf" --new-job "HMU_JOBS\job_phuc_hoi"
+.venv\Scripts\python.exe -X utf8 -m hmu recover --job "HMU_JOBS\job_cu" --source "PDF_nguon.pdf" --new-job "HMU_JOBS\job_phuc_hoi"
 ```
 
 Nguồn sai hash bị từ chối. Job cũ không bị ghi đè; job mới cần duyệt lại. Audit là tài liệu nội bộ có PII, còn số stream watermark thực xóa được ghi trong QC của sản phẩm. OCR mặc định dùng 4 worker khi có ít nhất 64 trang cần OCR, và 1 worker với tải nhỏ hơn; cấu hình này được đo trên PDF mẫu 71 trang. Dựng ảnh trước OCR dùng tối đa 2 tiến trình ở tải từ 64 trang; hai pha chạy lần lượt. Không hạ DPI hoặc bỏ kiểm tra để tăng tốc.
@@ -103,12 +105,14 @@ Vận hành: cắm nguồn; không đặt lịch sleep/shutdown trong khi chạy
 CLI (chạy từ thư mục công cụ):
 
 ```powershell
-.venv\Scripts\python.exe -X utf8 batch.py enqueue --queue HMU_JOBS/batch/queue.sqlite3 --input-dir "E:\HoSo\Dot01"
-.venv\Scripts\python.exe -X utf8 batch.py run --queue HMU_JOBS/batch/queue.sqlite3 --jobs 3 --ocr-workers 1 --render-workers 1
-.venv\Scripts\python.exe -X utf8 batch.py status --queue HMU_JOBS/batch/queue.sqlite3
+.venv\Scripts\python.exe -X utf8 -m hmu.batch enqueue --queue HMU_JOBS/batch/queue.sqlite3 --input-dir "E:\HoSo\Dot01"
+.venv\Scripts\python.exe -X utf8 -m hmu.batch run --queue HMU_JOBS/batch/queue.sqlite3 --jobs 3 --ocr-workers 1 --render-workers 1
+.venv\Scripts\python.exe -X utf8 -m hmu.batch status --queue HMU_JOBS/batch/queue.sqlite3
 ```
 
 ## Dây chuyền workspace
+
+**Trước khi cập nhật bản này:** bàn giao xong mọi đợt. Job chưa bàn giao có trang scan/ảnh sẽ không mở lại được sau cập nhật; job chưa xong khác phải xuất và kiểm QC lại.
 
 **Trước khi cập nhật:** công việc tạo bằng bản cũ không mở lại được (chính sách `v21`). Hoàn tất bàn giao và sao lưu `HMU_JOBS` trước; hồ sơ cần làm lại thì **Xóa** khỏi hàng đợi rồi thêm lại từ PDF gốc.
 
@@ -170,9 +174,13 @@ Tên người duyệt, thời gian và cảnh báo đã chấp nhận được g
 
 ## Cấu trúc mã và kiểm thử
 
-- `app.py` phục vụ giao diện, quản lý phiên duyệt và nhận yêu cầu HTTP.
-- `ui/review.html`, `ui/review.css` và `ui/review.js` là nguồn giao diện. Sau khi sửa, chạy `.venv\Scripts\python.exe ui/build_review.py` để tạo lại `review.html` tự chứa mà HMU phục vụ ở trang chính. Kiểm thử API kiểm tra trang đã được tạo từ đúng mã nguồn hiện tại.
-- `delivery.py` xuất ca đã duyệt và cung cấp cơ chế công bố thư mục dùng chung. `batch.py` quản lý hàng đợi và kiểm điều kiện QC của từng hồ sơ trước bàn giao.
-- `engine.py`, `ocr_helper.py`, `hmu_recognizers.py` và `output_qc.py` xử lý PDF, nhận diện và kiểm đầu ra.
+Mã nguồn nằm trong gói `hmu/`; bản đồ đầy đủ, quy tắc cho người sửa mã và bảng "muốn sửa gì thì sửa file nào" ở `ARCHITECTURE.md`. Tóm tắt:
 
-Mọi kiểm thử nằm trong thư mục `tests/`. Chạy `.venv\Scripts\python.exe -X utf8 -m unittest discover -s tests -q` từ thư mục công cụ. Các kiểm thử giao diện chạy bằng Node, từng tệp một: `node tests/test_ui_local_folder.js`, `node tests/test_ui_batch.js`, `node tests/test_ui_save.js` và các tệp `tests/test_ui_*.js` còn lại.
+- `app.py` ở thư mục gốc là lối vào (`MO_CONG_CU.bat` chạy file này). Máy chủ localhost, quản lý phiên duyệt và các API nằm trong `hmu/web/` (các API gom ở `hmu/web/routes/`).
+- `hmu/detect/` nhận diện định danh và chuẩn bị công việc (`recognizers.py` là bộ nhận diện chữ tiếng Việt); `hmu/pdf/` bóc text, dựng ảnh, che và xuất PDF; `hmu/ocr/` đọc trang scan; `hmu/qc.py` kiểm PDF đầu ra; `hmu/jobs/` đọc, ghi và kiểm `review.json`.
+- `hmu/batch/` quản lý hàng đợi và kiểm điều kiện QC của từng hồ sơ trước bàn giao; `hmu/delivery.py` xuất ca đã duyệt và công bố thư mục dùng chung; `hmu/system/` giữ phần phụ thuộc Windows.
+- Giao diện: `ui/review.html`, `ui/review.css` và các tệp `ui/js/00-core.js` … `ui/js/90-boot.js` (mỗi tệp một màn hình, nối theo thứ tự tên) là nguồn. Sau khi sửa, chạy `.venv\Scripts\python.exe ui/build_review.py` để tạo lại `review.html` tự chứa mà HMU phục vụ ở trang chính. Kiểm thử API kiểm tra trang đã được tạo từ đúng mã nguồn hiện tại.
+- Các tệp cũ ở thư mục gốc (`engine.py`, `batch.py`, `batch_worker.py`, `batch_runtime.py`, `ocr_helper.py`, `output_qc.py`, `deid_rules.py`, `hmu_recognizers.py`, `delivery.py`, `case_approval.py`, `error_pipeline.py`, `updater.py`) nay chỉ còn một dòng báo lỗi chỉ đường tới `hmu/`. Script hoặc lệnh cũ (`python batch.py …`, `import engine`) phải đổi sang `python -X utf8 -m hmu.batch …`, `python -X utf8 -m hmu …`.
+- Sửa mã nhận diện hoặc xuất (`hmu/detect`, `hmu/pdf`, `hmu/ocr`, `hmu/jobs`, `hmu/qc.py`, `hmu/batch/worker.py`, `hmu/__init__.py`) làm mọi công việc phải xử lý lại; xem mục fingerprint trong `ARCHITECTURE.md` trước khi sửa.
+
+Mọi kiểm thử nằm trong thư mục `tests/`. Chạy `.venv\Scripts\python.exe -X utf8 -m unittest discover -s tests -q` từ thư mục công cụ. Các kiểm thử giao diện chạy bằng Node, từng tệp một: `node tests/test_ui_local_folder.js`, `node tests/test_ui_batch.js`, `node tests/test_ui_save.js` và các tệp `tests/test_ui_*.js` còn lại. Để kiểm kết quả che không đổi sau khi sửa mã: `.venv\Scripts\python.exe -X utf8 benchmarks/parity.py snapshot <file.json>` (bộ PDF tổng hợp) rồi `parity.py compare <mốc.json> <file.json>`, phải in `PARITY OK`.

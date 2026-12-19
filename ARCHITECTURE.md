@@ -1,0 +1,157 @@
+# Kiến trúc mã nguồn (dành cho người bảo trì)
+
+Công cụ khử định danh PDF bệnh án chạy offline trên Windows. Toàn bộ mã nằm trong gói `hmu/`; thư mục gốc chỉ giữ lối vào `app.py` và các file vỏ. Việc tổ chức lại không đổi hành vi che, `POLICY`, định dạng `review.json`, schema SQLite, `manifest.json`, `qc.json`.
+
+## 1. Cây thư mục
+
+```text
+app.py                  Lối vào (4 dòng, gọi hmu.web.server.main). MO_CONG_CU.bat chạy file này; thoát với mã 42 thì bat khởi động lại (cập nhật xong).
+<12 file vỏ>.py         engine, batch, batch_runtime, batch_worker, ocr_helper, output_qc, deid_rules,
+                        hmu_recognizers, delivery, case_approval, error_pipeline, updater (mỗi file đúng 1 dòng, xem mục 4).
+hmu/
+  __init__.py           REPO_ROOT, VERSION, POLICY và cài đặt text của PyMuPDF (hình học chữ phụ thuộc vào nó).
+  __main__.py           CLI: python -m hmu prepare|export|prepare-case|export-case|recover
+  errors.py             Ghi và phân loại lỗi, error_report.json.
+  fingerprint.py        Danh sách file tạo nên "mã xử lý" và hàm băm nội dung (mục 5).
+  system/               Mọi thứ phụ thuộc hệ điều hành: khóa file, Desktop, console, hộp chọn thư mục, tiến trình worker.
+    windows.py          Job object, đo tài nguyên, giữ máy thức.
+  ocr/                  OCR dùng chung: dựng ô ảnh, ghép bản đồ ký tự.
+    windows.py          Bộ OCR của Windows (Windows.Media.Ocr qua PowerShell).
+  detect/               Nhận diện và đề xuất vùng che.
+    recognizers.py      Nhận diện PHI tiếng Việt bằng regex và ngữ cảnh.
+    page_rules.py       Quy tắc cấp trang (đầu trang, mã biểu mẫu, tên nhân viên...).
+    names.py            Hình học tên người, địa chỉ, giá trị bảo hiểm.
+    signatures.py       Chữ ký, cột ký nhân viên, ảnh trên trang chữ và trang scan.
+    graphics.py         Mã vạch, QR vector, ô ngày sinh/BHYT/tuổi.
+    proposals.py        Gộp, mở rộng, sửa đề xuất; phản hồi từ QC.
+    pipeline.py         prepare, prepare_case, recover_job: ghép các bước thành job + review.json.
+  pdf/                  Cơ học PDF.
+    text.py  render.py  watermark.py  redact.py  export.py
+  jobs/                 Thư mục job.
+    store.py            Đọc, kiểm, lưu review.json; từ chối review không an toàn.
+    audit.py            Báo cáo audit dạng Markdown.
+  qc.py                 Kiểm PDF đã xuất; machine PASS không thay người duyệt.
+  batch/                Hàng đợi SQLite. __init__.py re-export mọi tên của batch.py cũ (batch.X vẫn chạy).
+    store.py  coordinator.py  worker.py  review.py  release.py  workspace.py  __main__.py
+  delivery.py           Xuất thư mục bàn giao, công bố thư mục dùng chung.
+  case_approval.py      Duyệt cả ca (Ca đang mở).
+  updater.py            Kiểm tra, áp dụng, hoàn tác bản cập nhật.
+  web/                  Máy chủ localhost.
+    server.py           Kiểm Host/token, một khóa, main().
+    state.py  http.py   Trạng thái dùng chung; Request/Reply.
+    routes/             review, batch, workspace, case, update, errors; bảng ROUTES ở routes/__init__.py.
+ui/                     review.html (khung), review.css, js/00-core.js ... 90-boot.js, build_review.py.
+review.html             Trang một file do build_review.py tạo ra; HMU phục vụ file này.
+tests/                  Test để phẳng (test_*.py, test_ui_*.js, ui_source.js, fakes.py).
+benchmarks/             parity.py (mốc so khớp), real_ocr_tests.py, benchmark_workflow.py, ...
+```
+
+## 2. Hướng phụ thuộc
+
+Mũi tên là import cấp đầu file (test kiểm không có vòng). Mọi module được phép dùng `hmu` (VERSION, POLICY) và `errors`.
+
+```text
+web/*            -> batch, delivery, case_approval, updater, detect/pipeline, pdf/export, jobs, system
+batch/{coordinator,review,release,workspace} -> batch/store -> system;  release, workspace -> review
+batch/worker     -> batch, fingerprint;  gọi detect/pipeline, pdf/export, qc bằng import trong hàm
+case_approval    -> batch, detect, jobs
+delivery         -> pdf/export, jobs, system
+detect/pipeline  -> detect/*, jobs/{store,audit}, pdf/{text,render,watermark}, ocr
+qc               -> detect/*, jobs/store, pdf/{text,render}, ocr, fingerprint
+pdf/export       -> jobs/{store,audit}, pdf/redact
+jobs/audit       -> pdf/redact -> jobs/store, pdf/watermark -> detect/recognizers
+jobs/store       -> detect/recognizers, pdf/text, ocr
+detect/{names,signatures,graphics,page_rules} -> detect/recognizers, pdf/text (names, signatures, graphics)
+ocr -> ocr/windows        system -> system/windows        updater -> system
+Đáy (không import module hmu nào khác): detect/recognizers, pdf/text, pdf/render, ocr/windows, system/windows
+```
+
+## 3. Muốn sửa X thì sửa file nào
+
+| Việc | File |
+|---|---|
+| Thêm nhãn/quy tắc che chữ (tên, ngày sinh, SĐT, CCCD, BHYT, địa chỉ) | `detect/recognizers.py`; quy tắc theo trang: `detect/page_rules.py` |
+| Che sót tên người, địa chỉ | `detect/names.py` |
+| Che sót chữ ký, cột ký, ảnh chữ ký | `detect/signatures.py` |
+| Mã vạch, QR, ô ngày sinh/BHYT/tuổi | `detect/graphics.py` |
+| Gộp/sửa đề xuất, xử lý phản hồi QC | `detect/proposals.py` |
+| Thứ tự các bước chuẩn bị job | `detect/pipeline.py` |
+| Đọc/ghi/kiểm `review.json` | `jobs/store.py` (audit: `jobs/audit.py`) |
+| Xóa pixel, bỏ ảnh, watermark, dựng PDF xuất | `pdf/redact.py`, `pdf/watermark.py`, `pdf/export.py` |
+| OCR | `ocr/` (bộ OCR của Windows: `ocr/windows.py`) |
+| Kiểm PDF đầu ra | `qc.py` |
+| Trạng thái hàng đợi, bảng SQLite | `batch/store.py` |
+| Điều phối worker, RAM/đĩa | `batch/coordinator.py` (tiến trình worker: `batch/worker.py`) |
+| Khóa duyệt, xử lý cảnh báo, thử lại, xóa | `batch/review.py` |
+| Cảnh báo và duyệt workspace | `batch/workspace.py` |
+| Bàn giao | `batch/release.py`, `delivery.py` |
+| Thêm API | `web/routes/<nhóm>.py` và một dòng trong `ROUTES` (`web/routes/__init__.py`) |
+| Giao diện | `ui/js/NN-*.js`, `ui/review.css`, `ui/review.html`, rồi build lại (mục 6) |
+| Khác biệt Windows/Linux | `system/`, `ocr/` |
+| Phiên bản, `POLICY` | `hmu/__init__.py` (đổi là mọi job chạy lại) |
+
+## 4. Quy tắc cho người bảo trì
+
+- **Hệ điều hành:** `os.name`, `sys.platform` chỉ xuất hiện trong `hmu/system/` và `hmu/ocr/` (test kiểm).
+- **Gọi `system.X` qua module:** `from hmu import system` rồi `system.resources(...)`, không `from hmu.system import resources`. Test chỉ cần vá một chỗ.
+- **Vá đúng nơi tra tên:** `patch('a.b.ten')` chỉ có tác dụng ở module tra `ten` lúc chạy. Các module trong `hmu/batch/` import tên của nhau (`from hmu.batch.store import ...`), nên một tên có thể phải vá ở nhiều module; tìm bằng `grep -rn "<tên>" hmu`. Không vá qua `hmu/batch/__init__.py`: các module con không import qua file đó.
+- **Không vòng import cấp đầu file** giữa các module `hmu` (`tests/test_architecture.py`). Cần vòng thì import trong hàm.
+- **Mọi module `hmu` có docstring** một dòng nói file làm việc gì. Không viết README riêng cho từng gói.
+- **File vỏ ở gốc:** mỗi module cũ (`engine.py`, `batch.py`, ...) chỉ còn một dòng `raise ImportError('<tên>.py đã chuyển vào gói hmu (<đường dẫn mới>). Xem ARCHITECTURE.md.')`. Updater cũ không xóa file, nên bản cũ nằm trên máy sẽ bị ghi đè bằng vỏ này, nhờ đó script cũ (`import batch, engine`, `python batch.py ...`) báo lỗi rõ thay vì âm thầm chạy luồng xử lý cũ trên hàng đợi mới. Vỏ không re-export gì; không thêm mã vào vỏ. Chuyển thêm một module ở gốc vào `hmu/` thì để lại vỏ và thêm tên vào `STUBS`, `STUB_TARGETS` trong `tests/test_architecture.py`.
+
+| File vỏ | Nay nằm ở |
+|---|---|
+| `engine.py` | `hmu/detect/`, `hmu/pdf/`, `hmu/jobs/` |
+| `batch.py`, `batch_worker.py` | `hmu/batch/`, `hmu/batch/worker.py` |
+| `batch_runtime.py` | `hmu/system/` |
+| `ocr_helper.py` | `hmu/ocr/` |
+| `hmu_recognizers.py`, `deid_rules.py` | `hmu/detect/recognizers.py`, `hmu/detect/page_rules.py` |
+| `output_qc.py` | `hmu/qc.py` |
+| `delivery.py`, `case_approval.py`, `updater.py` | cùng tên trong `hmu/` |
+| `error_pipeline.py` | `hmu/errors.py` |
+
+## 5. Fingerprint: sửa đâu thì mọi job phải chạy lại
+
+Mỗi job ghi băm nội dung của "mã xử lý". Sửa **bất kỳ byte nào** (kể cả chú thích, định dạng bằng `ruff format`) trong các file dưới đây thì mọi job coi như làm bằng mã khác và phải chạy lại:
+
+- `hmu/detect/`, `hmu/pdf/`, `hmu/ocr/`, `hmu/jobs/` (mọi file)
+- `hmu/qc.py`
+- `hmu/batch/worker.py`
+- `hmu/__init__.py` (chứa `VERSION`, `POLICY` và cài đặt text toàn cục của PyMuPDF)
+
+Bộ kiểm (`fingerprint.VERIFIER`) lấy cùng danh sách trừ `batch/worker.py`; quy tắc (`RULES`) là `detect/page_rules.py`. Không nằm trong fingerprint: `web/`, `batch/` (trừ `worker.py`), `delivery.py`, `case_approval.py`, `updater.py`, `system/`, `errors.py`, `ui/`. Sửa các file đó không bắt job chạy lại. Danh sách khai báo ở `hmu/fingerprint.py`; `tests/test_architecture.py` kiểm nó phủ hết mã phát hiện. Cần sửa nhận diện thì gom thành một lần sửa, vì mỗi lần là một lần mọi hồ sơ chưa bàn giao phải xử lý lại.
+
+## 6. Lệnh thường dùng (chạy từ thư mục gốc)
+
+```powershell
+# Kiểm thử Python và giao diện
+.venv\Scripts\python.exe -X utf8 -m unittest discover -s tests
+node tests/test_ui_batch.js          # từng file tests/test_ui_*.js
+
+# Dựng lại review.html sau khi sửa ui/js hoặc ui/review.css
+.venv\Scripts\python.exe ui/build_review.py
+
+# CLI một hồ sơ / một ca (trước kia: engine.py ...)
+.venv\Scripts\python.exe -X utf8 -m hmu prepare "benh_an.pdf" --job "HMU_JOBS\CASE_001"
+.venv\Scripts\python.exe -X utf8 -m hmu export --job "HMU_JOBS\CASE_001"      # thêm --draft hoặc --approve-all
+.venv\Scripts\python.exe -X utf8 -m hmu prepare-case "thu_muc_ca" --job "HMU_JOBS\CA_001"
+.venv\Scripts\python.exe -X utf8 -m hmu export-case --job "HMU_JOBS\CA_001"
+.venv\Scripts\python.exe -X utf8 -m hmu recover --job "<job_cu>" --source "<pdf_nguon>" --new-job "<job_moi>"
+
+# Hàng đợi (trước kia: batch.py ...)
+.venv\Scripts\python.exe -X utf8 -m hmu.batch enqueue --queue HMU_JOBS/batch/queue.sqlite3 --input-dir "E:\HoSo\Dot01"
+.venv\Scripts\python.exe -X utf8 -m hmu.batch run --queue HMU_JOBS/batch/queue.sqlite3 --jobs 3
+.venv\Scripts\python.exe -X utf8 -m hmu.batch status --queue HMU_JOBS/batch/queue.sqlite3   # còn pause, resume
+
+# Parity: mốc nội dung che trên bộ PDF tổng hợp (không dữ liệu bệnh nhân)
+.venv\Scripts\python.exe -X utf8 benchmarks/parity.py snapshot HMU_JOBS/parity/before.json    # trước khi sửa
+.venv\Scripts\python.exe -X utf8 benchmarks/parity.py snapshot HMU_JOBS/parity/after.json     # sau khi sửa
+.venv\Scripts\python.exe -X utf8 benchmarks/parity.py compare HMU_JOBS/parity/before.json HMU_JOBS/parity/after.json   # in PARITY OK
+
+# Test nào chạy bộ OCR thật (lệnh vá OCR hỏng sau khi chuyển module thì test vẫn xanh nhưng chậm)
+.venv\Scripts\python.exe -X utf8 benchmarks/real_ocr_tests.py tests HMU_JOBS/parity/real_ocr.txt
+```
+
+Làm một thay đổi chỉ chuyển/tổ chức mã (không đổi nhận diện): chạy bộ test Python, các test giao diện, rồi `parity snapshot` + `compare` với mốc trước đó (phải in `PARITY OK`) và so danh sách `real_ocr_tests.py` trước/sau (phải trống khi `diff`). `HMU_JOBS/parity/` bị `.gitignore`; chỉ dùng dữ liệu tổng hợp, không đặt PDF bệnh án vào repo hay test.
+
+Hiện chỉ Windows được hỗ trợ đầy đủ; mục chạy trên NixOS sẽ được thêm khi phần đó làm xong.
