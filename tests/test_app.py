@@ -2,6 +2,8 @@ import unittest, tempfile, json, threading, http.client, os
 from pathlib import Path
 import fitz
 import app
+from hmu.web import server as web_server
+from hmu.web.routes import review as review_routes, workspace as workspace_routes
 from hmu import delivery
 from unittest.mock import patch
 
@@ -199,14 +201,14 @@ class AppTests(unittest.TestCase):
         d = state['review']
         started = threading.Event()
         release = threading.Event()
-        original = app.export_reviewed_folder
+        original = review_routes.export_reviewed_folder
 
         def slow(*args, **kwargs):
             started.set()
             release.wait(5)
             return original(*args, **kwargs)
 
-        with patch.object(app, 'export_reviewed_folder', side_effect=slow):
+        with patch.object(review_routes, 'export_reviewed_folder', side_effect=slow):
             code, result = self.req(
                 'POST',
                 '/export_folder',
@@ -432,7 +434,7 @@ class AppTests(unittest.TestCase):
     def test_sync_task_allows_progress_from_worker_threads(self):
         from unittest.mock import patch
 
-        original = app.prepare
+        original = review_routes.prepare
 
         def prepare(*args, **kwargs):
             done = threading.Event()
@@ -448,7 +450,7 @@ class AppTests(unittest.TestCase):
             worker.join()
             return original(*args, **kwargs)
 
-        with patch.object(app, 'prepare', side_effect=prepare):
+        with patch.object(review_routes, 'prepare', side_effect=prepare):
             code, result = self.req('POST', '/upload', self.pdf())
         self.assertEqual(code, 200, result)
 
@@ -464,7 +466,7 @@ class AppTests(unittest.TestCase):
             release.wait(5)
             return Path(job) / 'result.pdf', {'pages': 1}
 
-        with patch.object(app, 'export', side_effect=export):
+        with patch.object(review_routes, 'export', side_effect=export):
             code, result = self.req('POST', '/export', {**self.ident(data), 'draft': True}, {'X-HMU-Async': '1'})
             self.assertEqual(code, 202)
             self.assertTrue(started.wait(2))
@@ -594,7 +596,7 @@ class AppTests(unittest.TestCase):
             release.wait(10)
             return Path(job) / 'result.pdf', {'pages': 1}
 
-        with patch('app.export', side_effect=fake_export):
+        with patch('hmu.web.routes.review.export', side_effect=fake_export):
             code, r = self.req('POST', '/export', {**self.ident(d), 'draft': True}, {'X-HMU-Async': '1'})
             self.assertEqual(code, 202)
             self.assertTrue(started.wait(5))
@@ -725,7 +727,7 @@ class AppTests(unittest.TestCase):
             raise RuntimeError("Simulated crash in export engine")
 
         d = self.upload()
-        with patch('app.export_reviewed_folder', side_effect=buggy_export):
+        with patch('hmu.web.routes.review.export_reviewed_folder', side_effect=buggy_export):
             code, result = self.req(
                 'POST', '/export_folder', {**self.ident(d), 'destination': str(self.root / 'out')}, {'X-HMU-Async': '1'}
             )
@@ -768,7 +770,7 @@ class AppTests(unittest.TestCase):
         err_root = self.root / 'startup_err_root'
         err_root.mkdir(parents=True, exist_ok=True)
         with patch('sys.argv', ['app.py', '--root', str(err_root), '--port', str(self.server.server_port)]):
-            with patch('app._is_hmu_server_running', return_value=False):
+            with patch('hmu.web.server._is_hmu_server_running', return_value=False):
                 out = io.StringIO()
                 with patch('sys.stdout', out):
                     with self.assertRaises(SystemExit):
@@ -790,7 +792,7 @@ class AppTests(unittest.TestCase):
 
         record_error_event(sum_root, ValueError('Test error during session'), stage='HTTP_API')
         with patch('sys.argv', ['app.py', '--root', str(sum_root), '--port', '8769', '--no-browser']):
-            with patch('app.create_server') as mock_create:
+            with patch('hmu.web.server.create_server') as mock_create:
                 mock_server = mock_create.return_value
                 mock_server.server_port = 8769
                 mock_server.serve_forever.side_effect = KeyboardInterrupt
@@ -1151,7 +1153,7 @@ class AppTests(unittest.TestCase):
 
         started = threading.Event()
         release = threading.Event()
-        original = app.export_reviewed_folder
+        original = review_routes.export_reviewed_folder
 
         def slow(*args, **kwargs):
             kwargs['progress_cb']('Đang xuất 1/1')
@@ -1159,7 +1161,7 @@ class AppTests(unittest.TestCase):
             release.wait(5)
             return original(*args, **kwargs)
 
-        with patch.object(app, 'export_reviewed_folder', side_effect=slow):
+        with patch.object(review_routes, 'export_reviewed_folder', side_effect=slow):
             code, result = self.req(
                 'POST',
                 '/export_folder',
@@ -1210,8 +1212,8 @@ class AppTests(unittest.TestCase):
         fake_kernel32.SetConsoleTitleW.assert_called_once()
 
     def test_is_hmu_server_running_detects_live_instance(self):
-        self.assertTrue(app._is_hmu_server_running(self.server.server_port))
-        self.assertFalse(app._is_hmu_server_running(9))
+        self.assertTrue(web_server._is_hmu_server_running(self.server.server_port))
+        self.assertFalse(web_server._is_hmu_server_running(9))
 
     def test_main_reopens_browser_and_exits_zero_when_hmu_server_already_running(self):
         import io
@@ -1237,7 +1239,7 @@ class AppTests(unittest.TestCase):
         err_root = self.root / 'non_hmu_err_root'
         err_root.mkdir(parents=True, exist_ok=True)
         with patch('sys.argv', ['app.py', '--root', str(err_root), '--port', str(self.server.server_port)]):
-            with patch('app._is_hmu_server_running', return_value=False):
+            with patch('hmu.web.server._is_hmu_server_running', return_value=False):
                 out = io.StringIO()
                 with patch('sys.stdout', out):
                     with self.assertRaises(SystemExit) as cm:
@@ -1252,7 +1254,7 @@ class AppTests(unittest.TestCase):
         banner_root = self.root / 'banner_root'
         banner_root.mkdir(parents=True, exist_ok=True)
         with patch('sys.argv', ['app.py', '--root', str(banner_root), '--port', '8771', '--no-browser']):
-            with patch('app.create_server') as mock_create:
+            with patch('hmu.web.server.create_server') as mock_create:
                 mock_server = mock_create.return_value
                 mock_server.server_port = 8771
                 mock_server.serve_forever.side_effect = KeyboardInterrupt
@@ -1269,14 +1271,14 @@ class AppTests(unittest.TestCase):
 
         entered = threading.Event()
         release = threading.Event()
-        orig_get_ws = app.get_workspace_config
+        orig_get_ws = workspace_routes.get_workspace_config
 
         def slow_ws(*args, **kwargs):
             entered.set()
             release.wait(2.0)
             return orig_get_ws(*args, **kwargs)
 
-        with patch.object(app, 'get_workspace_config', side_effect=slow_ws):
+        with patch.object(workspace_routes, 'get_workspace_config', side_effect=slow_ws):
             holder = threading.Thread(target=lambda: self.req('GET', '/workspace/state'), daemon=True)
             holder.start()
             self.assertTrue(entered.wait(1.0))
@@ -1772,14 +1774,14 @@ class AppTests(unittest.TestCase):
         test_root = self.root / 'main_test_jobs'
         test_root.mkdir(parents=True, exist_ok=True)
 
-        with patch.object(app, 'create_server', return_value=mock_server):
+        with patch.object(web_server, 'create_server', return_value=mock_server):
             with patch.object(sys, 'argv', ['app.py', '--root', str(test_root), '--no-browser']):
                 with self.assertRaises(SystemExit) as ctx:
                     app.main()
                 self.assertEqual(ctx.exception.code, 42)
 
         mock_server.restart_requested = False
-        with patch.object(app, 'create_server', return_value=mock_server):
+        with patch.object(web_server, 'create_server', return_value=mock_server):
             with patch.object(sys, 'argv', ['app.py', '--root', str(test_root), '--no-browser']):
                 app.main()
 

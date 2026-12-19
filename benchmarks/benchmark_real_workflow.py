@@ -22,6 +22,7 @@ PRODUCT_HASHES = code_fingerprint.code_hashes(
         'hmu/jobs/**/*.py',
         'hmu/detect/**/*.py',
         'app.py',
+        'hmu/web/**/*.py',
         'hmu/ocr/**/*.py',
         'benchmarks/benchmark_real_workflow.py',
     )
