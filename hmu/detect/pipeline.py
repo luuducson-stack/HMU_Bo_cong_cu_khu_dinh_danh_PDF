@@ -91,139 +91,9 @@ def prepare(
             doc, work, job, source, progress_cb, ocr_workers, render_workers
         )
 
-        page_maps = []
-        native_lengths = []
-        texts = []
-        for pn, p in enumerate(doc, 1):
-            native_map = char_map(p) if raw_texts[pn - 1] else ('', [])
-            native_lengths.append(len(native_map[0]))
-            if pn in ocr_maps:
-                ot, oc = ocr_maps[pn]
-                if p.rotation:
-                    rotation_matrix = p.rotation_matrix
-                    oc = [(a, line, tuple(fitz.Rect(bb) * rotation_matrix), ch) for a, line, bb, ch in oc]
-                t, c = combine_page_maps(native_map, (ot, oc))
-            else:
-                t, c = native_map
-            page_maps.append((t, c))
-            texts.append(t)
-
-        validator = lambda pn, f: name_geometry_valid(f, page_maps[pn][1])
-        findings, known = analyze_hmu_document(texts, external_seeds=auto_seeds, _finding_validator=validator)
-        retries = []
-        retry_rects = {}
-        retry_pages = set()
-        bounded_name_fields = {}
-        for pn, (p, (text, chars), fs) in enumerate(zip(doc, page_maps, findings), 1):
-            bounded = patient_name_value_rect(text, chars, p.rect)
-            if bounded:
-                bounded_name_fields[pn] = bounded
-            if any(f.entity_type == 'PATIENT_NAME' and f.review_status != 'CONTEXT_REQUIRED' for f in fs):
-                continue
-            anchor = re.search(r'(?i)\(\s*in\s*hoa\s*\)\s*[:：]', text)
-            if not anchor:
-                continue
-            rs = span_rects(chars, anchor.start(), anchor.end())
-            if not rs:
-                continue
-            label = fitz.Rect(rs[-1])
-            right = p.rect.width - 20
-            next_field = _FIELD_BOUNDARY.search(text, anchor.end())
-            if next_field:
-                fields = span_rects(chars, next_field.start(), min(len(text), next_field.end() + 5))
-                if fields and abs(fields[0][1] - label.y0) < 10:
-                    right = min(right, fields[0][0] - 1)
-            rect = fitz.Rect(label.x1 + 2, max(0, label.y0 - 4), right, min(p.rect.height, label.y1 + 5))
-            if rect.is_empty:
-                continue
-            retry_rects[pn] = list(rect)
-            retries.append(dict(key=f'patient-{pn}', page=pn, rect=list(rect * p.derotation_matrix), rotation=0))
-        if retries:
-            try:
-                retry_maps = ocr_pdf_regions(work, retries, dpi=200, max_workers=ocr_workers)
-            except (RuntimeError, OSError):
-                retry_maps = {}
-            for region in retries:
-                pn = region['page']
-                ot, oc = retry_maps.get(region['key'], ('', []))
-                if not ot.strip():
-                    continue
-                prefix = '\nHọ tên: '
-                old_text, old_chars = page_maps[pn - 1]
-                line_base = max((c[1] for c in old_chars), default=0) + 1
-                oc = [
-                    (
-                        a + len(old_text) + len(prefix),
-                        line + line_base,
-                        tuple(fitz.Rect(bb) * doc[pn - 1].rotation_matrix),
-                        ch,
-                    )
-                    for a, line, bb, ch in oc
-                ]
-                page_maps[pn - 1] = (old_text + prefix + ot, old_chars + oc)
-                texts[pn - 1] = page_maps[pn - 1][0]
-                retry_pages.add(pn)
-            findings, known = analyze_hmu_document(texts, external_seeds=auto_seeds, _finding_validator=validator)
-        seeds = {
-            kind: sorted(
-                set(known.get(kind, []))
-                | {
-                    f.text
-                    for fs in findings
-                    for f in fs
-                    if f.entity_type == kind
-                    and f.review_status != 'CONTEXT_REQUIRED'
-                    and f.score >= (0.97 if kind in {'HEALTHCARE_STAFF_NAME', 'PERSON_NAME_UNCLASSIFIED'} else 0.95)
-                    and not f.rule.startswith(
-                        ('memorized_staff_mid_given', 'memorized_staff_sur_given', 'memorized_staff_wrapped_given')
-                    )
-                    and _valid(kind, f.text)
-                }
-                | set(auto_seeds.get(kind, []))
-            )
-            for kind in [
-                'YEAR_OF_BIRTH',
-                'ADDRESS_VN',
-                'DATE_OF_BIRTH',
-                'PHONE_NUMBER_VN',
-                'PATIENT_NAME',
-                'RELATIVE_NAME',
-                'HEALTHCARE_STAFF_NAME',
-            ]
-        }
-        seeds['DATE_OF_BIRTH'] = sorted(
-            {f.text for fs in findings for f in fs if f.entity_type == 'DATE_OF_BIRTH' and 'CONFLICT' not in f.rule}
-            | set(auto_seeds.get('DATE_OF_BIRTH', []))
+        page_maps, native_lengths, findings, retry_rects, retry_pages, bounded_name_fields, seeds, precompiled_add = (
+            _analyze_document(doc, raw_texts, ocr_maps, auto_seeds, work, ocr_workers)
         )
-        base_add_per_page = [additional_findings(text, {}) for text in texts]
-        for fs, (_, chars) in zip(base_add_per_page, page_maps):
-            _check_name_geometry(fs, lambda f: name_geometry_valid(f, chars))
-        addresses = set(seeds['ADDRESS_VN']) | {
-            f.text for add_fs in base_add_per_page for f in add_fs if f.entity_type == 'ADDRESS_VN'
-        }
-        for value in list(addresses):
-            variant = re.sub(r'(?i)^(?:phường|xã|thôn|tổ|phố|đường)\s+', '', value)
-            if len(variant) >= 8:
-                addresses.add(variant)
-        seeds['ADDRESS_VN'] = sorted(addresses)
-        seeds['PERSON_NAME'] = sorted(
-            {
-                f.text
-                for fs, add_fs in zip(findings, base_add_per_page)
-                for f in fs + add_fs
-                if f.entity_type in {'PATIENT_NAME', 'RELATIVE_NAME', 'HEALTHCARE_STAFF_NAME', 'PERSON_NAME'}
-                and f.review_status != 'CONTEXT_REQUIRED'
-                and not f.rule.startswith(
-                    ('memorized_staff_mid_given', 'memorized_staff_sur_given', 'memorized_staff_wrapped_given')
-                )
-                and len(f.text.split()) >= 2
-                and re.fullmatch(PERSON_NAME, f.text)
-                and not WATERMARK_RE.match(f.text)
-            }
-            | set(auto_seeds.get('PATIENT_NAME', []))
-            | set(auto_seeds.get('HEALTHCARE_STAFF_NAME', []))
-        )
-        precompiled_add = _precompile_additional_seeds(seeds)
         if not re.fullmatch(r'[A-Za-z0-9_-]{1,64}', study_id):
             raise ValueError('Invalid research ID')
         data = {
@@ -743,6 +613,148 @@ def _ocr_textless_pages(doc, work, job, source, progress_cb, ocr_workers, render
         else {}
     )
     return raw_texts, textless_pnos, ocr_maps
+
+
+def _analyze_document(doc, raw_texts, ocr_maps, auto_seeds, work, ocr_workers):
+    """Document-level detection: page char maps (native + OCR), findings, a patient-name ROI OCR retry, case seeds.
+
+    Returns (page_maps, native_lengths, findings, retry_rects, retry_pages, bounded_name_fields, seeds,
+    precompiled_add); page_maps and findings are per page, the dicts and the set are keyed by 1-based page number.
+    """
+    page_maps = []
+    native_lengths = []
+    texts = []
+    for pn, p in enumerate(doc, 1):
+        native_map = char_map(p) if raw_texts[pn - 1] else ('', [])
+        native_lengths.append(len(native_map[0]))
+        if pn in ocr_maps:
+            ot, oc = ocr_maps[pn]
+            if p.rotation:
+                rotation_matrix = p.rotation_matrix
+                oc = [(a, line, tuple(fitz.Rect(bb) * rotation_matrix), ch) for a, line, bb, ch in oc]
+            t, c = combine_page_maps(native_map, (ot, oc))
+        else:
+            t, c = native_map
+        page_maps.append((t, c))
+        texts.append(t)
+
+    validator = lambda pn, f: name_geometry_valid(f, page_maps[pn][1])
+    findings, known = analyze_hmu_document(texts, external_seeds=auto_seeds, _finding_validator=validator)
+    retries = []
+    retry_rects = {}
+    retry_pages = set()
+    bounded_name_fields = {}
+    for pn, (p, (text, chars), fs) in enumerate(zip(doc, page_maps, findings), 1):
+        bounded = patient_name_value_rect(text, chars, p.rect)
+        if bounded:
+            bounded_name_fields[pn] = bounded
+        if any(f.entity_type == 'PATIENT_NAME' and f.review_status != 'CONTEXT_REQUIRED' for f in fs):
+            continue
+        anchor = re.search(r'(?i)\(\s*in\s*hoa\s*\)\s*[:：]', text)
+        if not anchor:
+            continue
+        rs = span_rects(chars, anchor.start(), anchor.end())
+        if not rs:
+            continue
+        label = fitz.Rect(rs[-1])
+        right = p.rect.width - 20
+        next_field = _FIELD_BOUNDARY.search(text, anchor.end())
+        if next_field:
+            fields = span_rects(chars, next_field.start(), min(len(text), next_field.end() + 5))
+            if fields and abs(fields[0][1] - label.y0) < 10:
+                right = min(right, fields[0][0] - 1)
+        rect = fitz.Rect(label.x1 + 2, max(0, label.y0 - 4), right, min(p.rect.height, label.y1 + 5))
+        if rect.is_empty:
+            continue
+        retry_rects[pn] = list(rect)
+        retries.append(dict(key=f'patient-{pn}', page=pn, rect=list(rect * p.derotation_matrix), rotation=0))
+    if retries:
+        try:
+            retry_maps = ocr_pdf_regions(work, retries, dpi=200, max_workers=ocr_workers)
+        except (RuntimeError, OSError):
+            retry_maps = {}
+        for region in retries:
+            pn = region['page']
+            ot, oc = retry_maps.get(region['key'], ('', []))
+            if not ot.strip():
+                continue
+            prefix = '\nHọ tên: '
+            old_text, old_chars = page_maps[pn - 1]
+            line_base = max((c[1] for c in old_chars), default=0) + 1
+            oc = [
+                (
+                    a + len(old_text) + len(prefix),
+                    line + line_base,
+                    tuple(fitz.Rect(bb) * doc[pn - 1].rotation_matrix),
+                    ch,
+                )
+                for a, line, bb, ch in oc
+            ]
+            page_maps[pn - 1] = (old_text + prefix + ot, old_chars + oc)
+            texts[pn - 1] = page_maps[pn - 1][0]
+            retry_pages.add(pn)
+        findings, known = analyze_hmu_document(texts, external_seeds=auto_seeds, _finding_validator=validator)
+    seeds = {
+        kind: sorted(
+            set(known.get(kind, []))
+            | {
+                f.text
+                for fs in findings
+                for f in fs
+                if f.entity_type == kind
+                and f.review_status != 'CONTEXT_REQUIRED'
+                and f.score >= (0.97 if kind in {'HEALTHCARE_STAFF_NAME', 'PERSON_NAME_UNCLASSIFIED'} else 0.95)
+                and not f.rule.startswith(
+                    ('memorized_staff_mid_given', 'memorized_staff_sur_given', 'memorized_staff_wrapped_given')
+                )
+                and _valid(kind, f.text)
+            }
+            | set(auto_seeds.get(kind, []))
+        )
+        for kind in [
+            'YEAR_OF_BIRTH',
+            'ADDRESS_VN',
+            'DATE_OF_BIRTH',
+            'PHONE_NUMBER_VN',
+            'PATIENT_NAME',
+            'RELATIVE_NAME',
+            'HEALTHCARE_STAFF_NAME',
+        ]
+    }
+    seeds['DATE_OF_BIRTH'] = sorted(
+        {f.text for fs in findings for f in fs if f.entity_type == 'DATE_OF_BIRTH' and 'CONFLICT' not in f.rule}
+        | set(auto_seeds.get('DATE_OF_BIRTH', []))
+    )
+    base_add_per_page = [additional_findings(text, {}) for text in texts]
+    for fs, (_, chars) in zip(base_add_per_page, page_maps):
+        _check_name_geometry(fs, lambda f: name_geometry_valid(f, chars))
+    addresses = set(seeds['ADDRESS_VN']) | {
+        f.text for add_fs in base_add_per_page for f in add_fs if f.entity_type == 'ADDRESS_VN'
+    }
+    for value in list(addresses):
+        variant = re.sub(r'(?i)^(?:phường|xã|thôn|tổ|phố|đường)\s+', '', value)
+        if len(variant) >= 8:
+            addresses.add(variant)
+    seeds['ADDRESS_VN'] = sorted(addresses)
+    seeds['PERSON_NAME'] = sorted(
+        {
+            f.text
+            for fs, add_fs in zip(findings, base_add_per_page)
+            for f in fs + add_fs
+            if f.entity_type in {'PATIENT_NAME', 'RELATIVE_NAME', 'HEALTHCARE_STAFF_NAME', 'PERSON_NAME'}
+            and f.review_status != 'CONTEXT_REQUIRED'
+            and not f.rule.startswith(
+                ('memorized_staff_mid_given', 'memorized_staff_sur_given', 'memorized_staff_wrapped_given')
+            )
+            and len(f.text.split()) >= 2
+            and re.fullmatch(PERSON_NAME, f.text)
+            and not WATERMARK_RE.match(f.text)
+        }
+        | set(auto_seeds.get('PATIENT_NAME', []))
+        | set(auto_seeds.get('HEALTHCARE_STAFF_NAME', []))
+    )
+    precompiled_add = _precompile_additional_seeds(seeds)
+    return page_maps, native_lengths, findings, retry_rects, retry_pages, bounded_name_fields, seeds, precompiled_add
 
 
 def prepare_case(case_path, job_root, study_id='HMU_CASE_0001', progress_cb=None, resume=False, on_file_prepared=None):
