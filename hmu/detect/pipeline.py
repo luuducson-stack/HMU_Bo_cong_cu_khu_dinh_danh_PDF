@@ -87,38 +87,8 @@ def prepare(
 
     with fitz.open(work) as doc:
         total_pages = len(doc)
-        raw_texts = [p.get_text('text', sort=False) for p in doc]
-        textless_pnos = [idx + 1 for idx, t in enumerate(raw_texts) if not t.strip() or bool(doc[idx].get_image_info())]
-        if textless_pnos:
-            _render_scan_pages(
-                work,
-                textless_pnos,
-                200,
-                job / 'pages',
-                (lambda done, total: progress_cb(f'Đang tách ảnh trang scan {done}/{total} ({source.name})...'))
-                if progress_cb
-                else None,
-                max_workers=render_workers,
-            )
-            if progress_cb:
-                progress_cb(f'Đang chạy OCR bất đồng bộ 0/{len(textless_pnos)} trang scan ({source.name})...')
-        ocr_maps = (
-            ocr_pdf_pages(
-                work,
-                textless_pnos,
-                dpi=200,
-                progress_cb=(
-                    lambda done, tot: progress_cb(
-                        f'Đang chạy OCR bất đồng bộ {done}/{tot} trang scan ({source.name})...'
-                    )
-                )
-                if progress_cb
-                else None,
-                pre_rendered_dir=job / 'pages',
-                max_workers=ocr_workers,
-            )
-            if textless_pnos
-            else {}
+        raw_texts, textless_pnos, ocr_maps = _ocr_textless_pages(
+            doc, work, job, source, progress_cb, ocr_workers, render_workers
         )
 
         page_maps = []
@@ -734,6 +704,45 @@ def _write_working_pdf(source, job):
         work = job / 'working_private.pdf'
         doc.save(work, garbage=4, deflate=True)
     return work, wm
+
+
+def _ocr_textless_pages(doc, work, job, source, progress_cb, ocr_workers, render_workers):
+    """Native text of every page; pages without text or with images are rendered and OCRed.
+
+    Returns (raw_texts, textless_pnos, ocr_maps): ocr_maps maps a 1-based page number to its OCR char map.
+    """
+    raw_texts = [p.get_text('text', sort=False) for p in doc]
+    textless_pnos = [idx + 1 for idx, t in enumerate(raw_texts) if not t.strip() or bool(doc[idx].get_image_info())]
+    if textless_pnos:
+        _render_scan_pages(
+            work,
+            textless_pnos,
+            200,
+            job / 'pages',
+            (lambda done, total: progress_cb(f'Đang tách ảnh trang scan {done}/{total} ({source.name})...'))
+            if progress_cb
+            else None,
+            max_workers=render_workers,
+        )
+        if progress_cb:
+            progress_cb(f'Đang chạy OCR bất đồng bộ 0/{len(textless_pnos)} trang scan ({source.name})...')
+    ocr_maps = (
+        ocr_pdf_pages(
+            work,
+            textless_pnos,
+            dpi=200,
+            progress_cb=(
+                lambda done, tot: progress_cb(f'Đang chạy OCR bất đồng bộ {done}/{tot} trang scan ({source.name})...')
+            )
+            if progress_cb
+            else None,
+            pre_rendered_dir=job / 'pages',
+            max_workers=ocr_workers,
+        )
+        if textless_pnos
+        else {}
+    )
+    return raw_texts, textless_pnos, ocr_maps
 
 
 def prepare_case(case_path, job_root, study_id='HMU_CASE_0001', progress_cb=None, resume=False, on_file_prepared=None):
