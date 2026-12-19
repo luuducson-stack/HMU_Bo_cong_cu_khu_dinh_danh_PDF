@@ -36,7 +36,7 @@ SOURCES = (
     'hmu/batch/release',
     'hmu/batch/workspace',
     'hmu/batch/__main__',
-    'delivery',
+    'hmu/delivery',
     'hmu/qc',
     'hmu/ocr/__init__',
     'hmu/ocr/windows',

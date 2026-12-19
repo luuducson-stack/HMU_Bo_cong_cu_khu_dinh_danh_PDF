@@ -3,18 +3,16 @@
 import argparse, json, os, re, secrets, subprocess, sys, threading, time, unicodedata, urllib.parse, urllib.request, webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from delivery import (
+from hmu.delivery import (
     export_reviewed_folder,
     init_desktop_workspace,
     get_workspace_config,
     preclone_patient_folders,
     plan_root_sources,
 )
-from hmu import system
+from hmu import case_approval, system, updater
 from hmu.errors import record_error_event, get_error_report
 import fitz
-import updater
-import case_approval
 from hmu.detect.pipeline import prepare, prepare_case
 from hmu.detect.recognizers import extract_case_seeds, _strip_accents
 from hmu.jobs.audit import generate_audit_markdown

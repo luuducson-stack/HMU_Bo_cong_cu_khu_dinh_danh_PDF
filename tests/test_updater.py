@@ -1,15 +1,13 @@
 """Tests of the release-zip updater (updater.py since 98c11b0); the network is replaced by a fake _fetch."""
 
 import io
-import sys
 import tempfile
 import unittest
 import zipfile
 from pathlib import Path
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import updater
+from hmu import updater
 
 SHA1, SHA2 = 'a' * 40, 'b' * 40
 

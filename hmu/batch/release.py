@@ -83,7 +83,7 @@ def _unchanged_release(row, manifest):
 
 def release_job(db_path: Path, job_id: str, *, expected_revision: int, destination: Path) -> dict:
     from hmu.jobs import store
-    from delivery import source_pdf_name, resolve_target_folder_with_copy
+    from hmu.delivery import source_pdf_name, resolve_target_folder_with_copy
 
     with review_lock(db_path, job_id) as row:
         pdf, manifest, report = _approved_output(row, expected_revision)
@@ -190,7 +190,7 @@ def _merge_loose_release(staging, dest, manifests, reports, *, replace_cases=Fal
 
 def _release_group(row, scopes):
     """(patient folder name, sub-folder path inside it) a released row is filed under."""
-    from delivery import deid_key
+    from hmu.delivery import deid_key
 
     src = Path(row['source_path']).resolve()
     if row.get('target_folder'):
@@ -213,7 +213,7 @@ def _release_group(row, scopes):
 
 def _existing_group_folder(dest, group_name):
     """The folder of dest that deid_key equates with group_name (other case / Unicode form), else dest/group_name."""
-    from delivery import deid_key
+    from hmu.delivery import deid_key
 
     if dest.is_dir():
         key = deid_key(group_name)
@@ -233,7 +233,7 @@ def release_folder(db_path, paths, destination, *, skip_existing=False):
     """
     from hmu.jobs import store
     from collections import Counter
-    from delivery import (
+    from hmu.delivery import (
         source_pdf_name,
         resolve_target_folder_with_copy,
         staging_folder_for,

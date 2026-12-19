@@ -17,7 +17,7 @@ if str(BASE_DIR) not in sys.path:
 import app
 from hmu import batch
 from hmu.batch import worker as batch_worker
-import delivery
+from hmu import delivery
 from hmu.jobs import store
 from hmu import qc
 

@@ -22,6 +22,9 @@ STUBS = [
     'output_qc',
     'batch',
     'batch_worker',
+    'delivery',
+    'case_approval',
+    'updater',
 ]
 STUB_TARGETS = {
     'error_pipeline': 'hmu/errors.py',
@@ -33,6 +36,9 @@ STUB_TARGETS = {
     'output_qc': 'hmu/qc.py',
     'batch': 'hmu/batch/',
     'batch_worker': 'hmu/batch/worker.py',
+    'delivery': 'hmu/delivery.py',
+    'case_approval': 'hmu/case_approval.py',
+    'updater': 'hmu/updater.py',
 }
 
 
@@ -112,6 +118,17 @@ class ArchitectureTests(unittest.TestCase):
                     importlib.import_module(name)
                 self.assertIn('hmu', str(caught.exception))
                 self.assertIn(STUB_TARGETS[name], str(caught.exception))
+
+    def test_root_python_files_are_app_and_stubs(self):
+        self.assertEqual({p.name for p in REPO_ROOT.glob('*.py')}, {'app.py'} | {f'{s}.py' for s in STUBS})
+
+    def test_processing_fingerprint_covers_all_detection_code(self):
+        def code(*dirs):
+            return {p.relative_to(REPO_ROOT).as_posix() for d in dirs for p in (HMU_DIR / d).rglob('*.py')}
+
+        expected = code('detect', 'pdf', 'ocr', 'jobs') | {'hmu/qc.py', 'hmu/batch/worker.py', 'hmu/__init__.py'}
+        self.assertEqual(set(fingerprint.code_hashes(fingerprint.PROCESSING)), expected)
+        self.assertEqual(set(fingerprint.code_hashes(fingerprint.VERIFIER)), expected - {'hmu/batch/worker.py'})
 
     def test_no_import_cycles_between_hmu_modules(self):
         cycle = find_cycle(import_graph())

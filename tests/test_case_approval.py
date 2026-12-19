@@ -4,7 +4,7 @@ from unittest.mock import patch
 import fitz
 import app
 from hmu import batch
-import case_approval
+from hmu import case_approval
 
 URL = '/case/approval_summary?job_id='
 

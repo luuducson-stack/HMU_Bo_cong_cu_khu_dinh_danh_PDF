@@ -16,7 +16,7 @@ from hmu import batch
 from hmu.batch import worker as batch_worker
 from hmu.jobs import store
 from fakes import patch_prepare_ocr
-from delivery import init_desktop_workspace
+from hmu.delivery import init_desktop_workspace
 from test_batch_manage import simulate_python_310
 from test_queue_qc_improvements import Fixture, make_pdf
 
@@ -540,7 +540,7 @@ class ReleaseRobustnessTests(WorkspaceFixture):
         return Path(self.ws['data_deidentified'])
 
     def test_loose_pdf_in_data_root_goes_beside_the_patient_folders(self):
-        from delivery import preclone_patient_folders
+        from hmu.delivery import preclone_patient_folders
 
         loose = make_pdf(self.data_root / 'loose.pdf', 'Phieu le')
         pre = preclone_patient_folders([self.data_root], self.dest(), data_root=self.data_root)
@@ -648,7 +648,7 @@ class ReleaseRobustnessTests(WorkspaceFixture):
         self.assertEqual([p.name for p in (self.root / 'delivered').iterdir()], ['9900000001_NGUYEN_VAN_A'])
 
     def test_sub_folders_inside_a_patient_folder_are_kept(self):
-        from delivery import preclone_patient_folders
+        from hmu.delivery import preclone_patient_folders
 
         nested = make_pdf(self.folder / 'Phieu' / 'a.pdf', 'Phieu long')
         pre = preclone_patient_folders([self.data_root], self.dest(), data_root=self.data_root)

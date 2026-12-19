@@ -2,7 +2,7 @@ import unittest, tempfile, json, threading, http.client, os
 from pathlib import Path
 import fitz
 import app
-import delivery
+from hmu import delivery
 from unittest.mock import patch
 
 
@@ -954,7 +954,7 @@ class AppTests(unittest.TestCase):
         self.assertEqual(manifest.get('target_folder'), str((data_deidentified / 'BA001_NguyenVanA').resolve()))
 
     def test_local_path_folder_export_direct_to_cloned_folder_and_creates_copy_on_collision(self):
-        import delivery
+        from hmu import delivery
 
         base_dest = self.root / 'test_resolve_dest'
         base_dest.mkdir(parents=True, exist_ok=True)
@@ -1055,10 +1055,14 @@ class AppTests(unittest.TestCase):
                     stripped.startswith('if ') and stripped.endswith('('),
                     f'{bat_name} must use goto labels instead of parenthesized if-blocks: {stripped}',
                 )
-        for py_path in repo_root.glob('*.py'):
+        # Product code lives in hmu/; skip HMU_JOBS (patient data) and .venv instead of walking the whole repo.
+        sources = [*repo_root.glob('*.py')]
+        for folder in ('hmu', 'tests', 'benchmarks', 'ui'):
+            sources.extend((repo_root / folder).rglob('*.py'))
+        for py_path in sources:
             raw = py_path.read_bytes()
-            self.assertNotIn(b'\x00', raw, f'{py_path.name} contains null bytes')
-            self.assertFalse(raw.startswith(b'\xff'), f'{py_path.name} starts with 0xFF')
+            self.assertNotIn(b'\x00', raw, f'{py_path.relative_to(repo_root)} contains null bytes')
+            self.assertFalse(raw.startswith(b'\xff'), f'{py_path.relative_to(repo_root)} starts with 0xFF')
             raw.decode('utf-8')
 
     def test_batch_status_includes_updated_and_error_detail(self):
@@ -1722,7 +1726,8 @@ class AppTests(unittest.TestCase):
 
     def test_update_endpoints_check_apply_and_rollback(self):
         """Release-zip updater behind /update/*; the network is a patched updater._fetch."""
-        import io, zipfile, updater
+        import io, zipfile
+        from hmu import updater
         from unittest.mock import patch
 
         repo = self.root / 'repo'

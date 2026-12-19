@@ -15,9 +15,9 @@ from unittest.mock import patch
 import app
 from hmu import batch
 from hmu.batch import worker as batch_worker
-import delivery
+from hmu import delivery
 from hmu.jobs import store
-from delivery import deid_key, index_deidentified, init_desktop_workspace, plan_root_sources
+from hmu.delivery import deid_key, index_deidentified, init_desktop_workspace, plan_root_sources
 from test_queue_qc_improvements import Fixture, make_pdf
 
 

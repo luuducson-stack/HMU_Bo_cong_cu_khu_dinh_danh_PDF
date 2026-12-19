@@ -273,7 +273,7 @@ class BatchTests(unittest.TestCase):
 
     def test_preclone_folders_on_enqueue_and_schema_migration(self):
         import sqlite3
-        import delivery
+        from hmu import delivery
 
         data_root = self.root / 'Data_Root'
         data_deidentified = self.root / 'Data_Deidentified'
@@ -346,7 +346,8 @@ class BatchTests(unittest.TestCase):
         self.assertEqual(job.get('target_folder'), str((data_deidentified / 'BA001_NguyenVanA').resolve()))
 
     def test_release_folder_routes_to_cloned_patient_folders_without_mixing_and_handles_collision(self):
-        import json, fitz, delivery
+        import json, fitz
+        from hmu import delivery
         from hmu.batch import worker as batch_worker
         from hmu.jobs import store
         from unittest.mock import patch
