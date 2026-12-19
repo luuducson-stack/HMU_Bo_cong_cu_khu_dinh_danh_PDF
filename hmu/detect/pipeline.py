@@ -83,15 +83,7 @@ def prepare(
     job.mkdir(parents=True, exist_ok=True)
     (job / 'pages').mkdir()
     auto_seeds = _case_seeds(source, external_seeds, progress_cb, case_xml_index, source_name)
-
-    with fitz.open(source) as doc:
-        if doc.is_encrypted:
-            raise ValueError('Encrypted PDF must be unlocked in the approved environment')
-        if not len(doc):
-            raise ValueError('Empty PDF')
-        wm = remove_isolated_watermarks(doc)
-        work = job / 'working_private.pdf'
-        doc.save(work, garbage=4, deflate=True)
+    work, wm = _write_working_pdf(source, job)
 
     with fitz.open(work) as doc:
         total_pages = len(doc)
@@ -729,6 +721,19 @@ def _case_seeds(source, external_seeds, progress_cb, case_xml_index, source_name
                 if item not in auto_seeds[k]:
                     auto_seeds[k].append(item)
     return auto_seeds
+
+
+def _write_working_pdf(source, job):
+    """Refuse encrypted/empty PDFs, remove isolated watermarks, save job/working_private.pdf: (path, watermarks)."""
+    with fitz.open(source) as doc:
+        if doc.is_encrypted:
+            raise ValueError('Encrypted PDF must be unlocked in the approved environment')
+        if not len(doc):
+            raise ValueError('Empty PDF')
+        wm = remove_isolated_watermarks(doc)
+        work = job / 'working_private.pdf'
+        doc.save(work, garbage=4, deflate=True)
+    return work, wm
 
 
 def prepare_case(case_path, job_root, study_id='HMU_CASE_0001', progress_cb=None, resume=False, on_file_prepared=None):
