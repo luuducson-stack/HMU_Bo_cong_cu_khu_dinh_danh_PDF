@@ -17,6 +17,7 @@ from hmu.jobs.store import approve_all_pages, save_json
 from hmu.pdf.export import export, export_case
 from hmu.web.http import Reply
 from hmu.web.state import Conflict
+from ui.build_review import review_js
 
 _WORKSPACE_ROOTS = [
     Path(r"D:\Workspaces\10TB_User3"),
@@ -155,6 +156,8 @@ def favicon(app, request):
 
 
 def asset(app, request):
+    if request.path == '/ui/review.js':
+        return Reply(200, review_js().encode('utf-8'), 'text/javascript; charset=utf-8')
     asset = REPO_ROOT / request.path.lstrip('/')
     mime = 'text/javascript' if asset.suffix == '.js' else 'text/css'
     return Reply(200, asset.read_bytes(), mime + '; charset=utf-8')

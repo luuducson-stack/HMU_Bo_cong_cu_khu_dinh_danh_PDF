@@ -6,7 +6,7 @@ function element(){const classes=new Set();return {children:[],textContent:'',cl
 const ctx=vm.createContext({console,structuredClone,Image:class {},window:{addEventListener(){}},
  document:{getElementById(id){if(!elements.has(id))elements.set(id,element());return elements.get(id)},querySelectorAll(){return []},createElement:element,createTextNode:t=>t},
  setTimeout(){return 1},clearTimeout(){},requestAnimationFrame(){},fetch:async()=>{throw Error('unexpected request')}});
-let script=fs.readFileSync(path.join(__dirname,'..','ui','review.js'),'utf8');
+let script=require('./ui_source.js')();
 script=script.slice(0,script.lastIndexOf("fetch('/state')"));vm.runInContext(script,ctx);
 
 const run=code=>vm.runInContext(code,ctx),$=id=>run('$('+JSON.stringify(id)+')');

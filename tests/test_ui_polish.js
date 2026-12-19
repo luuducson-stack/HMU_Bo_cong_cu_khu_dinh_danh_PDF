@@ -7,7 +7,7 @@ function element(){const classes=new Set();return {children:[],textContent:'',cl
 const ctx=vm.createContext({console,structuredClone,Image:class {},window:{addEventListener(){}},
  document:{getElementById(id){if(!elements.has(id))elements.set(id,element());return elements.get(id)},querySelectorAll(){return []},createElement:element,createTextNode:t=>t},
  setTimeout(){return 1},clearTimeout(){},requestAnimationFrame(){},fetch:async()=>({ok:true,json:async()=>({})})});
-let script=fs.readFileSync(path.join(__dirname,'..','ui','review.js'),'utf8');script=script.slice(0,script.lastIndexOf("fetch('/state')"));vm.runInContext(script,ctx);
+let script=require('./ui_source.js')();script=script.slice(0,script.lastIndexOf("fetch('/state')"));vm.runInContext(script,ctx);
 const run=code=>vm.runInContext(code,ctx),$=id=>run('$('+JSON.stringify(id)+')');
 
 // 1. the working copy's internal name (source_private.pdf) never reaches the user: the real file name is shown, or none

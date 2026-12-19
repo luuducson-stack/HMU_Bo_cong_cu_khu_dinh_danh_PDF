@@ -5,7 +5,7 @@ function element(){const classes=new Set();return {children:[],classList:{add(x)
 const ctx=vm.createContext({console,structuredClone,Image:class {},window:{addEventListener(){},alert(){}},
  document:{getElementById(id){if(!elements.has(id))elements.set(id,element());return elements.get(id)},querySelectorAll(){return [...elements.values()]},createElement:element,createTextNode:t=>t},
  setTimeout(){return 1},clearTimeout(){},requestAnimationFrame(){},fetch:async()=>({ok:true,json:async()=>({})})});
-let script=fs.readFileSync(path.join(__dirname,'..','ui','review.js'),'utf8');script=script.slice(0,script.lastIndexOf("fetch('/state')"));vm.runInContext(script,ctx);
+let script=require('./ui_source.js')();script=script.slice(0,script.lastIndexOf("fetch('/state')"));vm.runInContext(script,ctx);
 const review=()=>({job_id:'j1',revision:0,pages:[{page:1,reviewed:false,manual_rects:[],proposals:[]}],watermarks_removed:[]});
 const dest=()=>elements.get('folderDestination').value;
 (async()=>{

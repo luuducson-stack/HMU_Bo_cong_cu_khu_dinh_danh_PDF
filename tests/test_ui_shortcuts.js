@@ -129,8 +129,7 @@ const ctx = vm.createContext({
   })
 });
 
-const targetReviewPath = path.join(__dirname, '..', 'ui', 'review.js');
-let source = fs.readFileSync(targetReviewPath, 'utf8');
+let source = require('./ui_source.js')();
 source = source.slice(0, source.lastIndexOf("fetch('/state')"));
 vm.runInContext(source, ctx);
 
