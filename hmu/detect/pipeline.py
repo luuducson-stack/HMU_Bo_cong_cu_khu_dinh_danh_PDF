@@ -114,403 +114,24 @@ def prepare(
             'case_seeds': {'PATIENT_NAME': sorted((external_seeds or {}).get('PATIENT_NAME', []))},
         }
         for pn, (p, (text, chars), fs) in enumerate(zip(doc, page_maps, findings), 1):
-            proposals = []
-            clinical = protected_hits(text)
-            all_fs = fs + additional_findings(text, seeds, _precompiled=precompiled_add)
-            from hmu.detect.recognizers import _ocr_word_regex
-
-            for f in all_fs:
-                trim_titled_name_to_column(f, text, chars)
-            for f in all_fs:
-                parts = f.text.split()
-                if f.entity_type == 'HEALTHCARE_STAFF_NAME' and len(parts) >= 3:
-                    for full in seeds.get('HEALTHCARE_STAFF_NAME', []):
-                        tokens = full.split()
-                        if len(tokens) == len(parts) and all(
-                            re.fullmatch(_ocr_word_regex(_strip_accents(w.lower())), _strip_accents(v.lower()), re.I)
-                            for w, v in zip(tokens, parts)
-                        ):
-                            f.rule += ':confirmed_case_full'
-                            break
-                if f.entity_type == 'HEALTHCARE_STAFF_NAME' and f.rule.startswith('v20_title_name') and len(parts) == 2:
-                    for full in seeds.get('HEALTHCARE_STAFF_NAME', []):
-                        tokens = full.split()
-                        if len(tokens) >= 3 and all(
-                            re.fullmatch(_ocr_word_regex(_strip_accents(w.lower())), _strip_accents(v.lower()), re.I)
-                            for w, v in ((tokens[0], parts[0]), (tokens[-1], parts[-1]))
-                        ):
-                            f.rule += ':confirmed_case_short'
-                            break
-                    if ':confirmed_case_short' not in f.rule and not name_geometry_valid(f, chars):
-                        prior = f.rule
-                        f.rule += ':confirmed_grid_short'
-                        if not signature_heading_confirms(f, text, chars) or not name_in_single_table_cell(
-                            p, span_rects(chars, f.start, f.end)
-                        ):
-                            f.rule = prior
-            # The caller's patient seed (case folder name) is ground truth: a full name of >=3 words matching it needs no label context.
-            for f in all_fs:
-                if (
-                    f.entity_type == 'PATIENT_NAME'
-                    and f.review_status == 'CONTEXT_REQUIRED'
-                    and ':CONTEXT_REQUIRED_REVIEW' in f.rule
-                ):
-                    parts = f.text.split()
-                    if any(
-                        len(tokens) == len(parts)
-                        and all(
-                            re.fullmatch(_ocr_word_regex(_strip_accents(w.lower())), _strip_accents(v.lower()), re.I)
-                            for w, v in zip(tokens, parts)
-                        )
-                        for tokens in (n.split() for n in (external_seeds or {}).get('PATIENT_NAME', []))
-                        if len(tokens) >= 3
-                    ):
-                        f.review_status = 'PENDING_REVIEW'
-                        f.score = 0.97
-                        f.rule += ':confirmed_folder_name'
-            _check_name_geometry(all_fs, lambda f: name_geometry_valid(f, chars))
-            for f in all_fs:
-                if f.review_status == 'CONTEXT_REQUIRED' and signature_heading_confirms(f, text, chars):
-                    f.review_status = 'PENDING_REVIEW'
-                    f.score = 0.99
-                    f.rule += ':signature_heading_geometry'
-                elif validated_name_rule(f):
-                    f.review_status = 'PENDING_REVIEW'
-                    f.rule += ':validated_dot16'
-            boxed_props, age_x0 = boxed_dob_and_bhyt_proposals(p, chars, text, start_idx=0)
-            age_barriers = [r for q in boxed_age_proposals(p, chars, text) for r in q['rects']]
-            seen = set()
-            selected_findings_for_md = []
-            for f in sorted(all_fs, key=lambda f: (f.review_status != 'CONTEXT_REQUIRED', f.score), reverse=True):
-                if f.entity_type in {
-                    'PATIENT_ID',
-                    'MEDICAL_RECORD_ID',
-                    'SOURCE_LINK_ID',
-                    'WATERMARK_TEXT',
-                    'PATIENT_AGE',
-                }:
-                    continue
-                if (f.start, f.end) in seen:
-                    continue
-                seen.add((f.start, f.end))
-                rects = (
-                    staff_name_rects(text, chars, f)
-                    if f.entity_type == 'HEALTHCARE_STAFF_NAME'
-                    else span_rects(chars, f.start, f.end)
-                )
-                if f.rule == 'insurance_missing_prefix_ocr':
-                    rects = insurance_value_rects(text, chars, f, p.rect)
-                if f.entity_type == 'ADDRESS_VN':
-                    rects = complete_address_rects(rects, chars)
-                if not rects:
-                    continue
-                # Ensure DOB/YOB rects on cover sheet never cross into Age column
-                if f.entity_type in {'DATE_OF_BIRTH', 'YEAR_OF_BIRTH'}:
-                    clipped = []
-                    for r in rects:
-                        if r[1] < 250 and r[0] < age_x0 - 5.0:
-                            r = [r[0], r[1], min(r[2], round(age_x0 - 6.0, 3)), r[3]]
-                        if r[2] > r[0] + 1.0:
-                            clipped.append(r)
-                    rects = clipped
-                    if not rects:
-                        continue
-                overlap = any(max(f.start, a) < min(f.end, b) for kind, a, b, _ in clinical if kind == 'ICD10')
-                is_sel = ('CONFLICT' not in f.rule) and f.review_status != 'CONTEXT_REQUIRED' and not overlap
-                if is_sel:
-                    selected_findings_for_md.append(f)
-                proposals.append(
-                    {
-                        'id': f'p{pn}-t{len(proposals)}',
-                        'kind': f.entity_type,
-                        'text': f.text,
-                        'rule': f.rule,
-                        'review_status': f.review_status,
-                        'score': f.score,
-                        'rects': rects,
-                        'selected': is_sel,
-                        'clinical_overlap': overlap,
-                    }
-                )
-                if pn in retry_pages and f.entity_type == 'PATIENT_NAME':
-                    proposals[-1]['provenance'] = 'patient_name_roi_retry'
-                if f.review_status == 'CONTEXT_REQUIRED':
-                    proposals[-1]['provenance'] = (
-                        'Vùng tên nối qua các ô/cột; cần duyệt'
-                        if 'GEOMETRY_REQUIRED_REVIEW' in f.rule
-                        else 'Tên chưa đủ ngữ cảnh xác nhận; cần duyệt'
-                    )
-                    if f.rule.startswith('insurance_missing_prefix_ocr'):
-                        proposals[-1]['provenance'] = 'Mã thẻ chưa khớp vị trí nhãn; cần kiểm tra vùng giá trị'
-            if pn in bounded_name_fields:
-                # OCR can drop a surname; explicit neighbouring labels bound the entire value.
-                proposals.append(
-                    dict(
-                        id=f'p{pn}-patient-field',
-                        kind='PATIENT_NAME',
-                        text='',
-                        rule='explicit_bounded_patient_field',
-                        provenance='Toàn ô họ tên (in hoa), giới hạn bởi nhãn trường kế bên',
-                        rects=[bounded_name_fields[pn]],
-                        selected=True,
-                        clinical_overlap=False,
-                        score=0.99,
-                    )
-                )
-            elif pn in retry_rects and not any(q['kind'] == 'PATIENT_NAME' for q in proposals):
-                proposals.append(
-                    dict(
-                        id=f'p{pn}-patient-unresolved',
-                        kind='PATIENT_NAME_REVIEW',
-                        text='OCR cục bộ chưa nhận diện chắc tên bệnh nhân; cần khoanh/kiểm tra',
-                        provenance='patient_name_roi_retry_unresolved',
-                        rects=[retry_rects[pn]],
-                        selected=False,
-                        clinical_overlap=False,
-                    )
-                )
-            for proposal in signature_column_proposals(text, page_maps[pn - 1][1], p.rect, page=p, mask_cells=True):
-                proposal['id'] = f'p{pn}-column{len(proposals)}'
-                proposals.append(proposal)
-            # Add boxed DOB / BHYT proposals
-            for bp in boxed_props:
-                bp['id'] = f'p{pn}-box{len(proposals)}'
-                proposals.append(bp)
-            # Watermark bounds are display-only, never a white pixel mask.
-            page_watermarks = rotated_watermark_rects(p) if raw_texts[pn - 1] else []
-            wm_proof = _watermark_proof(p) if page_watermarks else {}
-            for wm_txt, wm_rect in page_watermarks:
-                proposals.append(
-                    {
-                        'id': f'p{pn}-wm{len(proposals)}',
-                        'kind': 'WATERMARK_TEXT',
-                        'text': wm_txt,
-                        'rule': 'reviewed_watermark_object',
-                        'method': 'isolated_watermark_stream',
-                        'stream_xrefs': _watermark_xrefs(wm_proof, wm_rect),
-                        'text_spans': [[m.start(), m.end()] for m in re.finditer(re.escape(wm_txt), text)],
-                        'rects': [wm_rect],
-                        'selected': True,
-                        'clinical_overlap': False,
-                    }
-                )
-            # Vector barcodes carry record/specimen IDs, so they are erased by default
-            drawings = p.get_cdrawings()
-            for r in barcode_rects(p, drawings):
-                proposals.append(
-                    {
-                        'id': f'p{pn}-b{len(proposals)}',
-                        'kind': 'BARCODE_CANDIDATE',
-                        'text': 'Mã vạch - tự động xóa (tiêu chí /deid)',
-                        'rects': [r],
-                        'selected': True,
-                        'clinical_overlap': False,
-                    }
-                )
-            for r in vector_qr_rects(p, drawings):
-                proposals.append(
-                    {
-                        'id': f'p{pn}-q{len(proposals)}',
-                        'kind': 'QR_VECTOR_CANDIDATE',
-                        'text': 'QR dạng vector - tự động xóa',
-                        'rects': [r],
-                        'selected': True,
-                        'clinical_overlap': False,
-                    }
-                )
-            # Classify images & auto-select doctor signatures
-            img_props = build_image_and_signature_proposals(p, chars, text, proposals, pn)
-            proposals.extend(img_props)
-            footer_images = [
-                r
-                for q in img_props
-                if q['kind'] == 'IMAGE_REVIEW'
-                for r in q['rects']
-                if q.get('provenance') == 'clinical_heading_band' or (r[2] - r[0] > 290 and r[3] - r[1] > 175)
-            ]
-            proposals.extend(
-                footer_signature_fields(
-                    text,
-                    chars,
-                    p.rect,
-                    pn,
-                    image_rects=footer_images,
-                    native_images=[list(fitz.Rect(i['bbox']) * p.rotation_matrix) for i in p.get_image_info()],
-                )
+            proposals, selected_findings_for_md, protected_rects, page_scan_mode = _page_review(
+                pn,
+                p,
+                text,
+                chars,
+                fs,
+                seeds=seeds,
+                precompiled_add=precompiled_add,
+                external_seeds=external_seeds,
+                retry_pages=retry_pages,
+                bounded_name_fields=bounded_name_fields,
+                retry_rects=retry_rects,
+                page_maps=page_maps,
+                raw_texts=raw_texts,
+                ocr_maps=ocr_maps,
+                native_lengths=native_lengths,
+                deid_values=deid_values,
             )
-            for a in list(p.annots() or []):
-                proposals.append(
-                    {
-                        'id': f'p{pn}-a{len(proposals)}',
-                        'kind': 'ANNOTATION_REVIEW',
-                        'text': 'Ghi chú/dấu ký: chọn nếu chứa định danh; giữ nếu có nội dung chuyên môn',
-                        'rects': [list((a.rect * p.rotation_matrix) & p.rect)],
-                        'selected': False,
-                        'clinical_overlap': False,
-                    }
-                )
-            for w in list(p.widgets() or []):
-                if (w.rect & p.rect).is_empty:
-                    continue
-                is_sig_widget = (w.field_type_string == 'Signature') or ('chu_ky' in (w.field_name or '').lower())
-                proposals.append(
-                    {
-                        'id': f'p{pn}-w{len(proposals)}',
-                        'kind': 'WIDGET_REVIEW',
-                        'text': 'Trường chữ ký số/biểu mẫu',
-                        'rects': [list((w.rect * p.rotation_matrix) & p.rect)],
-                        'selected': is_sig_widget,
-                        'clinical_overlap': False,
-                    }
-                )
-            proposals = extend_wrapped_name_tails(proposals, text, chars)
-            ink_display_list = p.get_displaylist(annots=True)
-            # Apply ink-bounding-box expansion for text fields to never drop trailing words (like 'Lộc' or 'Cường')
-            # Protect Age column on cover sheets if pn <= 3
-            protect_max_x1 = min(age_x0 - 5.0, 465.0) if pn <= 3 else (p.rect.width - 25.0)
-            field_barriers = [
-                r
-                for m in _FIELD_BOUNDARY.finditer(text)
-                for r in span_rects(chars, m.start(), min(len(text), m.end() + 18))
-            ]
-            field_barriers.extend(r for m in re.finditer(r'\S+', text) for r in span_rects(chars, m.start(), m.end()))
-            field_barriers.extend(age_barriers)
-            image_barriers = [
-                r
-                for q in proposals
-                if q['kind'] in {'IMAGE_REVIEW', 'SIGNATURE_IMAGE'} and not q['selected']
-                for r in q['rects']
-            ]
-            for q in proposals:
-                if q['selected'] and q['kind'] in {
-                    'PATIENT_NAME',
-                    'HEALTHCARE_STAFF_NAME',
-                    'ADDRESS_VN',
-                    'RELATIVE_NAME',
-                    'PERSON_NAME_UNCLASSIFIED',
-                    'PERSON_NAME',
-                }:
-                    if (
-                        q['kind'] == 'PATIENT_NAME'
-                        and pn in bounded_name_fields
-                        and all(fitz.Rect(bounded_name_fields[pn]).contains(fitz.Rect(r)) for r in q['rects'])
-                    ):
-                        q['rects'] = [list(bounded_name_fields[pn])]
-                        continue
-                    if q['kind'] in {'HEALTHCARE_STAFF_NAME', 'PERSON_NAME', 'RELATIVE_NAME'}:
-                        q['rects'] = labelled_footer_name_rects(text, chars, q['rects'], p.rect)
-                    if q['kind'] != 'ADDRESS_VN' and q.get('rule') != 'explicit_bounded_patient_field':
-                        q['rects'] = pad_name_rects(
-                            q['rects'],
-                            field_barriers,
-                            footer_images
-                            if q.get('rule') == 'explicit_footer_role_instruction_name'
-                            else image_barriers,
-                        )
-                    q['rects'] = expand_rects_with_pixel_ink(
-                        p,
-                        q['rects'],
-                        max_expand_pt=50.0,
-                        max_x1=protect_max_x1,
-                        barriers=field_barriers,
-                        _display_list=ink_display_list,
-                    )
-            grid_pix = ink_display_list.get_pixmap(
-                matrix=fitz.Matrix(150 / 72, 150 / 72), colorspace=fitz.csGRAY, alpha=False
-            )
-            for q in proposals:
-                if q['kind'] in {'PATIENT_NAME', 'HEALTHCARE_STAFF_NAME', 'PERSON_NAME', 'PERSON_NAME_UNCLASSIFIED'}:
-                    q['rects'] = clip_text_masks_to_grid(p, q['rects'], _pix=grid_pix)
-
-            folder_names = (external_seeds or {}).get('PATIENT_NAME')
-            deid_found = page_rules.page_proposals(p, deid_values, folder_names)
-            if pn in ocr_maps or pn in retry_pages:
-                # Only what OCR added: the native text layer was just covered above.
-                ocr_from = native_lengths[pn - 1] + 1 if raw_texts[pn - 1].strip() else 0
-                deid_found += page_rules.ocr_proposals(
-                    p, [c for c in page_maps[pn - 1][1] if c[0] >= ocr_from], deid_values, folder_names
-                )
-            for q in deid_found:
-                q['id'] = f'p{pn}-deid{len(proposals)}'
-                proposals.append(q)
-            # A picture the engine keeps as clinical stays a human's call, even when it is as small as a code image.
-            clinical_pictures = [q['rects'][0] for q in img_props if q.get('provenance') == 'clinical_heading_band']
-            for q in proposals:
-                if q.get('rule') in {'deid_code_image', 'deid_qr_image'} and any(
-                    max(abs(a - b) for a, b in zip(q['rects'][0], r)) <= 0.5 for r in clinical_pictures
-                ):
-                    q['selected'] = False
-            # The engine's yellow keep-or-mask box over a QR the rule masks is a duplicate (clinical-band pictures stay).
-            qr_boxes = [q['rects'][0] for q in proposals if q.get('rule') == 'deid_qr_image' and q['selected']]
-            proposals = [
-                q
-                for q in proposals
-                if not (
-                    q['kind'] == 'IMAGE_REVIEW'
-                    and q.get('provenance') != 'clinical_heading_band'
-                    and any(max(abs(a - b) for a, b in zip(q['rects'][0], r)) <= 0.5 for r in qr_boxes)
-                )
-            ]
-            # A region selected over a clinical code aborts export. The engine's own logo and barcode boxes are
-            # checked too: its logo box is often the very image a deid rule also boxed.
-            protected_rects = [r for kind, a, b, _ in clinical if kind == 'ICD10' for r in span_rects(chars, a, b)]
-            for q in proposals:
-                if (
-                    q['kind'] in {'HOSPITAL_LOGO', 'BARCODE_CANDIDATE'} or q.get('rule', '').startswith('deid_')
-                ) and any(fitz.Rect(r).intersects(pr) for r in q['rects'] for pr in protected_rects):
-                    q['selected'] = False
-                    q['clinical_overlap'] = True
-
-            blocked_cells = [
-                fitz.Rect(r)
-                for q in proposals
-                if q.get('rule') in {'identity_cell_clinical_review', 'identity_cell_label_review'}
-                for r in q['rects']
-            ]
-            for q in proposals:
-                if q['selected'] and any(fitz.Rect(r).intersects(cell) for r in q['rects'] for cell in blocked_cells):
-                    q['selected'] = False
-                    q['clinical_overlap'] = True
-
-            # Subsume smaller overlapping proposals (e.g. inner names) into larger outer proposals
-            proposals = merge_and_subsume_proposals(proposals)
-
-            # Scans and photos (dot18): mask the whole page when OCR cannot vouch for it, else mask every candidate.
-            page_scan_mode = None
-            if page_rules.is_scan_page(p, native_lengths[pn - 1]):
-                page_scan_mode = page_rules.scan_mode(p, text)
-                if page_scan_mode == 'FULL_MASK':
-                    # Clinical text there cannot be told from identity text, so nothing on the page is protected.
-                    proposals = [dict(page_rules.full_page_proposal(p), id=f'p{pn}-scanpage')]
-                    protected_rects = []
-                else:
-                    for q in page_rules.scan_color_ink_proposals(p):
-                        q['id'] = f'p{pn}-scanink{len(proposals)}'
-                        proposals.append(q)
-                    for q in proposals:
-                        if q['kind'] in page_rules.SCAN_AUTO_KINDS and not q['selected'] and not q['clinical_overlap']:
-                            q['selected'] = True
-                            q['rule'] = q.get('rule', '') + ':scan_auto_selected'
-                        if q['selected'] and any(
-                            fitz.Rect(r).intersects(pr) for r in q['rects'] for pr in protected_rects
-                        ):
-                            q['selected'] = False
-                            q['clinical_overlap'] = True
-
-            # Clamp all proposal rects strictly inside p.rect (avoid float round-up past page edge)
-            for q in proposals:
-                clamped_rects = []
-                for r in q.get('rects', []):
-                    cr = fitz.Rect(r) & p.rect
-                    if not cr.is_empty and not cr.is_infinite:
-                        x0 = max(round(p.rect.x0 + 0.01, 3), round(cr.x0, 3))
-                        y0 = max(round(p.rect.y0 + 0.01, 3), round(cr.y0, 3))
-                        x1 = min(round(p.rect.x1 - 0.01, 3), round(cr.x1, 3))
-                        y1 = min(round(p.rect.y1 - 0.01, 3), round(cr.y1, 3))
-                        if x1 > x0 and y1 > y0:
-                            clamped_rects.append([x0, y0, x1, y1])
-                q['rects'] = clamped_rects
-            proposals = [q for q in proposals if q['rects']]
             if progress_cb and (pn == 1 or pn % 10 == 0 or pn == total_pages):
                 progress_cb(f'Đang nhận diện PII & dựng ảnh xem trước trang {pn}/{total_pages} ({source.name})...')
             page_png = job / 'pages' / f'{pn}.png'
@@ -755,6 +376,422 @@ def _analyze_document(doc, raw_texts, ocr_maps, auto_seeds, work, ocr_workers):
     )
     precompiled_add = _precompile_additional_seeds(seeds)
     return page_maps, native_lengths, findings, retry_rects, retry_pages, bounded_name_fields, seeds, precompiled_add
+
+
+def _page_review(
+    pn,
+    p,
+    text,
+    chars,
+    fs,
+    *,
+    seeds,
+    precompiled_add,
+    external_seeds,
+    retry_pages,
+    bounded_name_fields,
+    retry_rects,
+    page_maps,
+    raw_texts,
+    ocr_maps,
+    native_lengths,
+    deid_values,
+):
+    """Proposals of one page (pn is 1-based, fs are its findings).
+
+    Returns (proposals, selected_findings_for_md, protected_rects, page_scan_mode). The document values are
+    keyword-only: several are dicts keyed by page number, where a positional slip would go unnoticed.
+    """
+    proposals = []
+    clinical = protected_hits(text)
+    all_fs = fs + additional_findings(text, seeds, _precompiled=precompiled_add)
+    from hmu.detect.recognizers import _ocr_word_regex
+
+    for f in all_fs:
+        trim_titled_name_to_column(f, text, chars)
+    for f in all_fs:
+        parts = f.text.split()
+        if f.entity_type == 'HEALTHCARE_STAFF_NAME' and len(parts) >= 3:
+            for full in seeds.get('HEALTHCARE_STAFF_NAME', []):
+                tokens = full.split()
+                if len(tokens) == len(parts) and all(
+                    re.fullmatch(_ocr_word_regex(_strip_accents(w.lower())), _strip_accents(v.lower()), re.I)
+                    for w, v in zip(tokens, parts)
+                ):
+                    f.rule += ':confirmed_case_full'
+                    break
+        if f.entity_type == 'HEALTHCARE_STAFF_NAME' and f.rule.startswith('v20_title_name') and len(parts) == 2:
+            for full in seeds.get('HEALTHCARE_STAFF_NAME', []):
+                tokens = full.split()
+                if len(tokens) >= 3 and all(
+                    re.fullmatch(_ocr_word_regex(_strip_accents(w.lower())), _strip_accents(v.lower()), re.I)
+                    for w, v in ((tokens[0], parts[0]), (tokens[-1], parts[-1]))
+                ):
+                    f.rule += ':confirmed_case_short'
+                    break
+            if ':confirmed_case_short' not in f.rule and not name_geometry_valid(f, chars):
+                prior = f.rule
+                f.rule += ':confirmed_grid_short'
+                if not signature_heading_confirms(f, text, chars) or not name_in_single_table_cell(
+                    p, span_rects(chars, f.start, f.end)
+                ):
+                    f.rule = prior
+    # The caller's patient seed (case folder name) is ground truth: a full name of >=3 words matching it needs no label context.
+    for f in all_fs:
+        if (
+            f.entity_type == 'PATIENT_NAME'
+            and f.review_status == 'CONTEXT_REQUIRED'
+            and ':CONTEXT_REQUIRED_REVIEW' in f.rule
+        ):
+            parts = f.text.split()
+            if any(
+                len(tokens) == len(parts)
+                and all(
+                    re.fullmatch(_ocr_word_regex(_strip_accents(w.lower())), _strip_accents(v.lower()), re.I)
+                    for w, v in zip(tokens, parts)
+                )
+                for tokens in (n.split() for n in (external_seeds or {}).get('PATIENT_NAME', []))
+                if len(tokens) >= 3
+            ):
+                f.review_status = 'PENDING_REVIEW'
+                f.score = 0.97
+                f.rule += ':confirmed_folder_name'
+    _check_name_geometry(all_fs, lambda f: name_geometry_valid(f, chars))
+    for f in all_fs:
+        if f.review_status == 'CONTEXT_REQUIRED' and signature_heading_confirms(f, text, chars):
+            f.review_status = 'PENDING_REVIEW'
+            f.score = 0.99
+            f.rule += ':signature_heading_geometry'
+        elif validated_name_rule(f):
+            f.review_status = 'PENDING_REVIEW'
+            f.rule += ':validated_dot16'
+    boxed_props, age_x0 = boxed_dob_and_bhyt_proposals(p, chars, text, start_idx=0)
+    age_barriers = [r for q in boxed_age_proposals(p, chars, text) for r in q['rects']]
+    seen = set()
+    selected_findings_for_md = []
+    for f in sorted(all_fs, key=lambda f: (f.review_status != 'CONTEXT_REQUIRED', f.score), reverse=True):
+        if f.entity_type in {
+            'PATIENT_ID',
+            'MEDICAL_RECORD_ID',
+            'SOURCE_LINK_ID',
+            'WATERMARK_TEXT',
+            'PATIENT_AGE',
+        }:
+            continue
+        if (f.start, f.end) in seen:
+            continue
+        seen.add((f.start, f.end))
+        rects = (
+            staff_name_rects(text, chars, f)
+            if f.entity_type == 'HEALTHCARE_STAFF_NAME'
+            else span_rects(chars, f.start, f.end)
+        )
+        if f.rule == 'insurance_missing_prefix_ocr':
+            rects = insurance_value_rects(text, chars, f, p.rect)
+        if f.entity_type == 'ADDRESS_VN':
+            rects = complete_address_rects(rects, chars)
+        if not rects:
+            continue
+        # Ensure DOB/YOB rects on cover sheet never cross into Age column
+        if f.entity_type in {'DATE_OF_BIRTH', 'YEAR_OF_BIRTH'}:
+            clipped = []
+            for r in rects:
+                if r[1] < 250 and r[0] < age_x0 - 5.0:
+                    r = [r[0], r[1], min(r[2], round(age_x0 - 6.0, 3)), r[3]]
+                if r[2] > r[0] + 1.0:
+                    clipped.append(r)
+            rects = clipped
+            if not rects:
+                continue
+        overlap = any(max(f.start, a) < min(f.end, b) for kind, a, b, _ in clinical if kind == 'ICD10')
+        is_sel = ('CONFLICT' not in f.rule) and f.review_status != 'CONTEXT_REQUIRED' and not overlap
+        if is_sel:
+            selected_findings_for_md.append(f)
+        proposals.append(
+            {
+                'id': f'p{pn}-t{len(proposals)}',
+                'kind': f.entity_type,
+                'text': f.text,
+                'rule': f.rule,
+                'review_status': f.review_status,
+                'score': f.score,
+                'rects': rects,
+                'selected': is_sel,
+                'clinical_overlap': overlap,
+            }
+        )
+        if pn in retry_pages and f.entity_type == 'PATIENT_NAME':
+            proposals[-1]['provenance'] = 'patient_name_roi_retry'
+        if f.review_status == 'CONTEXT_REQUIRED':
+            proposals[-1]['provenance'] = (
+                'Vùng tên nối qua các ô/cột; cần duyệt'
+                if 'GEOMETRY_REQUIRED_REVIEW' in f.rule
+                else 'Tên chưa đủ ngữ cảnh xác nhận; cần duyệt'
+            )
+            if f.rule.startswith('insurance_missing_prefix_ocr'):
+                proposals[-1]['provenance'] = 'Mã thẻ chưa khớp vị trí nhãn; cần kiểm tra vùng giá trị'
+    if pn in bounded_name_fields:
+        # OCR can drop a surname; explicit neighbouring labels bound the entire value.
+        proposals.append(
+            dict(
+                id=f'p{pn}-patient-field',
+                kind='PATIENT_NAME',
+                text='',
+                rule='explicit_bounded_patient_field',
+                provenance='Toàn ô họ tên (in hoa), giới hạn bởi nhãn trường kế bên',
+                rects=[bounded_name_fields[pn]],
+                selected=True,
+                clinical_overlap=False,
+                score=0.99,
+            )
+        )
+    elif pn in retry_rects and not any(q['kind'] == 'PATIENT_NAME' for q in proposals):
+        proposals.append(
+            dict(
+                id=f'p{pn}-patient-unresolved',
+                kind='PATIENT_NAME_REVIEW',
+                text='OCR cục bộ chưa nhận diện chắc tên bệnh nhân; cần khoanh/kiểm tra',
+                provenance='patient_name_roi_retry_unresolved',
+                rects=[retry_rects[pn]],
+                selected=False,
+                clinical_overlap=False,
+            )
+        )
+    for proposal in signature_column_proposals(text, page_maps[pn - 1][1], p.rect, page=p, mask_cells=True):
+        proposal['id'] = f'p{pn}-column{len(proposals)}'
+        proposals.append(proposal)
+    # Add boxed DOB / BHYT proposals
+    for bp in boxed_props:
+        bp['id'] = f'p{pn}-box{len(proposals)}'
+        proposals.append(bp)
+    # Watermark bounds are display-only, never a white pixel mask.
+    page_watermarks = rotated_watermark_rects(p) if raw_texts[pn - 1] else []
+    wm_proof = _watermark_proof(p) if page_watermarks else {}
+    for wm_txt, wm_rect in page_watermarks:
+        proposals.append(
+            {
+                'id': f'p{pn}-wm{len(proposals)}',
+                'kind': 'WATERMARK_TEXT',
+                'text': wm_txt,
+                'rule': 'reviewed_watermark_object',
+                'method': 'isolated_watermark_stream',
+                'stream_xrefs': _watermark_xrefs(wm_proof, wm_rect),
+                'text_spans': [[m.start(), m.end()] for m in re.finditer(re.escape(wm_txt), text)],
+                'rects': [wm_rect],
+                'selected': True,
+                'clinical_overlap': False,
+            }
+        )
+    # Vector barcodes carry record/specimen IDs, so they are erased by default
+    drawings = p.get_cdrawings()
+    for r in barcode_rects(p, drawings):
+        proposals.append(
+            {
+                'id': f'p{pn}-b{len(proposals)}',
+                'kind': 'BARCODE_CANDIDATE',
+                'text': 'Mã vạch - tự động xóa (tiêu chí /deid)',
+                'rects': [r],
+                'selected': True,
+                'clinical_overlap': False,
+            }
+        )
+    for r in vector_qr_rects(p, drawings):
+        proposals.append(
+            {
+                'id': f'p{pn}-q{len(proposals)}',
+                'kind': 'QR_VECTOR_CANDIDATE',
+                'text': 'QR dạng vector - tự động xóa',
+                'rects': [r],
+                'selected': True,
+                'clinical_overlap': False,
+            }
+        )
+    # Classify images & auto-select doctor signatures
+    img_props = build_image_and_signature_proposals(p, chars, text, proposals, pn)
+    proposals.extend(img_props)
+    footer_images = [
+        r
+        for q in img_props
+        if q['kind'] == 'IMAGE_REVIEW'
+        for r in q['rects']
+        if q.get('provenance') == 'clinical_heading_band' or (r[2] - r[0] > 290 and r[3] - r[1] > 175)
+    ]
+    proposals.extend(
+        footer_signature_fields(
+            text,
+            chars,
+            p.rect,
+            pn,
+            image_rects=footer_images,
+            native_images=[list(fitz.Rect(i['bbox']) * p.rotation_matrix) for i in p.get_image_info()],
+        )
+    )
+    for a in list(p.annots() or []):
+        proposals.append(
+            {
+                'id': f'p{pn}-a{len(proposals)}',
+                'kind': 'ANNOTATION_REVIEW',
+                'text': 'Ghi chú/dấu ký: chọn nếu chứa định danh; giữ nếu có nội dung chuyên môn',
+                'rects': [list((a.rect * p.rotation_matrix) & p.rect)],
+                'selected': False,
+                'clinical_overlap': False,
+            }
+        )
+    for w in list(p.widgets() or []):
+        if (w.rect & p.rect).is_empty:
+            continue
+        is_sig_widget = (w.field_type_string == 'Signature') or ('chu_ky' in (w.field_name or '').lower())
+        proposals.append(
+            {
+                'id': f'p{pn}-w{len(proposals)}',
+                'kind': 'WIDGET_REVIEW',
+                'text': 'Trường chữ ký số/biểu mẫu',
+                'rects': [list((w.rect * p.rotation_matrix) & p.rect)],
+                'selected': is_sig_widget,
+                'clinical_overlap': False,
+            }
+        )
+    proposals = extend_wrapped_name_tails(proposals, text, chars)
+    ink_display_list = p.get_displaylist(annots=True)
+    # Apply ink-bounding-box expansion for text fields to never drop trailing words (like 'Lộc' or 'Cường')
+    # Protect Age column on cover sheets if pn <= 3
+    protect_max_x1 = min(age_x0 - 5.0, 465.0) if pn <= 3 else (p.rect.width - 25.0)
+    field_barriers = [
+        r for m in _FIELD_BOUNDARY.finditer(text) for r in span_rects(chars, m.start(), min(len(text), m.end() + 18))
+    ]
+    field_barriers.extend(r for m in re.finditer(r'\S+', text) for r in span_rects(chars, m.start(), m.end()))
+    field_barriers.extend(age_barriers)
+    image_barriers = [
+        r
+        for q in proposals
+        if q['kind'] in {'IMAGE_REVIEW', 'SIGNATURE_IMAGE'} and not q['selected']
+        for r in q['rects']
+    ]
+    for q in proposals:
+        if q['selected'] and q['kind'] in {
+            'PATIENT_NAME',
+            'HEALTHCARE_STAFF_NAME',
+            'ADDRESS_VN',
+            'RELATIVE_NAME',
+            'PERSON_NAME_UNCLASSIFIED',
+            'PERSON_NAME',
+        }:
+            if (
+                q['kind'] == 'PATIENT_NAME'
+                and pn in bounded_name_fields
+                and all(fitz.Rect(bounded_name_fields[pn]).contains(fitz.Rect(r)) for r in q['rects'])
+            ):
+                q['rects'] = [list(bounded_name_fields[pn])]
+                continue
+            if q['kind'] in {'HEALTHCARE_STAFF_NAME', 'PERSON_NAME', 'RELATIVE_NAME'}:
+                q['rects'] = labelled_footer_name_rects(text, chars, q['rects'], p.rect)
+            if q['kind'] != 'ADDRESS_VN' and q.get('rule') != 'explicit_bounded_patient_field':
+                q['rects'] = pad_name_rects(
+                    q['rects'],
+                    field_barriers,
+                    footer_images if q.get('rule') == 'explicit_footer_role_instruction_name' else image_barriers,
+                )
+            q['rects'] = expand_rects_with_pixel_ink(
+                p,
+                q['rects'],
+                max_expand_pt=50.0,
+                max_x1=protect_max_x1,
+                barriers=field_barriers,
+                _display_list=ink_display_list,
+            )
+    grid_pix = ink_display_list.get_pixmap(matrix=fitz.Matrix(150 / 72, 150 / 72), colorspace=fitz.csGRAY, alpha=False)
+    for q in proposals:
+        if q['kind'] in {'PATIENT_NAME', 'HEALTHCARE_STAFF_NAME', 'PERSON_NAME', 'PERSON_NAME_UNCLASSIFIED'}:
+            q['rects'] = clip_text_masks_to_grid(p, q['rects'], _pix=grid_pix)
+
+    folder_names = (external_seeds or {}).get('PATIENT_NAME')
+    deid_found = page_rules.page_proposals(p, deid_values, folder_names)
+    if pn in ocr_maps or pn in retry_pages:
+        # Only what OCR added: the native text layer was just covered above.
+        ocr_from = native_lengths[pn - 1] + 1 if raw_texts[pn - 1].strip() else 0
+        deid_found += page_rules.ocr_proposals(
+            p, [c for c in page_maps[pn - 1][1] if c[0] >= ocr_from], deid_values, folder_names
+        )
+    for q in deid_found:
+        q['id'] = f'p{pn}-deid{len(proposals)}'
+        proposals.append(q)
+    # A picture the engine keeps as clinical stays a human's call, even when it is as small as a code image.
+    clinical_pictures = [q['rects'][0] for q in img_props if q.get('provenance') == 'clinical_heading_band']
+    for q in proposals:
+        if q.get('rule') in {'deid_code_image', 'deid_qr_image'} and any(
+            max(abs(a - b) for a, b in zip(q['rects'][0], r)) <= 0.5 for r in clinical_pictures
+        ):
+            q['selected'] = False
+    # The engine's yellow keep-or-mask box over a QR the rule masks is a duplicate (clinical-band pictures stay).
+    qr_boxes = [q['rects'][0] for q in proposals if q.get('rule') == 'deid_qr_image' and q['selected']]
+    proposals = [
+        q
+        for q in proposals
+        if not (
+            q['kind'] == 'IMAGE_REVIEW'
+            and q.get('provenance') != 'clinical_heading_band'
+            and any(max(abs(a - b) for a, b in zip(q['rects'][0], r)) <= 0.5 for r in qr_boxes)
+        )
+    ]
+    # A region selected over a clinical code aborts export. The engine's own logo and barcode boxes are
+    # checked too: its logo box is often the very image a deid rule also boxed.
+    protected_rects = [r for kind, a, b, _ in clinical if kind == 'ICD10' for r in span_rects(chars, a, b)]
+    for q in proposals:
+        if (q['kind'] in {'HOSPITAL_LOGO', 'BARCODE_CANDIDATE'} or q.get('rule', '').startswith('deid_')) and any(
+            fitz.Rect(r).intersects(pr) for r in q['rects'] for pr in protected_rects
+        ):
+            q['selected'] = False
+            q['clinical_overlap'] = True
+
+    blocked_cells = [
+        fitz.Rect(r)
+        for q in proposals
+        if q.get('rule') in {'identity_cell_clinical_review', 'identity_cell_label_review'}
+        for r in q['rects']
+    ]
+    for q in proposals:
+        if q['selected'] and any(fitz.Rect(r).intersects(cell) for r in q['rects'] for cell in blocked_cells):
+            q['selected'] = False
+            q['clinical_overlap'] = True
+
+    # Subsume smaller overlapping proposals (e.g. inner names) into larger outer proposals
+    proposals = merge_and_subsume_proposals(proposals)
+
+    # Scans and photos (dot18): mask the whole page when OCR cannot vouch for it, else mask every candidate.
+    page_scan_mode = None
+    if page_rules.is_scan_page(p, native_lengths[pn - 1]):
+        page_scan_mode = page_rules.scan_mode(p, text)
+        if page_scan_mode == 'FULL_MASK':
+            # Clinical text there cannot be told from identity text, so nothing on the page is protected.
+            proposals = [dict(page_rules.full_page_proposal(p), id=f'p{pn}-scanpage')]
+            protected_rects = []
+        else:
+            for q in page_rules.scan_color_ink_proposals(p):
+                q['id'] = f'p{pn}-scanink{len(proposals)}'
+                proposals.append(q)
+            for q in proposals:
+                if q['kind'] in page_rules.SCAN_AUTO_KINDS and not q['selected'] and not q['clinical_overlap']:
+                    q['selected'] = True
+                    q['rule'] = q.get('rule', '') + ':scan_auto_selected'
+                if q['selected'] and any(fitz.Rect(r).intersects(pr) for r in q['rects'] for pr in protected_rects):
+                    q['selected'] = False
+                    q['clinical_overlap'] = True
+
+    # Clamp all proposal rects strictly inside p.rect (avoid float round-up past page edge)
+    for q in proposals:
+        clamped_rects = []
+        for r in q.get('rects', []):
+            cr = fitz.Rect(r) & p.rect
+            if not cr.is_empty and not cr.is_infinite:
+                x0 = max(round(p.rect.x0 + 0.01, 3), round(cr.x0, 3))
+                y0 = max(round(p.rect.y0 + 0.01, 3), round(cr.y0, 3))
+                x1 = min(round(p.rect.x1 - 0.01, 3), round(cr.x1, 3))
+                y1 = min(round(p.rect.y1 - 0.01, 3), round(cr.y1, 3))
+                if x1 > x0 and y1 > y0:
+                    clamped_rects.append([x0, y0, x1, y1])
+        q['rects'] = clamped_rects
+    proposals = [q for q in proposals if q['rects']]
+    return proposals, selected_findings_for_md, protected_rects, page_scan_mode
 
 
 def prepare_case(case_path, job_root, study_id='HMU_CASE_0001', progress_cb=None, resume=False, on_file_prepared=None):
