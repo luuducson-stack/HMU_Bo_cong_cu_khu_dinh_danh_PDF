@@ -82,15 +82,7 @@ def prepare(
         raise ValueError('Use a new empty job directory')
     job.mkdir(parents=True, exist_ok=True)
     (job / 'pages').mkdir()
-    if progress_cb:
-        progress_cb(f'Đang trích xuất hạt giống XML & kiểm tra file {source.name}...')
-    auto_seeds = extract_case_seeds(source, xml_index=case_xml_index, source_name=source_name)
-    if external_seeds:
-        for k, v in external_seeds.items():
-            auto_seeds.setdefault(k, [])
-            for item in v:
-                if item not in auto_seeds[k]:
-                    auto_seeds[k].append(item)
+    auto_seeds = _case_seeds(source, external_seeds, progress_cb, case_xml_index, source_name)
 
     with fitz.open(source) as doc:
         if doc.is_encrypted:
@@ -723,6 +715,20 @@ def prepare(
     save_json(job / 'review.json', data)
     generate_audit_markdown(job, data)
     return data
+
+
+def _case_seeds(source, external_seeds, progress_cb, case_xml_index, source_name):
+    """Seeds from the case XML, with the caller's external seeds merged in (order kept, no duplicates)."""
+    if progress_cb:
+        progress_cb(f'Đang trích xuất hạt giống XML & kiểm tra file {source.name}...')
+    auto_seeds = extract_case_seeds(source, xml_index=case_xml_index, source_name=source_name)
+    if external_seeds:
+        for k, v in external_seeds.items():
+            auto_seeds.setdefault(k, [])
+            for item in v:
+                if item not in auto_seeds[k]:
+                    auto_seeds[k].append(item)
+    return auto_seeds
 
 
 def prepare_case(case_path, job_root, study_id='HMU_CASE_0001', progress_cb=None, resume=False, on_file_prepared=None):
