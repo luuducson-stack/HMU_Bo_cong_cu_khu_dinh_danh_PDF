@@ -571,8 +571,8 @@ def _write_working_pdf(source, job):
         wm = remove_isolated_watermarks(doc)
         work = job / 'working_private.pdf'
         # garbage=3/4 deduplicate objects/streams. Watermark file, 6 pages / 30 pages: garbage=3 0.8 s / 23 s,
-        # garbage=4 ~17-29 s for 6 pages, ~127 s for 30, garbage=1 0.1 s / 1.3 s. objstms keeps already-packed sources
-        # from growing
+        # garbage=4 ~17-29 s for 6 pages, ~127 s for 30, garbage=1 0.1 s / 1.3 s.
+        # objstms keeps already-packed sources from growing
         doc.save(work, garbage=1, deflate=True, use_objstms=1)
     return work, wm
 
