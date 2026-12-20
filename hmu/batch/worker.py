@@ -140,16 +140,19 @@ def _process_job(row, *, ocr_workers, render_workers):
     checkpoint = root / 'prepare_checkpoint.json'
 
     peak_rss = 0
+    last_sample = float('-inf')
 
     def sample_rss():
-        nonlocal peak_rss
+        nonlocal peak_rss, last_sample
+        last_sample = time.monotonic()
         try:
             peak_rss = max(peak_rss, system.tree_rss())  # this worker plus its OCR children
         except OSError:
             pass  # advisory number; never fail a file over it
 
     def progress(stage, message=''):
-        sample_rss()
+        if time.monotonic() - last_sample >= 1.0:  # tree_rss costs ~10 ms and OCR callbacks come once per page/tile
+            sample_rss()
         store.save_json(
             root / 'progress.json',
             {'stage': stage, 'message': message, 'updated': time.time(), 'attempt_id': row.get('attempt_id')},

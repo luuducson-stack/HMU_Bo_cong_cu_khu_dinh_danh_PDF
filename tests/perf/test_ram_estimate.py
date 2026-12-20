@@ -2,8 +2,10 @@
 
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import fakes
@@ -128,6 +130,33 @@ class WorkerPeakTests(unittest.TestCase):
                 result = worker.process_job(row, ocr_workers=1, render_workers=1)
             self.assertGreater(result['peak_rss_bytes'], 0)
             self.assertEqual(result['peak_rss_bytes'], int(result['peak_rss_bytes']))
+
+    def test_rss_is_sampled_at_most_once_per_second_and_once_before_the_result(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            db = root / 'queue' / 'queue.sqlite3'
+            source = root / 'native3.pdf'
+            build_pdf(source, 3, 'native')
+            batch.enqueue(db, [source])
+            row = batch.claim_next(db)
+            now = [100.0]
+            frozen = SimpleNamespace(**{name: getattr(time, name) for name in dir(time) if name != 'monotonic'}, monotonic=lambda: now[0])
+            calls = []
+
+            def tree_rss():
+                calls.append(now[0])
+                return 700_000_000 + len(calls)
+
+            with (
+                fakes.patch_prepare_ocr(return_value={}),
+                patch('hmu.qc.ocr_pdf_pages', return_value={n: ('Clinical stable', []) for n in (1, 2, 3)}),
+                patch.object(worker, 'time', frozen),
+                patch.object(worker.system, 'tree_rss', tree_rss),
+            ):
+                result = worker.process_job(row, ocr_workers=1, render_workers=1)
+            # Clock frozen: the first progress() samples, the many later ones do not, the final read always does.
+            self.assertEqual(len(calls), 2)
+            self.assertEqual(result['peak_rss_bytes'], 700_000_002)
 
     def test_old_result_without_peak_rss_still_publishes(self):
         with tempfile.TemporaryDirectory() as tmp:

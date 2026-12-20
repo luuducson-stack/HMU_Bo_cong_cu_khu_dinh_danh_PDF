@@ -9,6 +9,18 @@ from hmu.ocr import windows as ocr_windows
 
 
 class OcrSafetyTests(unittest.TestCase):
+    def test_failed_image_write_is_a_value_error_not_an_oserror(self):
+        # Callers that retry on (RuntimeError, OSError) must not swallow a broken OCR image write.
+        pix = fitz.Pixmap(fitz.csRGB, fitz.IRect(0, 0, 4, 4), False)
+        with tempfile.TemporaryDirectory() as td:
+            with self.assertRaises(ValueError):
+                ocr._save_png(pix, Path(td) / 'missing_folder' / 'p.png')
+            with patch.object(ocr.render, 'save_preview', side_effect=OSError('disk full')), self.assertRaises(
+                ValueError
+            ) as raised:
+                ocr._save_png(pix, Path(td) / 'p.png')
+            self.assertIsInstance(raised.exception.__cause__, OSError)
+
     def test_region_ocr_maps_local_rotation_back_to_native_page(self):
         with tempfile.TemporaryDirectory() as td:
             source = Path(td) / 'source.pdf'

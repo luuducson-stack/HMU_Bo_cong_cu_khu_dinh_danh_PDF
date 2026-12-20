@@ -77,6 +77,21 @@ class ServerMemoryTests(unittest.TestCase):
                     time.sleep(0.01)
                 shrink.assert_called_with(100)
 
+    def test_a_failing_shrink_does_not_change_the_task_outcome(self):
+        app = self.server.app
+        for ok, work in ((True, lambda: {'ok': 1}), (False, lambda: 1 / 0)):
+            with self.subTest(ok=ok), patch.object(fitz.TOOLS, 'store_shrink', side_effect=RuntimeError('shrink')):
+                app.lock.acquire()
+                try:
+                    if ok:
+                        self.assertEqual(app.run_task(False, work).data, {'ok': 1})
+                    else:
+                        with self.assertRaises(ZeroDivisionError):  # the task's own error, not RuntimeError
+                            app.run_task(False, work)
+                finally:
+                    app.lock.release()
+                self.assertEqual(app.progress['status'], 'done' if ok else 'error')
+
     def test_open_and_export_shrink_the_store(self):
         source = self.tmp / 'native2.pdf'
         build_pdf(source, 2, 'native')

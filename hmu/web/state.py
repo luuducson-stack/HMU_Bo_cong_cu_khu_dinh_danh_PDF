@@ -4,7 +4,7 @@ import json
 import secrets
 import threading
 import time
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
 
 import fitz
@@ -352,7 +352,8 @@ class AppState:
             finally:
                 # An open or export leaves decoded fonts and images in the process-wide MuPDF store; a server that
                 # runs for days must give them back. PyMuPDF 1.26.6 cannot cap the store (store_maxsize is a stub).
-                with lock:
+                # Housekeeping: a failing shrink must neither replace the task's own error nor fail a finished task.
+                with lock, suppress(Exception):
                     fitz.TOOLS.store_shrink(100)
 
         if async_mode:

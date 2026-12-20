@@ -127,10 +127,13 @@ def _tile_origins(length, limit=4096, overlap=256):
 
 def _save_png(pix, path):
     """Opaque RGB takes the fast writer (the same pixels, zlib level 1); a grey or alpha pixmap keeps MuPDF's."""
-    if pix.n == 3 and not pix.alpha:
-        render.save_preview(pix, path)
-    else:
-        pix.save(path)
+    try:
+        if pix.n == 3 and not pix.alpha:
+            render.save_preview(pix, path)
+        else:
+            pix.save(path)
+    except OSError as exc:  # not OSError out: the callers' retry handlers (RuntimeError, OSError) would swallow it
+        raise ValueError(f'Cannot write OCR image {path}') from exc
 
 
 def _deduplicate_words(words):

@@ -807,6 +807,21 @@ class Round2Tests(unittest.TestCase):
             self.assertTrue(any(q['text'] == name for q in names))
             self.assertTrue(all(q.get('provenance') == 'patient_name_roi_retry' for q in names))
 
+    def test_failed_ocr_image_write_in_name_retry_fails_prepare(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            doc = fitz.open()
+            p = doc.new_page(width=400, height=200)
+            p.insert_text((20, 60), 'Ho ten (in hoa): ____')
+            doc.save(root / 'source.pdf')
+            doc.close()
+            # The real ocr_pdf_regions reaches _save_png before any OCR runs; the retry handler must not hide this.
+            with (
+                patch('hmu.ocr.render.save_preview', side_effect=OSError('disk full')),
+                self.assertRaisesRegex(ValueError, 'Cannot write OCR image'),
+            ):
+                pipeline.prepare(root / 'source.pdf', root / 'job', case_xml_index=[])
+
     def test_nurse_export_masks_ink_preserves_table_pixels(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
