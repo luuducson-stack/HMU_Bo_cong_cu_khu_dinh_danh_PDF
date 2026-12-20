@@ -156,6 +156,10 @@ def _edge_rects(width, height):
         [w - 10, h - 10, w + 40, h + 40],
         [w + 5, 10, w + 60, 30],  # fully right of the page
         [-80, 10, -20, 30],  # fully left of the page
+        [-80, 0, -40, 10],  # fully left and at the top: the slices of the first row must stay empty
+        [-30, 0, -10, 10],
+        [-12, 0, -1, 12],
+        [-3, 0, -0.6, 8],
         [10, -90, 80, -40],  # fully above: its y1 + 30 is negative
         [10, -40, 80, -31],
         [10, h + 20, 80, h + 40],  # fully below: empty strip
@@ -309,6 +313,46 @@ class GridClipEquivalenceTests(unittest.TestCase):
                 )
                 compared += 1
         self.assertGreaterEqual(compared, 8)
+
+    def test_exactly_85_percent_is_not_a_stroke_but_more_is(self):
+        # Rows 150..189 are the rectangle's own rows (40 of them); 85% of 40 is 34 and the test is a strict "more than".
+        for dark_rows, cut in ((34, False), (35, True)):
+            strokes = [(300, 87, 303, 150 + dark_rows, 0)]  # a vertical stroke, dark above the rectangle as well
+            pix = _gray_pixmap(620, 440, 250, 0, seed=1, strokes=strokes)
+            rect = [[72, 72, 220, 90.8]]  # main rows 150..189, columns 150..458
+            expected = _clip_reference(None, rect, _pix=pix)
+            self.assertEqual(signatures.clip_text_masks_to_grid(None, rect, _pix=pix), expected)
+            self.assertEqual(len(expected) > 1, cut, expected)
+        # The same across a row: 34 dark pixels of the 40 in the rectangle's own columns 150..189, a longer run on the left
+        for dark_columns, cut in ((34, True), (33, False)):
+            strokes = [(100, 200, 150 + dark_columns, 203, 0)]
+            pix = _gray_pixmap(620, 440, 250, 0, seed=1, strokes=strokes)
+            rect = [[72, 90, 90.8, 100]]  # own columns 150..189
+            expected = _clip_reference(None, rect, _pix=pix)
+            self.assertEqual(signatures.clip_text_masks_to_grid(None, rect, _pix=pix), expected)
+            self.assertEqual(expected != [[round(v, 3) for v in rect[0]]], cut, expected)
+
+    def test_a_pixel_at_the_ink_level_is_paper(self):
+        # Flat paper 200 gives ink 160, paper 255 gives the clamp 190: "under" means strictly under.
+        for paper, ink in ((200, 160), (255, 190)):
+            for stroke, cut in ((ink - 1, True), (ink, False), (ink + 1, False)):
+                pix = _gray_pixmap(620, 440, paper, 0, seed=1, strokes=[(300, 20, 303, 400, stroke)])
+                rect = [[100, 72, 220, 90]]
+                expected = _clip_reference(None, rect, _pix=pix)
+                self.assertEqual(signatures.clip_text_masks_to_grid(None, rect, _pix=pix), expected)
+                self.assertEqual(len(expected) > 1, cut, (paper, stroke, expected))
+
+    def test_median_byte_is_the_sorted_middle(self):
+        rng = random.Random(11)
+        strips = [b'\x00', b'\xff', b'\x00\xff', b'\x00\x01\xff', bytes(range(256)), bytes(range(255, -1, -1))]
+        strips += [bytes([v]) * n for v in (0, 1, 127, 128, 254, 255) for n in (1, 2, 3, 10, 1001)]
+        for _ in range(1500):
+            n = rng.choice((1, 2, 3, 4, 5, 8, 9, 50, 51, 400, 2001))
+            low, high = sorted((rng.randrange(256), rng.randrange(256)))
+            mostly = rng.choice((None, 255, 0, low))
+            strips.append(bytes(mostly if mostly is not None and rng.random() < 0.8 else rng.randint(low, high) for _ in range(n)))
+        for strip in strips:
+            self.assertEqual(signatures._median_byte(strip), sorted(strip)[len(strip) // 2], strip[:20])
 
     def test_no_rectangles(self):
         _, page, pix, _, _, _ = self.cases[0]

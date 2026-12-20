@@ -12,11 +12,12 @@ import fitz
 def _png_rows(pix):
     """The pixels as PNG scanlines: a 0 byte (no filter) in front of each row."""
     row = pix.width * 3
-    rows = bytearray((row + 1) * pix.height)
+    height, stride = pix.height, pix.stride  # each is a call into MuPDF: not once per row
+    rows = bytearray((row + 1) * height)
     samples = pix.samples_mv
-    for y in range(pix.height):
+    for y in range(height):
         start = y * (row + 1) + 1
-        rows[start : start + row] = samples[y * pix.stride : y * pix.stride + row]
+        rows[start : start + row] = samples[y * stride : y * stride + row]
     return rows
 
 
