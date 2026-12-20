@@ -172,6 +172,7 @@ _CATALOGUE = [
     (r'Redaction policy changed.*', 'Chính sách khử định danh đã đổi; hãy xử lý lại từ PDF gốc.'),
     (r'Working PDF changed.*', 'PDF làm việc đã bị thay đổi; từ chối xuất để tránh sai lệch.'),
     (r'OCR settings changed.*', 'Cấu hình OCR đã đổi; hãy xử lý lại tệp.'),
+    (r'Cannot write OCR image.*', 'Không ghi được ảnh tạm cho OCR: ổ đĩa đầy hoặc không có quyền ghi. Hãy giải phóng dung lượng rồi xử lý lại tệp.'),
     (r'Analysis fingerprint changed.*', 'Dữ liệu phân tích không còn khớp PDF; hãy xử lý lại tệp.'),
     (r'Source hash does not match.*', 'Mã băm nguồn không khớp bản gốc; từ chối khôi phục.'),
     (r'Use a new empty job(?:_root)? directory', 'Cần dùng thư mục công việc mới và còn trống.'),
