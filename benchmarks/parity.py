@@ -1,11 +1,17 @@
 """Redaction-output parity: record what is masked on a synthetic corpus, then diff two recordings.
 
-parity.py snapshot OUT.json     build the corpus, prepare + draft-export every case, write OUT.json
+parity.py snapshot [--source-dir DIR] OUT.json
+                                build the corpus, prepare + draft-export every case, write OUT.json
+                                (--source-dir runs the code of another checkout, e.g. the d9d4b39 baseline tree)
 parity.py compare A.json B.json print PARITY OK (exit 0) or every difference (exit 1)
+
+Each file also records audit_sha256: the audit report with job ids, dates and absolute paths replaced by fixed tokens.
 """
 
+import argparse
 import hashlib
 import json
+import re
 import sys
 import tempfile
 from pathlib import Path
@@ -24,6 +30,20 @@ CASES = {
     'watermark10': (10, 'watermark'),
     'largephoto2': (2, 'largephoto'),
 }
+
+
+# Order matters: paths first, so a hex run inside a path is not split.
+_AUDIT_NORMALIZE = [
+    (re.compile(r'[A-Za-z]:[\\/][^\s`|"\']*'), '<PATH>'),
+    (re.compile(r'[0-9a-fA-F]{16,}'), '<HEX>'),
+    (re.compile(r'\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?'), '<TIME>'),
+]
+
+
+def audit_sha256(text):
+    for pattern, token in _AUDIT_NORMALIZE:
+        text = pattern.sub(token, text)
+    return hashlib.sha256(text.encode('utf8')).hexdigest()
 
 
 def _record(job, output_pdf):
@@ -46,12 +66,18 @@ def _record(job, output_pdf):
     ]
     with fitz.open(output_pdf) as out:
         rasters = [hashlib.sha256(pg.get_pixmap(dpi=72, alpha=False).samples).hexdigest() for pg in out]
-    return {'pages': pages, 'raster_sha256': rasters}
+    audit = audit_sha256((Path(job) / 'AUDIT_SUMMARY.md').read_text(encoding='utf8'))
+    return {'pages': pages, 'raster_sha256': rasters, 'audit_sha256': audit}
 
 
-def snapshot(out):
+def snapshot(out, source_dir=None):
+    if source_dir:  # after build_pdf was imported from this checkout; hmu below then comes from source_dir
+        sys.path.insert(0, str(Path(source_dir).resolve()))
+    import hmu
     from hmu.detect import pipeline
     from hmu.pdf import export as pdf_export
+
+    print('source tree', Path(hmu.__file__).resolve().parents[1], flush=True)
 
     result = {}
     with tempfile.TemporaryDirectory(prefix='hmu_parity_') as temp:
@@ -96,17 +122,26 @@ def compare(a, b):
         if len(ra) != len(rb):
             diffs.append(f'{key}: output has {len(ra)} pages in A, {len(rb)} in B')
         diffs += [f'{key} page {n}: output raster differs' for n, (x, y) in enumerate(zip(ra, rb), 1) if x != y]
+        # Old recordings have no audit key: compare it only when both sides have it.
+        audit_a, audit_b = left[key].get('audit_sha256'), right[key].get('audit_sha256')
+        if audit_a and audit_b and audit_a != audit_b:
+            diffs.append(f'{key}: audit report differs')
     return diffs
 
 
 if __name__ == '__main__':
-    usage = 'usage: parity.py snapshot OUT | parity.py compare A B'
-    argv = sys.argv[1:]
-    if argv[:1] == ['snapshot'] and len(argv) == 2:
-        snapshot(argv[1])
-    elif argv[:1] == ['compare'] and len(argv) == 3:
-        found = compare(argv[1], argv[2])
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest='command', required=True)
+    snap = sub.add_parser('snapshot')
+    snap.add_argument('--source-dir')
+    snap.add_argument('out')
+    comp = sub.add_parser('compare')
+    comp.add_argument('a')
+    comp.add_argument('b')
+    args = ap.parse_args()
+    if args.command == 'snapshot':
+        snapshot(args.out, args.source_dir)
+    else:
+        found = compare(args.a, args.b)
         print('\n'.join(found) if found else 'PARITY OK')
         sys.exit(1 if found else 0)
-    else:
-        sys.exit(usage)

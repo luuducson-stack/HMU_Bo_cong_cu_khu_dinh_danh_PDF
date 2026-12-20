@@ -248,6 +248,7 @@ def main():
     cases = {
         'native10': (10, 'native'),
         'native150': (150, 'native'),
+        'native300': (300, 'native'),
         'scan10': (10, 'scan'),
         'scan50': (50, 'scan'),
         'mixed10': (10, 'mixed'),
@@ -255,6 +256,7 @@ def main():
         'vector20': (20, 'vector'),
         'large3': (3, 'large'),
         'watermark10': (10, 'watermark'),
+        'watermark30': (30, 'watermark'),
         'largephoto2': (2, 'largephoto'),
         'native_unique50': (50, 'nativeunique'),
     }

@@ -19,10 +19,13 @@ SNAPSHOT = {
 
 class ParityCompareTests(unittest.TestCase):
     def compare(self, changed):
+        return self.compare_pair(SNAPSHOT, changed)
+
+    def compare_pair(self, left, right):
         with tempfile.TemporaryDirectory() as tmp:
             a, b = Path(tmp) / 'a.json', Path(tmp) / 'b.json'
-            a.write_text(json.dumps(SNAPSHOT), encoding='utf8')
-            b.write_text(json.dumps(changed), encoding='utf8')
+            a.write_text(json.dumps(left), encoding='utf8')
+            b.write_text(json.dumps(right), encoding='utf8')
             return parity.compare(a, b)
 
     def test_identical_snapshots_have_no_difference(self):
@@ -40,6 +43,22 @@ class ParityCompareTests(unittest.TestCase):
         changed = copy.deepcopy(SNAPSHOT)
         changed['native10/input.pdf']['raster_sha256'][0] = 'cc'
         self.assertEqual(len(self.compare(changed)), 1)
+
+    def test_audit_hash_differs_only_when_both_sides_recorded_it(self):
+        a, b = copy.deepcopy(SNAPSHOT), copy.deepcopy(SNAPSHOT)
+        self.assertEqual(self.compare(b), [])  # recordings made before audit_sha256 existed
+        a['native10/input.pdf']['audit_sha256'] = 'x'
+        self.assertEqual(self.compare(a), [])
+        b['native10/input.pdf']['audit_sha256'] = 'y'
+        self.assertEqual(len(self.compare_pair(a, b)), 1)
+
+
+class AuditNormalizeTests(unittest.TestCase):
+    def test_job_ids_dates_and_paths_do_not_change_the_hash(self):
+        one = 'job_id=0123456789abcdef0123456789abcdef; at 2026-12-19T10:11:12Z; C:\\Temp\\a\\x.pdf; BN An'
+        two = 'job_id=fedcba9876543210fedcba9876543210; at 2027-01-02 03:04; D:/tmp/b/y.pdf; BN An'
+        self.assertEqual(parity.audit_sha256(one), parity.audit_sha256(two))
+        self.assertNotEqual(parity.audit_sha256(one), parity.audit_sha256(two.replace('BN An', 'BN Ba')))
 
 
 if __name__ == '__main__':
