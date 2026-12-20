@@ -1,5 +1,5 @@
 // Run with Node's standard library: node tests/test_ui_prefetch.js
-// Adjacent page images are prefetched into tab memory; the cache must never show another file's or revision's page.
+// Adjacent page images are prefetched into tab memory; the cache must never show another file's page.
 const vm = require('node:vm');
 const assert = require('node:assert/strict');
 
@@ -19,7 +19,7 @@ const requests = [];   // every fetch URL
 const held = [];       // {url, release(resp)} for held requests
 let hold = null;       // predicate(url) -> true to hold the response until released
 let failNext = null;   // predicate(url) -> 'status' | 'throw' | null
-let nextBlob = 0;
+let nextBlob = 0, nextUrl = 0;
 const made = [], revoked = [];
 
 const okResponse = () => ({ ok: true, status: 200, blob: async () => ({ id: ++nextBlob }) });
@@ -27,7 +27,7 @@ const ctx = vm.createContext({
   console, structuredClone, Image: class {}, window: { addEventListener() {} },
   document: { getElementById(id) { if (!elements.has(id)) elements.set(id, element()); return elements.get(id); }, querySelectorAll() { return []; }, createElement: element, createTextNode: t => t },
   setTimeout() { return 1; }, clearTimeout() {}, requestAnimationFrame() {},
-  URL: { createObjectURL: () => { const u = 'blob:' + made.length; made.push(u); return u; }, revokeObjectURL: u => revoked.push(u) },
+  URL: { createObjectURL: () => { const u = 'blob:' + (++nextUrl); made.push(u); return u; }, revokeObjectURL: u => revoked.push(u) },
   fetch: (url) => {
     if (!String(url).startsWith('/page/')) return Promise.reject(new Error('other: ' + url));
     requests.push(url);
@@ -82,7 +82,7 @@ const url = (job, p) => `/page/${p}?job_id=${job}`;
   assert.equal(src(), url('B', 1), 'the screen keeps file B');
   assert.equal(made.length, 0 + [...run('[...pageImageCache.keys()]')].length, 'no blob URL is created for ignored replies');
 
-  // (b) switching job or revision revokes every URL and empties the cache.
+  // (b) switching job revokes every URL and empties the cache.
   reset();
   open('C', 1);
   await tick();
@@ -92,25 +92,33 @@ const url = (job, p) => `/page/${p}?job_id=${job}`;
   open('D', 1);
   assert.equal(cacheSize(), 0, 'a new job_id empties the cache');
   assert.deepEqual(revoked.slice().sort(), urls.slice().sort(), 'every URL of the old job is revoked');
+
+  // A revision bump alone (every save) keeps the cache: the page image does not depend on it.
   reset();
   open('E', 1);
   await tick();
-  const urls2 = [...run('[...pageImageCache.values()]')];
-  assert.equal(urls2.length, 2);
-  open('E', 2);                       // same job, new revision
-  assert.equal(cacheSize(), 0, 'a new revision empties the cache');
-  assert.deepEqual(revoked.slice().sort(), urls2.slice().sort(), 'every URL of the old revision is revoked');
+  go(2);                              // page 2 from cache; window now 1, 3 (cached), 4
   await tick();
-  assert.ok(run('[...pageImageCache.keys()]').every(k => k.startsWith('E|2|')), 'only the new revision is cached');
+  const shownBlob = src();
+  assert.ok(shownBlob.startsWith('blob:'));
+  const sizeBefore = cacheSize();
+  requests.length = 0;
+  run('data.revision=2');             // what a save does
+  assert.equal(cacheSize(), sizeBefore, 'a new revision keeps the cache');
+  go(3);                              // the next flip after the save
+  await tick();
+  assert.ok(src().startsWith('blob:'), 'the next page after a save comes from the cache');
+  assert.ok(!reqPages().includes(3), 'no new request for a cached page after a revision bump');
+  assert.deepEqual(revoked, [], 'a revision bump revokes nothing, the displayed image included');
 
-  // Revision bumped by a save (no show() yet): an in-flight reply of the old revision is dropped.
+  // An in-flight reply that arrives after a revision bump is still stored (same job).
   reset();
   hold = () => true;
   open('F', 1);
   run('data.revision=2');
   held.forEach(h => h.release());
   await tick(); await tick();
-  assert.equal(cacheSize(), 0, 'a reply for a revision that is no longer current is ignored');
+  assert.equal(cacheSize(), 2, 'replies for the same job survive a revision bump');
 
   // (c) the cache never exceeds 6 entries and never revokes the image on screen; eviction is LRU.
   reset();

@@ -51,11 +51,12 @@ function list(){const box=$('items');box.replaceChildren();page().proposals.forE
 page().manual_rects.forEach((r,i)=>{const row=document.createElement('div');row.className='item';row.dataset.itemKey='manual:'+i;if(focusedItemKey===row.dataset.itemKey)row.classList.add('item-focused');const b=document.createElement('button');b.textContent='Bỏ';b.onclick=()=>{page().manual_rects.splice(i,1);if(focusedItemKey===row.dataset.itemKey)focusedItemKey=null;page().reviewed=false;list();draw();saveSoon()};row.append(b,document.createTextNode('Vùng bổ sung '+(i+1)));box.append(row)});
 updateSelectAllControl()}
 // Page images of the open file, prefetched into tab memory only (the server still answers no-store).
-// Key = job_id|revision|page, taken when the request starts; a different job or revision drops every entry and ignores late replies.
+// Key = job_id|page, taken when the request starts; a different job drops every entry and ignores late replies.
+// revision is deliberately not in the key: /page/N serves pages/N.png verbatim and that file is written once, in prepare, under a fresh job_id; review edits never change it.
 const PAGE_IMAGE_MAX=6,pageImageCache=new Map(),pageImageLoading=new Set();
 let pageImageOwner='',pageImageShown='';
 const pageImageUrl=n=>'/page/'+n+'?job_id='+encodeURIComponent(data.job_id);
-const pageImageOwnerNow=()=>data.job_id+'|'+data.revision;
+const pageImageOwnerNow=()=>data.job_id;
 function pageImageSync(){
  if(pageImageOwnerNow()===pageImageOwner)return;
  pageImageCache.forEach(u=>URL.revokeObjectURL(u));
