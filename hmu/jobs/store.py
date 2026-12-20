@@ -25,7 +25,8 @@ def sha(path):
 def save_json(path, data):
     path = Path(path)
     temp = path.with_suffix('.tmp')
-    compact = path.parent.name == 'analysis_private'
+    # Whitespace only: the C encoder (no indent) is ~4x faster, and review.json is rewritten on every page save.
+    compact = path.parent.name == 'analysis_private' or path.name == 'review.json'
     temp.write_text(
         json.dumps(data, ensure_ascii=False, indent=None if compact else 2, separators=(',', ':') if compact else None),
         encoding='utf-8',

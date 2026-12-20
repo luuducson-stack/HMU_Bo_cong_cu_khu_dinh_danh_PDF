@@ -1,6 +1,5 @@
 """Review routes: the page and its assets, open/upload a PDF or folder, save the review, export, session."""
 
-import copy
 import json
 import math
 import re
@@ -140,11 +139,14 @@ def guard(app, queue=False):
         )
 
 
-def checked_job(app, request):
-    """The open job's review, after taking its queue review lock (held until the reply is sent) and matching job_id/revision."""
+def checked_job(app, request, req=None):
+    """The open job's review, after taking its queue review lock (held until the reply is sent) and matching job_id/revision.
+
+    `req` is the already parsed body, for a handler that needs it too.
+    """
     if app.active_queue_id:
         request.operations.enter_context(batch.review_lock(app.batch_db, app.active_queue_id))
-    return app.check_identity(request.json())
+    return app.check_identity(request.json() if req is None else req)
 
 
 def index(app, request):
@@ -416,10 +418,15 @@ def save(app, request):
     """/save (every page) and /save_page (one page)."""
     path, save_session, active_queue_id, batch_db = request.path, app.save_session, app.active_queue_id, app.batch_db
     guard(app)
-    current = checked_job(app, request)
     req = request.json()
+    current = checked_job(app, request, req)
     job = app.active
-    updated = copy.deepcopy(current)
+    # `current` was just read from disk for this request alone, so it is edited in place; nothing is written unless every page passes.
+    from hmu.qc import content_digest
+
+    ready = bool(active_queue_id) and batch.get_job(batch_db, active_queue_id)['state'] == 'READY'
+    before = content_digest(current) if ready else None
+    updated = current
     pages = req.get('pages') if path == '/save' else [req]
     if path == '/save' and (not isinstance(pages, list) or len(pages) != len(current['pages'])):
         raise ValueError('Page count mismatch')
@@ -457,11 +464,9 @@ def save(app, request):
     else:
         save_session()
     if active_queue_id:
-        from hmu.qc import content_digest
-
         row = batch.get_job(batch_db, active_queue_id)
         # Only page-reviewed flags/notes changed on a delivered file: its output is still valid, keep it delivered.
-        if not (row['state'] == 'READY' and content_digest(updated) == content_digest(current)):
+        if not (row['state'] == 'READY' and before is not None and content_digest(updated) == before):
             batch.set_stage_result(
                 batch_db,
                 active_queue_id,
