@@ -56,6 +56,25 @@ For comparison:
 
 The comparison refuses missing/different corpus groups or mismatched corpus SHA-256. Negative percentage change means improvement. A correct mixed-page implementation necessarily performs OCR that the original skipped; a slowdown in that group must be reported with that explanation, not hidden or normalized away.
 
+## Ca đo mới và quy trình so A/B (tăng tốc 12/2026)
+
+Các ca của `benchmark_workflow.py` (`--cases a,b`): `native300` (300 trang văn bản), `mixed10` (10 trang trộn văn bản và trang quét), `watermark10` / `watermark30` (10 / 30 trang có watermark chéo và nét vector), `largephoto2` (2 trang ảnh lớn), ngoài các ca cũ `native10, native150, scan10, scan50, case50, vector20, large3, native_unique50`. Mặc định chỉ chạy tám ca gốc.
+
+So sánh A/B giữa commit cũ và mã hiện tại:
+
+```powershell
+mkdir HMU_JOBS/parity/tree_<sha>
+git archive <sha> | tar -x -C HMU_JOBS/parity/tree_<sha>
+.venv\Scripts\python.exe -X utf8 benchmarks/benchmark_workflow.py --source-dir HMU_JOBS/parity/tree_<sha> --output HMU_JOBS/parity/A.json --cases native300,watermark30 --runs 3
+.venv\Scripts\python.exe -X utf8 benchmarks/benchmark_workflow.py --output HMU_JOBS/parity/B.json --cases native300,watermark30 --runs 3
+.venv\Scripts\python.exe -X utf8 benchmarks/compare_measurements.py HMU_JOBS/parity/A.json HMU_JOBS/parity/B.json HMU_JOBS/parity/out.json
+```
+
+- `benchmarks/parity.py snapshot [--source-dir DIR] OUT.json` ghi băm raster đầu ra, các proposal và băm audit đã chuẩn hóa; `parity.py compare A.json B.json` in `PARITY OK` hoặc liệt kê mọi khác biệt. Chạy trước và sau khi sửa để chứng minh kết quả che không đổi.
+- `benchmarks/real_ocr_tests.py <thư mục test> <file kết quả>` chạy toàn bộ bộ unittest và liệt kê test chạm tới OCR thật; cũng dùng làm lần chạy toàn bộ bộ test.
+- Đo giờ chỉ có nghĩa khi máy rảnh: không có tiến trình nào khác chạy. Số đo lúc máy bận là vô dụng. Lần chạy đầu của một tiến trình nhanh hơn khoảng 25%, nên dùng `--warmup` hoặc so cùng thứ tự lần chạy.
+- Lỗi đã biết (có từ trước): `benchmark_workflow.py --workers N` báo `TypeError` vì `max_workers` bị truyền hai lần. Chưa sửa; đừng dùng tùy chọn này, dùng `ocr_worker_sweep.py` để so số worker OCR.
+
 ## Batch và QC đầu ra (31/10/2026)
 
 `benchmark_batch.py --manifest <private.json> --destination <new-directory> --jobs 2 --ocr-workers 1 --render-workers 1` dùng manifest có `cases: [{case_id, source_path_private, source_sha256}]`. Mỗi lần đo cần thư mục mới để không dùng lại job cache. Clock gồm đọc/hash nguồn, enqueue, copy, prepare/OCR, export/audit và OCR kiểm chính PDF đầu ra. OS cache không được kiểm soát. RAM là RSS cây tiến trình lấy mẫu100ms, có báo khoảng lấy mẫu lớn nhất.

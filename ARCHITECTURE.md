@@ -121,7 +121,38 @@ Mỗi job ghi băm nội dung của "mã xử lý". Sửa **bất kỳ byte nào
 
 Bộ kiểm (`fingerprint.VERIFIER`) lấy cùng danh sách trừ `batch/worker.py`; quy tắc (`RULES`) là `detect/page_rules.py`. Không nằm trong fingerprint: `web/`, `batch/` (trừ `worker.py`), `delivery.py`, `case_approval.py`, `updater.py`, `system/`, `errors.py`, `ui/`. Sửa các file đó không bắt job chạy lại. Danh sách khai báo ở `hmu/fingerprint.py`; `tests/test_architecture.py` kiểm nó phủ hết mã phát hiện. Cần sửa nhận diện thì gom thành một lần sửa, vì mỗi lần là một lần mọi hồ sơ chưa bàn giao phải xử lý lại.
 
-## 6. Lệnh thường dùng (chạy từ thư mục gốc)
+## 6. Hiệu năng
+
+Các tối ưu dưới đây giữ nguyên kết quả che (kiểm bằng `benchmarks/parity.py`, xem `benchmarks/README.md`). Mỗi ý ghi module chứa nó.
+
+**Chuẩn bị (prepare)**
+- PDF làm việc được lưu với `garbage=1, deflate=True, use_objstms=1` (`hmu/detect/pipeline.py`, `_write_working_pdf`). Không dùng `garbage=4` vì gộp trùng đối tượng/luồng làm thời gian tăng rất nhanh theo số trang với file nhiều ảnh/watermark; `garbage=1` chỉ bỏ đối tượng mồ côi.
+- Cache văn bản theo trang: `page_words`, `page_dict`, `page_image_info` (`hmu/pdf/text.py`) để mỗi trang chỉ dựng một TextPage. Cache chỉ đúng khi trang chưa bị sửa; vì vậy **không** dùng trong `watermark.py`, `redact.py`, `export.py` (các nơi đó sửa trang hoặc cần đọc lại sau khi sửa).
+- `span_rects` (`hmu/pdf/text.py`) tính trên tuple số thực, mô phỏng float32 của Rect; gặp ô NaN/inf/quá lớn thì quay về bản Rect nguyên văn.
+- `PreviewWriter` (`hmu/pdf/render.py`): luồng nền nén deflate và ghi file PNG xem trước; không đối tượng MuPDF nào đi qua luồng khác (chỉ byte đã lấy ra).
+- `clip_text_masks_to_grid` (`hmu/detect/signatures.py`) cắt mặt nạ theo lát byte thay vì từng điểm ảnh.
+- Bằng chứng watermark tính một lần mỗi trang, truyền qua `_finish` -> `generate_audit_markdown(watermark_proofs=)` -> `apply_review_to_page(watermark_proof=)`. `_proof_fits` (`hmu/pdf/redact.py`) kiểm các xref vẫn thuộc trang; không khớp thì tính lại. Xuất (export) luôn tính lại.
+- Đường quét (scan): `scan_color_ink_proposals` (`hmu/detect/page_rules.py`) dùng số nguyên lớn trên các mặt phẳng màu; ảnh PNG/ô cho OCR do `save_preview` (`hmu/pdf/render.py`, dùng trong `hmu/ocr`) ghi trực tiếp cho pixmap RGB không alpha.
+
+**Xuất (export)** (`hmu/pdf/export.py`)
+- Ảnh trang được ghi thành đối tượng Flate riêng, không tính md5 (`insert_image(pixmap=)` tính md5 từng trang rất chậm); không gian màu ảnh xuất là `/DeviceRGB`. Trang giống hệt trang trước thì dùng lại đối tượng ảnh.
+- `analyses` do bước đọc review trả về được chuyển cho bước audit (có giới hạn dung lượng `ANALYSIS_KEEP_BYTES`), `validate_review` chỉ chạy một lần, và lưu cuối bằng `garbage=4`.
+
+**Giao diện duyệt / máy chủ**
+- `ui/js/10-review.js`: bộ nhớ đệm ảnh trang tải trước, khóa theo `job_id|trang`, tối đa 6 mục, LRU, blob URL được thu hồi khi đổi job. Khóa **không** chứa revision: `/page/N` phục vụ `pages/N.png`, file này chỉ được ghi trong prepare dưới một `job_id` ngẫu nhiên mới, nên lưu review không làm ảnh đổi. Máy chủ vẫn gửi `Cache-Control: no-store`; đệm chỉ nằm trong bộ nhớ tab.
+- `save_page` đọc `review.json` một lần, sửa tại chỗ, và `review.json` được ghi dạng nén gọn.
+
+**Hàng đợi / RAM**
+- `coordinator.peak_estimate(row, *, ocr_workers)` (`hmu/batch/coordinator.py`) thay mức giữ chỗ cố định cho mỗi worker; các hằng số nằm trong `QueueLimits` (`hmu/batch/store.py`), nguồn số liệu ghi ngay trong chú thích. Kết quả worker có thêm `peak_rss_bytes` (`hmu/batch/worker.py`).
+- Máy chủ chạy `fitz.TOOLS.store_shrink(100)` sau mỗi tác vụ mở/xuất (`hmu/web/state.py`). Không đặt được trần cho store của MuPDF trong PyMuPDF 1.26.6 (`store_maxsize` chỉ là hàm giả), nên chỉ thu nhỏ sau tác vụ.
+
+**Kiểm thử hiệu năng**
+- `tests/perf/`: test tỉ lệ tốc độ so với bản sao nguyên văn của cài đặt cũ, test tương đương kết quả, test đếm số lần gọi qua `perf.counters.count_calls`. Test tỉ lệ chỉ chập chờn khi máy bận nặng: chạy lại riêng lẻ. `HMU_PERF_TIMING=1` bật các test đo giờ chậm.
+- `tests/e2e/`: kịch bản Playwright (xem `tests/e2e/README.md`).
+
+**Fingerprint**: xem mục 5. Sửa `hmu/detect|pdf|ocr|jobs`, `hmu/qc.py`, `hmu/batch/worker.py` đổi fingerprint XỬ LÝ (`processing_fingerprint`): checkpoint cũ không còn khớp nên job đã chuẩn bị phải chạy lại từ PDF gốc. Sửa `hmu/ocr/*.py` còn đổi `ocr_settings_fingerprint` (băm các file `*.py` trong `hmu/ocr/`, nền tảng, ngôn ngữ nhận dạng Windows): trang đã OCR chưa phát hành không mở được (`OCR settings changed; prepare again`) và phải chuẩn bị lại.
+
+## 7. Lệnh thường dùng (chạy từ thư mục gốc)
 
 ```powershell
 # Kiểm thử Python và giao diện
