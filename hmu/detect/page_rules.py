@@ -1,5 +1,6 @@
 """Port of /deid skill scripts 8–12 as page-level proposals; run inside engine.prepare so QC verifies them."""
 
+import functools
 import math
 import re
 import unicodedata
@@ -880,18 +881,51 @@ def full_page_proposal(page) -> dict:
     )
 
 
+@functools.lru_cache(maxsize=2)
+def _lane_constants(pixels):
+    """One in each 16-bit lane, and that times 442 (= 512 - 70): the bias of the colour test below."""
+    ones = int.from_bytes(b'\x01\x00' * pixels, 'little')
+    return ones, ones * (512 - 70)
+
+
+def _wide(plane):
+    """A byte plane as one big int of 16-bit lanes, so a lane can be subtracted from without borrowing from the next."""
+    lanes = bytearray(2 * len(plane))
+    lanes[::2] = plane
+    return int.from_bytes(lanes, 'little')
+
+
+def _color_ink_cells(samples, width, height, cell):
+    """Cells (row * cols + col) of `cell` x `cell` pixels with at least 2 pixels whose largest and smallest channel
+    differ by >= 70, for packed RGB rows; the cells on the right and bottom edges may be partial.
+
+    max - min >= 70 holds when some pair of channels differs by >= 70. The test runs on whole planes as big ints: a lane
+    holding 442 + a - b (187..697, so it never borrows) has bit 9 set exactly when a - b >= 70. Counting follows the
+    same way: add the rows of each cell band, then its columns, in lanes that never overflow (cell <= 15).
+    """
+    pixels = width * height
+    ones, bias = _lane_constants(pixels)
+    r, g, b = (_wide(samples[c::3]) for c in range(3))
+    rb, gb, bb = r + bias, g + bias, b + bias
+    hot = (((rb - g) | (rb - b) | (gb - r) | (gb - b) | (bb - r) | (bb - g)) >> 9) & ones
+    # byte y * width + x of `band` counts the ink in rows y..y+cell-1 of column x; only each band's first row is read
+    band = sum(hot >> k * 16 * width for k in range(cell)).to_bytes(2 * pixels, 'little')[::2]
+    gap = bytes(-width % cell)  # pad each band's first row to whole cells; the zeros are no ink
+    first = gap.join(band[y * width : (y + 1) * width] for y in range(0, height, cell))
+    counts = sum(int.from_bytes(first[k::cell], 'little') for k in range(cell)).to_bytes(
+        -(-width // cell) * -(-height // cell), 'little'
+    )
+    return {i for i, n in enumerate(counts) if n >= 2}
+
+
 def scan_color_ink_proposals(page) -> list:
     """Stamps and pen signatures on a flat scan: blobs of saturated colour, where printed forms are black."""
     dpi, cell = 40, 4  # a cell is 4 px = 7.2 pt
     pix = page.get_pixmap(dpi=dpi, colorspace=fitz.csRGB, alpha=False)  # display coordinates
-    width, height, s = pix.width, pix.height, pix.samples
+    width, height = pix.width, pix.height
+    assert pix.stride == 3 * width  # an RGB render has no row padding
     cols, rows = -(-width // cell), -(-height // cell)
-    counts = [0] * (cols * rows)
-    for k, px in enumerate(zip(s[0::3], s[1::3], s[2::3])):
-        if max(px) - min(px) >= 70:
-            y, x = divmod(k, width)
-            counts[y // cell * cols + x // cell] += 1
-    marked = {i for i, n in enumerate(counts) if n >= 2}
+    marked = _color_ink_cells(pix.samples, width, height, cell)
     scale, out, seen = 72 / dpi, [], set()
     for start in sorted(marked):
         if start in seen:

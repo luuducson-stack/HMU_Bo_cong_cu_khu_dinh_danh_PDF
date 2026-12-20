@@ -20,6 +20,7 @@ from typing import Callable, Dict, List, Optional, Tuple
 import fitz
 
 from hmu.ocr import windows
+from hmu.pdf import render
 
 # Set by a batch worker from its coordinator's value: asking PowerShell costs ~0.6 s, once per worker process.
 INHERITED_FINGERPRINT = {}
@@ -124,6 +125,14 @@ def _tile_origins(length, limit=4096, overlap=256):
     return sorted(set(list(range(0, length - limit, limit - overlap)) + [length - limit]))
 
 
+def _save_png(pix, path):
+    """Opaque RGB takes the fast writer (the same pixels, zlib level 1); a grey or alpha pixmap keeps MuPDF's."""
+    if pix.n == 3 and not pix.alpha:
+        render.save_preview(pix, path)
+    else:
+        pix.save(path)
+
+
 def _deduplicate_words(words):
     kept = []
     for word in words:
@@ -177,7 +186,7 @@ def ocr_pdf_pages(
                 else:
                     pix = page.get_pixmap(dpi=dpi, alpha=False)
                     img_path = tmp / f"p_{pno}.png"
-                    pix.save(img_path)
+                    _save_png(pix, img_path)
                     pre_img = img_path
                     width, height = pix.width, pix.height
                 page_dims[pno] = (page.rect.width, page.rect.height, width, height)
@@ -191,7 +200,7 @@ def ocr_pdf_pages(
                             tile.copy(pix, bounds)
                             tile.set_origin(0, 0)
                             path = tmp / f'{key}.png'
-                            tile.save(path)
+                            _save_png(tile, path)
                         manifest.append({'page': pno, 'key': key, 'x': x, 'y': y, 'path': str(path.resolve())})
 
         # Keep short jobs serial; 2 workers reduced real71 median OCR from49.73s to31.96s.
