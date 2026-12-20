@@ -2,7 +2,8 @@ async (page) => {
   // Visual run: reach the same screens on one side and screenshot each; elements that show machine paths are masked.
   const TARGETS = {old: 'http://127.0.0.1:8801', new: 'http://127.0.0.1:8802'}; // old: cây d9d4b39, new: cây đang làm
   const SIDE = 'old'; // 'old' hoặc 'new': chạy một lần cho mỗi bên rồi so kết quả
-  const DATA_DIR = 'C:\\Users\\Admin\\AppData\\Local\\Temp\\claude\\s\\655043619730\\scratchpad\\pw\\'; // thư mục make_data.py đã dựng (kết thúc bằng dấu \); sửa nếu dựng ở nơi khác
+  const DATA_DIR = 'SET_DATA_DIR\\'; // thư mục make_data.py đã dựng (kết thúc bằng dấu \); sửa hằng này trước khi chạy
+  if (DATA_DIR.startsWith('SET_')) throw new Error('Set DATA_DIR to the folder made by make_data.py (see tests/e2e/README.md)');
   const BASE = TARGETS[SIDE];
   const OUT = '.playwright-mcp/ui/' + SIDE + '/';
   const shots = [];

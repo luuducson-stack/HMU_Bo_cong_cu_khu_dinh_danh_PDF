@@ -44,13 +44,38 @@ class ParityCompareTests(unittest.TestCase):
         changed['native10/input.pdf']['raster_sha256'][0] = 'cc'
         self.assertEqual(len(self.compare(changed)), 1)
 
-    def test_audit_hash_differs_only_when_both_sides_recorded_it(self):
+    def test_audit_hash_present_on_one_side_only_is_a_difference(self):
         a, b = copy.deepcopy(SNAPSHOT), copy.deepcopy(SNAPSHOT)
-        self.assertEqual(self.compare(b), [])  # recordings made before audit_sha256 existed
+        self.assertEqual(self.compare(b), [])  # both recorded before audit_sha256 existed
         a['native10/input.pdf']['audit_sha256'] = 'x'
-        self.assertEqual(self.compare(a), [])
+        self.assertEqual(len(self.compare_pair(a, b)), 1)
+        self.assertEqual(len(self.compare_pair(b, a)), 1)
+        b['native10/input.pdf']['audit_sha256'] = 'x'
+        self.assertEqual(self.compare_pair(a, b), [])
         b['native10/input.pdf']['audit_sha256'] = 'y'
         self.assertEqual(len(self.compare_pair(a, b)), 1)
+
+
+class SnapshotSourceDirTests(unittest.TestCase):
+    def test_source_dir_without_hmu_package_is_refused(self):
+        with tempfile.TemporaryDirectory() as tmp, self.assertRaises(SystemExit) as raised:
+            parity.snapshot(Path(tmp) / 'out.json', source_dir=tmp)
+        self.assertIn('no hmu/', str(raised.exception))
+
+    def test_hmu_imported_from_another_tree_is_refused(self):
+        import sys
+
+        import hmu  # already imported from this checkout, so a different --source-dir cannot supply it
+
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / 'hmu').mkdir()
+            saved = list(sys.path)
+            try:
+                with self.assertRaises(SystemExit) as raised:
+                    parity.snapshot(Path(tmp) / 'out.json', source_dir=tmp)
+            finally:
+                sys.path[:] = saved
+        self.assertIn(str(Path(hmu.__file__)), str(raised.exception))
 
 
 class AuditNormalizeTests(unittest.TestCase):

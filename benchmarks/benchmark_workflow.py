@@ -242,7 +242,7 @@ def main():
         original = ocr.ocr_pdf_pages
 
         def configured(*a, **kw):
-            return original(*a, **kw, max_workers=args.workers)
+            return original(*a, **{**kw, 'max_workers': args.workers})
 
         pipeline.ocr_pdf_pages = store.ocr_pdf_pages = configured
     cases = {

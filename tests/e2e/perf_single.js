@@ -2,7 +2,8 @@ async (page) => {
   // One 30-page native PDF through the "Ca đang mở" screen: open (prepare), flip 10 pages, approve all, official export.
   // 3 runs per side on separate copies of the same file, sides alternated.
   const TARGETS = {old: 'http://127.0.0.1:8801', new: 'http://127.0.0.1:8802'}; // old: cây d9d4b39, new: cây đang làm
-  const DATA_DIR = 'C:\\Users\\Admin\\AppData\\Local\\Temp\\claude\\s\\655043619730\\scratchpad\\pw\\'; // thư mục make_data.py đã dựng (kết thúc bằng dấu \); sửa nếu dựng ở nơi khác
+  const DATA_DIR = 'SET_DATA_DIR\\'; // thư mục make_data.py đã dựng (kết thúc bằng dấu \); sửa hằng này trước khi chạy
+  if (DATA_DIR.startsWith('SET_')) throw new Error('Set DATA_DIR to the folder made by make_data.py (see tests/e2e/README.md)');
   const ctx = page.context();
   const res = {old: [], new: []};
   for (let i = 1; i <= 3; i++) {

@@ -7,7 +7,7 @@ Mỗi kịch bản là một hàm `async (page) => {...}` duy nhất. Các hằn
 
 - `TARGETS`: địa chỉ hai server, `old` ở cổng 8801 và `new` ở cổng 8802.
 - `SIDE`: bên nào chạy (`'old'` hoặc `'new'`). Chỉ có trong `perf_batch.js`, `func.js`, `ui.js`. Hai file còn lại tự chạy cả hai bên xen kẽ.
-- `DATA_DIR`: thư mục dữ liệu do `make_data.py` dựng (kết thúc bằng dấu `\`). Mặc định trỏ vào thư mục tạm của phiên làm việc trước; sửa nếu dựng ở nơi khác.
+- `DATA_DIR`: thư mục dữ liệu do `make_data.py` dựng (kết thúc bằng dấu `\`). Hằng `DATA_DIR` ở dòng 5 của `func.js`, `ui.js`, `perf_single.js` đặt sẵn là `SET_DATA_DIR\\` và script báo lỗi ngay nếu chưa sửa: hãy sửa hằng này thành thư mục đã dựng trước khi chạy.
 
 | File | Làm gì | Bên chạy |
 |---|---|---|

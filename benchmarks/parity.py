@@ -72,8 +72,15 @@ def _record(job, output_pdf):
 
 def snapshot(out, source_dir=None):
     if source_dir:  # after build_pdf was imported from this checkout; hmu below then comes from source_dir
-        sys.path.insert(0, str(Path(source_dir).resolve()))
+        source_dir = Path(source_dir).resolve()
+        if not (source_dir / 'hmu').is_dir():
+            raise SystemExit(f'--source-dir {source_dir} has no hmu/ package (empty or failed extraction?)')
+        sys.path.insert(0, str(source_dir))
     import hmu
+
+    # Never record the current tree under the name of another one: a wrong A/B passes as PARITY OK.
+    if source_dir and not Path(hmu.__file__).resolve().is_relative_to(source_dir):
+        raise SystemExit(f'hmu was imported from {hmu.__file__}, not from --source-dir {source_dir}')
     from hmu.detect import pipeline
     from hmu.pdf import export as pdf_export
 
@@ -122,9 +129,9 @@ def compare(a, b):
         if len(ra) != len(rb):
             diffs.append(f'{key}: output has {len(ra)} pages in A, {len(rb)} in B')
         diffs += [f'{key} page {n}: output raster differs' for n, (x, y) in enumerate(zip(ra, rb), 1) if x != y]
-        # Old recordings have no audit key: compare it only when both sides have it.
+        # A recording with the audit hash against one without it is not a pass: re-record the older side.
         audit_a, audit_b = left[key].get('audit_sha256'), right[key].get('audit_sha256')
-        if audit_a and audit_b and audit_a != audit_b:
+        if audit_a != audit_b:
             diffs.append(f'{key}: audit report differs')
     return diffs
 

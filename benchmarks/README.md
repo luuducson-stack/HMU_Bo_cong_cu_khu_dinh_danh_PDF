@@ -58,22 +58,24 @@ The comparison refuses missing/different corpus groups or mismatched corpus SHA-
 
 ## Ca đo mới và quy trình so A/B (tăng tốc 12/2026)
 
-Các ca của `benchmark_workflow.py` (`--cases a,b`): `native300` (300 trang văn bản), `mixed10` (10 trang trộn văn bản và trang quét), `watermark10` / `watermark30` (10 / 30 trang có watermark chéo và nét vector), `largephoto2` (2 trang ảnh lớn), ngoài các ca cũ `native10, native150, scan10, scan50, case50, vector20, large3, native_unique50`. Mặc định chỉ chạy tám ca gốc.
+Các ca của `benchmark_workflow.py` (`--cases a,b`): `native10, native150, native300, scan10, scan50, mixed10, case50, vector20, large3, watermark10, watermark30, largephoto2, native_unique50`. Nhánh tăng tốc chỉ thêm hai ca so với `d9d4b39`: `native300` (300 trang văn bản) và `watermark30` (30 trang có watermark chéo và nét vector); `mixed10` (10 trang trộn văn bản và trang quét), `watermark10`, `largephoto2` (2 trang ảnh lớn) và `native_unique50` đã có từ trước. Mặc định chạy tám ca: `native10, native150, scan10, scan50, mixed10, case50, vector20, large3`; các ca còn lại phải nêu rõ bằng `--cases`.
 
 So sánh A/B giữa commit cũ và mã hiện tại:
 
 ```powershell
 mkdir HMU_JOBS/parity/tree_<sha>
-git archive <sha> | tar -x -C HMU_JOBS/parity/tree_<sha>
+git archive --format=tar -o HMU_JOBS/parity/tree_<sha>.tar <sha>
+tar -xf HMU_JOBS/parity/tree_<sha>.tar -C HMU_JOBS/parity/tree_<sha>
 .venv\Scripts\python.exe -X utf8 benchmarks/benchmark_workflow.py --source-dir HMU_JOBS/parity/tree_<sha> --output HMU_JOBS/parity/A.json --cases native300,watermark30 --runs 3
 .venv\Scripts\python.exe -X utf8 benchmarks/benchmark_workflow.py --output HMU_JOBS/parity/B.json --cases native300,watermark30 --runs 3
 .venv\Scripts\python.exe -X utf8 benchmarks/compare_measurements.py HMU_JOBS/parity/A.json HMU_JOBS/parity/B.json HMU_JOBS/parity/out.json
 ```
 
+Trên Windows PowerShell 5.1, đừng dùng `git archive <sha> | tar -x`: ống dẫn chuyển luồng nhị phân thành văn bản, `tar` báo `Damaged tar archive`, không giải nén gì mà vẫn trả mã thoát 0. Trong Git Bash thì ống dẫn này dùng được. `parity.py snapshot --source-dir` từ chối chạy nếu thư mục không có `hmu/` hoặc `hmu` được nạp từ cây khác.
+
 - `benchmarks/parity.py snapshot [--source-dir DIR] OUT.json` ghi băm raster đầu ra, các proposal và băm audit đã chuẩn hóa; `parity.py compare A.json B.json` in `PARITY OK` hoặc liệt kê mọi khác biệt. Chạy trước và sau khi sửa để chứng minh kết quả che không đổi.
 - `benchmarks/real_ocr_tests.py <thư mục test> <file kết quả>` chạy toàn bộ bộ unittest và liệt kê test chạm tới OCR thật; cũng dùng làm lần chạy toàn bộ bộ test.
 - Đo giờ chỉ có nghĩa khi máy rảnh: không có tiến trình nào khác chạy. Số đo lúc máy bận là vô dụng. Lần chạy đầu của một tiến trình nhanh hơn khoảng 25%, nên dùng `--warmup` hoặc so cùng thứ tự lần chạy.
-- Lỗi đã biết (có từ trước): `benchmark_workflow.py --workers N` báo `TypeError` vì `max_workers` bị truyền hai lần. Chưa sửa; đừng dùng tùy chọn này, dùng `ocr_worker_sweep.py` để so số worker OCR.
 
 ## Batch và QC đầu ra (31/10/2026)
 
