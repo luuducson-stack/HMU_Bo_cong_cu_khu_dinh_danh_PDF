@@ -86,7 +86,7 @@ ocr -> ocr/windows        system -> system/windows        updater -> system
 | Cảnh báo và duyệt workspace | `batch/workspace.py` |
 | Bàn giao | `batch/release.py`, `delivery.py` |
 | Thêm API | `web/routes/<nhóm>.py` và một dòng trong `ROUTES` (`web/routes/__init__.py`) |
-| Giao diện | `ui/js/NN-*.js`, `ui/review.css`, `ui/review.html`, rồi build lại (mục 6) |
+| Giao diện | `ui/js/NN-*.js`, `ui/review.css`, `ui/review.html`, rồi build lại (mục 7) |
 | Khác biệt Windows/Linux | `system/`, `ocr/` |
 | Phiên bản, `POLICY` | `hmu/__init__.py` (đổi là mọi job chạy lại) |
 
