@@ -7,15 +7,16 @@ import fitz
 
 from benchmarks.benchmark_workflow import build_pdf
 from hmu.detect import pipeline
-from hmu.pdf import text
+from hmu.pdf import text, watermark
 from perf.counters import count_calls
 
 DICT_FLAGS = fitz.TEXTFLAGS_DICT & ~fitz.TEXT_PRESERVE_IMAGES
 ROOT = Path(__file__).resolve().parents[2]
-# Was 19. Left: raw text and image check of the OCR pass (2), char_map (1), words/dict of the rules (1), image info (1),
-# watermark.py (1, a page-mutating module that is never cached) and the audit's redaction (1). Each of the three
-# passes over the document fetches its own page objects, so they cannot share. The count is exact, not timed.
-MAX_TEXTPAGE_BUILDS_PER_PAGE = 7
+# Was 19. Left: raw text and image check of the OCR pass (2), char_map (1), words/dict of the rules (1), image info (1)
+# and the audit's redaction (1). The rotated-mark check of the pipeline reads the cached dict (it was a build of its
+# own: 7). Each of the three passes over the document fetches its own page objects, so they cannot share. The count
+# is exact, not timed. Pages with a watermark are in tests/perf/test_watermark_proof.py.
+MAX_TEXTPAGE_BUILDS_PER_PAGE = 6
 
 
 class TextCacheTests(unittest.TestCase):
@@ -101,18 +102,49 @@ class TextCacheTests(unittest.TestCase):
         # The watermark proof edits and restores content streams on the very page object the rules read.
         source = self.source('watermark', 2)
 
-        def proposals(job):
-            data = pipeline.prepare(source, self.tmp / job)
-            return [
-                [(q['kind'], q.get('rule'), q['rects'], q['selected'], q.get('stream_xrefs')) for q in page['proposals']]
-                for page in data['pages']
-            ]
+        def pages(job):
+            return pipeline.prepare(source, self.tmp / job)['pages']
 
-        cached = proposals('cached')
+        cached = pages('cached')
         with patch.object(text, '_memo', lambda page, key, build: build()):
-            direct = proposals('direct')
-        self.assertTrue(any(kind == 'WATERMARK_TEXT' for page in cached for kind, *_ in page))
+            direct = pages('direct')
+        self.assertTrue(any(q['kind'] == 'WATERMARK_TEXT' for page in cached for q in page['proposals']))
+        # Everything a page holds, not a projection: all proposals with their rects, xrefs and spans, and the rest.
         self.assertEqual(cached, direct)
+
+    def test_cache_read_before_the_proof_is_still_right_after_it(self):
+        # Pages with a watermark AND an image: the proof empties and restores the streams around both.
+        pix = fitz.Pixmap(fitz.csRGB, fitz.IRect(0, 0, 80, 50), False)
+        pix.clear_with(140)
+        path = self.tmp / 'mark_and_image.pdf'
+        doc = fitz.open()
+        for rotation in (0, 90):
+            page = doc.new_page(width=600, height=800)
+            page.insert_text((30, 120), 'Clinical C34 / Glucose 5.2')
+            page.insert_image(fitz.Rect(30, 200, 110, 250), stream=pix.tobytes('png'))
+            page.insert_text((200, 500), 'Ho Thi Minh Chau_20260803161916', rotate=90)
+            page.draw_line((30, 140), (250, 140), color=(0, 0, 0))
+            page.set_rotation(rotation)
+        doc.save(path)
+        doc.close()
+        with fitz.open(path) as doc:
+            for page in doc:
+                words, tree, images = text.page_words(page), text.page_dict(page), text.page_image_info(page)
+                self.assertTrue(images)
+                streams = [doc.xref_stream(x) for x in page.get_contents()]
+                self.assertTrue(watermark._watermark_proof(page))
+                self.assertEqual([doc.xref_stream(x) for x in page.get_contents()], streams)
+                # Read again after the proof: the objects the cache holds are the ones from before, and still true.
+                self.assertIs(text.page_words(page), words)
+                self.assertIs(text.page_dict(page), tree)
+                self.assertIs(text.page_image_info(page), images)
+                self.assertEqual(words, page.get_text('words'))
+                self.assertEqual(tree, page.get_text('dict', flags=DICT_FLAGS))
+                self.assertEqual(images, page.get_image_info())
+                with patch.object(text, '_memo', lambda page, key, build: build()):
+                    self.assertEqual(text.page_words(page), words)
+                    self.assertEqual(text.page_dict(page), tree)
+                    self.assertEqual(text.page_image_info(page), images)
 
 
 if __name__ == '__main__':

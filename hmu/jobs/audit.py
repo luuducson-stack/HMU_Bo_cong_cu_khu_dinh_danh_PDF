@@ -12,8 +12,12 @@ from hmu.detect.recognizers import Finding
 from hmu.pdf.redact import apply_review_to_page
 
 
-def generate_audit_markdown(job_dir: Path, data: dict, *, applied_pages=None) -> Path:
-    """Generate Coordinate-Linked Markdown Audit Summary (AUDIT_SUMMARY.md) for fast double-check."""
+def generate_audit_markdown(job_dir: Path, data: dict, *, applied_pages=None, watermark_proofs=None) -> Path:
+    """Generate Coordinate-Linked Markdown Audit Summary (AUDIT_SUMMARY.md) for fast double-check.
+
+    `watermark_proofs` maps a page number to the watermark proof `prepare` made of that page of working_private.pdf; a
+    page with no entry, or whose proof no longer fits it, is proved again (see redact.apply_review_to_page).
+    """
     job_dir = Path(job_dir)
     if (
         applied_pages is not None
@@ -65,7 +69,9 @@ def generate_audit_markdown(job_dir: Path, data: dict, *, applied_pages=None) ->
                         if audit_doc is None:
                             audit_doc = fitz.open(job_dir / 'working_private.pdf')
                         audit_page = audit_doc[pn - 1]
-                        pixel_rects, _, _ = apply_review_to_page(audit_page, p, pn)
+                        pixel_rects, _, _ = apply_review_to_page(
+                            audit_page, p, pn, watermark_proof=(watermark_proofs or {}).get(pn)
+                        )
                         pixel_rects = [list(fitz.Rect(r) * audit_page.rotation_matrix) for r in pixel_rects]
                     redacted_md = build_review_markdown(
                         analysis['text'], analysis['chars'], p, pixel_rects, analysis.get('native_length')

@@ -10,6 +10,8 @@ import fitz
 # What each page OBJECT has already extracted. Keyed by the object, never by page number: doc[i] twice is two objects
 # (a miss, still correct) and two documents never share an entry. Only for read-only detection: a page whose streams
 # are edited (watermark.py, redact.py, export.py) must be read directly, or it would get the text from before the edit.
+# The one exception is the page prepare reads after its watermark proof: the proof puts back every stream it empties
+# (in a finally), and only for that reason does a cached read from before the proof still describe the page.
 _PAGE_MEMO = weakref.WeakKeyDictionary()
 # get_text('words'), get_text('dict', no images) and get_text('text') all use these flags, so one TextPage serves them.
 _TEXT_FLAGS = fitz.TEXTFLAGS_DICT & ~fitz.TEXT_PRESERVE_IMAGES
@@ -37,7 +39,10 @@ def page_words(page):
 
 
 def page_dict(page):
-    """page.get_text('dict', flags=TEXTFLAGS_DICT without images), extracted once per page object. Read-only."""
+    """page.get_text('dict', flags=TEXTFLAGS_DICT without images), extracted once per page object. Read-only.
+
+    prepare reads it to find the rotated watermark text of a page before proving that page.
+    """
     return _memo(page, 'dict', lambda: page.get_text('dict', flags=_TEXT_FLAGS, textpage=_textpage(page)))
 
 

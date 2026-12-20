@@ -200,7 +200,24 @@ def remove_selected_image_paints(page, selected_rects):
     return confirmed_removed()
 
 
-def apply_review_to_page(p, review, pn):
+def _proof_fits(page, proof, proposals):
+    """A watermark proof computed earlier may stand in for a new one only if it names streams this page still has.
+
+    Stream numbers (xrefs) are those of the file the proof was made on: a proof made on another page, or on a file that
+    was rewritten since, names streams this page does not have. What the proposals name must be in the proof too.
+    """
+    if proof is None:
+        return False
+    named = {xref for q in proposals for xref in q.get('stream_xrefs', [])}
+    return named <= set(proof) <= set(page.get_contents())
+
+
+def apply_review_to_page(p, review, pn, *, watermark_proof=None):
+    """Apply the review to page `p`: (rects to white-fill, image paints removed, rects left to the pixel fallback).
+
+    `watermark_proof` is `_watermark_proof(p)` computed earlier on the same, unedited page; it is used instead of
+    computing it again only while it fits the page (see `_proof_fits`), otherwise it is computed here as before.
+    """
     display_review = review
     if p.rotation:
         review = copy.deepcopy(review)
@@ -212,7 +229,7 @@ def apply_review_to_page(p, review, pn):
         ]
     selected_watermarks = [q for q in display_review['proposals'] if q['selected'] and q['kind'] == 'WATERMARK_TEXT']
     if selected_watermarks:
-        proof = _watermark_proof(p)
+        proof = watermark_proof if _proof_fits(p, watermark_proof, selected_watermarks) else _watermark_proof(p)
         safe = list(proof)
         for q in selected_watermarks:
             if not q.get('stream_xrefs') or not set(q['stream_xrefs']).issubset(

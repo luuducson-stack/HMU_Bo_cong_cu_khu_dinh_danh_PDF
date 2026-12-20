@@ -51,7 +51,7 @@ from hmu.jobs.audit import _build_redacted_markdown, generate_audit_markdown
 from hmu.jobs.store import ensure_job, save_json, sha
 from hmu.ocr import ocr_pdf_pages, ocr_pdf_regions, ocr_settings_fingerprint
 from hmu.pdf.render import _render_scan_pages, PreviewWriter
-from hmu.pdf.text import char_map, combine_page_maps, page_image_info, span_rects
+from hmu.pdf.text import char_map, combine_page_maps, page_dict, page_image_info, span_rects
 from hmu.pdf.watermark import _watermark_proof, _watermark_xrefs, remove_isolated_watermarks, rotated_watermark_rects
 
 
@@ -113,6 +113,7 @@ def prepare(
             'status': 'NEEDS_VISUAL_REVIEW',
             'case_seeds': {'PATIENT_NAME': sorted((external_seeds or {}).get('PATIENT_NAME', []))},
         }
+        watermark_proofs = {}  # page number -> _watermark_proof of that page of the working PDF, for the audit
         for pn, (p, (text, chars), fs) in enumerate(zip(doc, page_maps, findings), 1):
             proposals = []
             clinical = protected_hits(text)
@@ -277,8 +278,12 @@ def prepare(
                 bp['id'] = f'p{pn}-box{len(proposals)}'
                 proposals.append(bp)
             # Watermark bounds are display-only, never a white pixel mask.
-            page_watermarks = rotated_watermark_rects(p) if raw_texts[pn - 1] else []
+            page_watermarks = rotated_watermark_rects(p, page_dict(p)) if raw_texts[pn - 1] else []
+            # The one proof of this page: apply_review_to_page in the audit takes it from watermark_proofs. It empties
+            # and restores streams, so the cached reads of p after it stay valid only because every stream is restored.
             wm_proof = _watermark_proof(p) if page_watermarks else {}
+            if page_watermarks:
+                watermark_proofs[pn] = wm_proof
             for wm_txt, wm_rect in page_watermarks:
                 proposals.append(
                     {
@@ -543,7 +548,7 @@ def prepare(
                     'redacted_markdown': _build_redacted_markdown(text, selected_findings_for_md),
                 }
             )
-    _finish(job, data)
+    _finish(job, data, watermark_proofs)
     return data
 
 
@@ -758,11 +763,15 @@ def _analyze_document(doc, raw_texts, ocr_maps, auto_seeds, work, ocr_workers):
     return page_maps, native_lengths, findings, retry_rects, retry_pages, bounded_name_fields, seeds, precompiled_add
 
 
-def _finish(job, data):
-    """Confirm name repeats across pages, then write review.json and the audit summary."""
+def _finish(job, data, watermark_proofs=None):
+    """Confirm name repeats across pages, then write review.json and the audit summary.
+
+    The audit re-opens working_private.pdf, the very file `prepare` read the pages from, so the stream numbers in
+    `watermark_proofs` (page number -> proof) are those of the pages it opens; apply_review_to_page checks that anyway.
+    """
     select_confirmed_name_repeats(data['pages'])
     save_json(job / 'review.json', data)
-    generate_audit_markdown(job, data)
+    generate_audit_markdown(job, data, watermark_proofs=watermark_proofs)
 
 
 def prepare_case(case_path, job_root, study_id='HMU_CASE_0001', progress_cb=None, resume=False, on_file_prepared=None):
