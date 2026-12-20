@@ -29,7 +29,7 @@ async (page) => {
   rec.F2_errors = {};
   await p.fill('#localPath', DATA_DIR + 'khong_ton_tai.pdf'); await p.click('#loadPath'); await settle(2000);
   rec.F2_errors.missing_path = {status: await status(), toasts: await toasts()};
-  await p.fill('#localPath', DATA_DIR + 'not_a_pdf.txt'); await p.click('#loadPath'); await settle(2000);
+  await p.fill('#localPath', DATA_DIR + 'not_a_pdf.bin'); await p.click('#loadPath'); await settle(2000);
   rec.F2_errors.not_pdf = {status: await status(), toasts: await toasts()};
   await p.fill('#workspaceName', 'ten/sai:*'); await p.click('#initWorkspace'); await settle(1500);
   rec.F2_errors.bad_workspace_name = {status: await status(), toasts: await toasts()};

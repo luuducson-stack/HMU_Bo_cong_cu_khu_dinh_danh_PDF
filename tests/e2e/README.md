@@ -26,7 +26,7 @@ Chỉ dùng dữ liệu tổng hợp. Từ thư mục gốc repo:
 ```
 
 Lệnh tạo trong `<DATA_DIR>`: `corpus/` (4 thư mục bệnh nhân, 5 file), `single_30trang.pdf`, `singles/{old,new}_{1,2,3,func}.pdf`,
-`not_a_pdf.txt`, và với mỗi bên một workspace riêng `ws_old/`, `ws_new/` (có `Data_Root` và `Data_Deidentified`) cùng thư mục
+`not_a_pdf.bin`, và với mỗi bên một workspace riêng `ws_old/`, `ws_new/` (có `Data_Root` và `Data_Deidentified`) cùng thư mục
 `jobs_old/`, `jobs_new/` (là `--root` của server). Chạy lại sẽ dựng mới `ws_*`, `jobs_*`, `singles/`, nên làm trước mỗi đợt đo.
 
 ## 2. Bật hai server

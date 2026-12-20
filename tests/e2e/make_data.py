@@ -2,7 +2,7 @@
 
 Dùng: python make_data.py DATA_DIR
 Tạo trong DATA_DIR: corpus/ (4 thư mục BN, 5 file), single_30trang.pdf, singles/{old,new}_{1,2,3,func}.pdf,
-not_a_pdf.txt, và cho mỗi bên (old, new): ws_<bên>/ (Data_Root + Data_Deidentified) và jobs_<bên>/ (--root của server).
+not_a_pdf.bin, và cho mỗi bên (old, new): ws_<bên>/ (Data_Root + Data_Deidentified) và jobs_<bên>/ (--root của server).
 Chạy lại sẽ dựng lại ws_*, jobs_* và singles/ từ đầu; corpus/ được giữ nếu đã có.
 """
 
@@ -29,7 +29,7 @@ if not src.exists():
         for name, n, kind in files:
             build_pdf(src / folder / name, n, kind)
     build_pdf(S / 'single_30trang.pdf', 30, 'native')
-(S / 'not_a_pdf.txt').write_text('not a pdf\n', encoding='utf-8')  # func.js: the "file is not a PDF" error case
+(S / 'not_a_pdf.bin').write_text('not a pdf\n', encoding='utf-8')  # func.js: the "file is not a PDF" error case
 shutil.rmtree(S / 'singles', ignore_errors=True)
 (S / 'singles').mkdir()
 for side in ('old', 'new'):
