@@ -1,6 +1,7 @@
 """Page text with per-character geometry: native PyMuPDF text, OCR merge and offset-to-rectangle lookup."""
 
 import re
+import struct
 import weakref
 from bisect import bisect_left
 
@@ -73,7 +74,45 @@ def char_map(page):
     return text, chars
 
 
+# MuPDF keeps the corners of a rectangle as float32.
+_FLOAT32 = struct.Struct('4f')
+# Past this size (or NaN, inf) the Rect code below decides: fitz has its own infinite-rectangle rules and overflows.
+_LIMIT = 1e9
+
+
+def _union(a, b):
+    """`fitz.Rect(a) | fitz.Rect(b)` on (x0, y0, x1, y1) tuples of finite numbers below _LIMIT."""
+    if b[0] >= b[2] or b[1] >= b[3]:  # an empty rectangle adds nothing to the union
+        return a
+    if a[0] >= a[2] or a[1] >= a[3]:  # and is replaced by the one that is added, as it is (still float64)
+        return b
+    # Only a real union goes through MuPDF, which rounds its result to float32. min and max commute with that rounding.
+    return _FLOAT32.unpack(_FLOAT32.pack(min(a[0], b[0]), min(a[1], b[1]), max(a[2], b[2]), max(a[3], b[3])))
+
+
 def span_rects(chars, a, b):
+    by_line = {}
+    lo = bisect_left(chars, a, key=lambda x: x[0])
+    hi = bisect_left(chars, b, key=lambda x: x[0])
+    for offset, line, bbox, c in chars[lo:hi]:
+        if a <= offset < b and not c.isspace():
+            x0, y0, x1, y1 = bbox
+            if not (
+                -_LIMIT < x0 < _LIMIT and -_LIMIT < y0 < _LIMIT and -_LIMIT < x1 < _LIMIT and -_LIMIT < y1 < _LIMIT
+            ):
+                return _span_rects_rect(chars, a, b)
+            group = by_line.get(line)
+            if group is None:
+                by_line[line] = [(x0, y0, x1, y1)]
+            elif x0 - group[-1][2] <= max(12, y1 - y0):
+                group[-1] = _union(group[-1], (x0, y0, x1, y1))
+            else:
+                group.append((x0, y0, x1, y1))
+    return [[round(float(v), 3) for v in r] for group in by_line.values() for r in group]
+
+
+def _span_rects_rect(chars, a, b):
+    """span_rects on fitz.Rect, for the boxes the float code leaves out."""
     by_line = {}
     lo = bisect_left(chars, a, key=lambda x: x[0])
     hi = bisect_left(chars, b, key=lambda x: x[0])

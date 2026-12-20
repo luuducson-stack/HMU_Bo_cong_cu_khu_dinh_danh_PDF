@@ -116,14 +116,20 @@ def _build_redacted_markdown(text: str, findings: list) -> str:
 def build_review_markdown(text, chars, review, pixel_rects=None, native_length=None):
     fs = []
 
-    # Normalize each box once; Rect.intersects otherwise allocates for every pair.
+    # Plain (x0, y0, x1, y1) floats, read once: a fitz.Rect per box and per pair cost more than the test itself.
     def boxes(rects):
-        return [r for r in map(fitz.Rect, rects) if not r.is_empty and not r.is_infinite]
+        floats = [tuple(map(float, r)) for r in rects]
+        return [
+            (x0, y0, x1, y1)
+            for x0, y0, x1, y1 in floats
+            if not (x0 >= x1 or y0 >= y1)  # empty
+            and not (x0 == y0 == fitz.FZ_MIN_INF_RECT and x1 == y1 == fitz.FZ_MAX_INF_RECT)  # infinite
+        ]
 
     glyphs = [(offset, ch, rs[0]) for offset, _, bbox, ch in chars if (rs := boxes([bbox]))]
 
     def overlaps(a, rects):
-        return any(a.x0 < b.x1 and b.x0 < a.x1 and a.y0 < b.y1 and b.y0 < a.y1 for b in rects)
+        return any(a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3] for b in rects)
 
     rects = list(review.get('manual_rects', [])) if pixel_rects is None else list(pixel_rects)
     for q in review['proposals']:
