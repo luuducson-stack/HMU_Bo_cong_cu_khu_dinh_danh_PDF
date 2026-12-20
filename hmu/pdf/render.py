@@ -2,30 +2,75 @@
 
 import zlib
 import struct
-from concurrent.futures import ProcessPoolExecutor, as_completed
+from collections import deque
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 import fitz
 
 
-def save_preview(pix, path):
-    """Write lossless RGB PNG with fast deflate for OCR and private previews."""
-    if pix.n != 3 or pix.alpha:
-        raise ValueError('Preview requires opaque RGB')
+def _png_rows(pix):
+    """The pixels as PNG scanlines: a 0 byte (no filter) in front of each row."""
     row = pix.width * 3
     rows = bytearray((row + 1) * pix.height)
     samples = pix.samples_mv
     for y in range(pix.height):
         start = y * (row + 1) + 1
         rows[start : start + row] = samples[y * pix.stride : y * pix.stride + row]
+    return rows
+
+
+def _write_png(width, height, rows, path):
+    """Write lossless RGB PNG with fast deflate."""
 
     def chunk(kind, data):
         return struct.pack('>I', len(data)) + kind + data + struct.pack('>I', zlib.crc32(kind + data))
 
-    header = struct.pack('>IIBBBBB', pix.width, pix.height, 8, 2, 0, 0, 0)
+    header = struct.pack('>IIBBBBB', width, height, 8, 2, 0, 0, 0)
     Path(path).write_bytes(
         b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', header) + chunk(b'IDAT', zlib.compress(rows, 1)) + chunk(b'IEND', b'')
     )
+
+
+def _check_rgb(pix):
+    if pix.n != 3 or pix.alpha:
+        raise ValueError('Preview requires opaque RGB')
+
+
+def save_preview(pix, path):
+    """Write lossless RGB PNG with fast deflate for OCR and private previews."""
+    _check_rgb(pix)
+    _write_png(pix.width, pix.height, _png_rows(pix), path)
+
+
+class PreviewWriter:
+    """Write preview PNGs while the caller goes on with the next page.
+
+    The caller copies the pixels into scanlines (so no MuPDF object reaches a worker); deflate and the file write run
+    on worker threads and release the GIL, so they overlap the caller's Python. At most `pending` pages wait in memory.
+    Leave it as a context manager: that waits for every file, and a failed write is raised then (or by the `save`
+    that waits for it), unless the caller is already leaving with an error of its own.
+    """
+
+    def __init__(self, workers=3, pending=6):
+        self._pool = ThreadPoolExecutor(workers, thread_name_prefix='hmu-preview')
+        self._futures = deque()
+        self._pending = pending
+
+    def save(self, pix, path):
+        _check_rgb(pix)
+        while len(self._futures) >= self._pending:
+            self._futures.popleft().result()
+        self._futures.append(self._pool.submit(_write_png, pix.width, pix.height, _png_rows(pix), path))
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        self._pool.shutdown(wait=True)
+        if exc_type is None:
+            for future in self._futures:
+                future.result()
 
 
 def _render_page_batch(pdf_path, page_numbers, dpi, output_dir, progress_cb=None):

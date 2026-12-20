@@ -50,7 +50,7 @@ from hmu.detect.signatures import (
 from hmu.jobs.audit import _build_redacted_markdown, generate_audit_markdown
 from hmu.jobs.store import ensure_job, save_json, sha
 from hmu.ocr import ocr_pdf_pages, ocr_pdf_regions, ocr_settings_fingerprint
-from hmu.pdf.render import _render_scan_pages, save_preview
+from hmu.pdf.render import _render_scan_pages, PreviewWriter
 from hmu.pdf.text import char_map, combine_page_maps, page_image_info, span_rects
 from hmu.pdf.watermark import _watermark_proof, _watermark_xrefs, remove_isolated_watermarks, rotated_watermark_rects
 
@@ -85,7 +85,7 @@ def prepare(
     auto_seeds = _case_seeds(source, external_seeds, progress_cb, case_xml_index, source_name)
     work, wm = _write_working_pdf(source, job)
 
-    with fitz.open(work) as doc:
+    with fitz.open(work) as doc, PreviewWriter() as previews:
         total_pages = len(doc)
         raw_texts, textless_pnos, ocr_maps = _ocr_textless_pages(
             doc, work, job, source, progress_cb, ocr_workers, render_workers
@@ -515,7 +515,7 @@ def prepare(
                 progress_cb(f'Đang nhận diện PII & dựng ảnh xem trước trang {pn}/{total_pages} ({source.name})...')
             page_png = job / 'pages' / f'{pn}.png'
             if not page_png.exists():
-                save_preview(p.get_pixmap(dpi=110, alpha=False), page_png)
+                previews.save(p.get_pixmap(dpi=110, alpha=False), page_png)
             raw_page_text = raw_texts[pn - 1]
             analysis = {
                 'text': text,
@@ -571,7 +571,8 @@ def _write_working_pdf(source, job):
         wm = remove_isolated_watermarks(doc)
         work = job / 'working_private.pdf'
         # garbage=3/4 deduplicate objects/streams. Watermark file, 6 pages / 30 pages: garbage=3 0.8 s / 23 s,
-        # garbage=4 17 s / 127 s, garbage=1 0.1 s / 1.3 s. objstms keeps already-packed sources from growing
+        # garbage=4 ~17-29 s for 6 pages, ~127 s for 30, garbage=1 0.1 s / 1.3 s. objstms keeps already-packed sources
+        # from growing
         doc.save(work, garbage=1, deflate=True, use_objstms=1)
     return work, wm
 

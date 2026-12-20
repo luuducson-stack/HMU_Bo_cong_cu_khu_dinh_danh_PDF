@@ -1,6 +1,7 @@
 """Signature, staff-signature column and image proposals for native and scanned pages."""
 
 import re
+from functools import cache, partial
 
 import fitz
 
@@ -555,6 +556,30 @@ def expand_rects_with_pixel_ink(page, rects, max_expand_pt=75.0, max_x1=None, *,
     return expanded_rects
 
 
+@cache
+def _below(limit):
+    """bytes.translate table: 1 for a gray value under `limit` (0..256), 0 for the rest."""
+    return b'\x01' * limit + bytes(256 - limit)
+
+
+def _median_byte(strip):
+    """sorted(strip)[len(strip) // 2] of a non-empty bytes, found by counting instead of sorting."""
+    need = len(strip) // 2
+    low, high = 1, 256  # the smallest t with more than `need` bytes under t is the median plus one
+    while low < high:
+        mid = (low + high) // 2
+        if strip.translate(_below(mid)).count(1) > need:
+            high = mid
+        else:
+            low = mid + 1
+    return low - 1
+
+
+def _dark_column(mask, stride, y0, x, a, b):
+    """More than 85% of the pixels of column x in rows a..b-1 are ink (mask is the ink map of the rows from y0 on)."""
+    return b > a and mask[(a - y0) * stride + x : (b - y0) * stride + x : stride].count(1) > 0.85 * (b - a)
+
+
 def clip_text_masks_to_grid(page, rects, *, _pix=None):
     """OCR word boxes may include a table edge; a long continuous stroke bounds the cell."""
     pix = _pix or page.get_pixmap(dpi=150, colorspace=fitz.csGRAY, alpha=False)
@@ -572,9 +597,11 @@ def clip_text_masks_to_grid(page, rects, *, _pix=None):
         strip = samples[
             y0 * stride : y1 * stride : 7
         ]  # a grey scan or photo is darker than white paper: a stroke must beat this strip's paper
-        ink = min(190, (sorted(strip)[len(strip) // 2] if strip else 255) - 40)
+        ink = min(190, (_median_byte(strip) if strip else 255) - 40)
+        # 1 where a pixel is ink, for the rows y0..y1 (row y starts at (y - y0) * stride); the slices below count them
+        mask = samples[y0 * stride : max(y0, y1) * stride].translate(_below(max(0, ink)))
         for x in range(max(0, int((r.x0 - 2) * scale)), min(pix.width, int((r.x1 + 2) * scale))):
-            dark = lambda a, b: b > a and sum(samples[y * stride + x] < ink for y in range(a, b)) > 0.85 * (b - a)
+            dark = partial(_dark_column, mask, stride, y0, x)
             if dark(main0, main1) and (
                 (main0 - y0 >= 30 and dark(y0, main0)) or (y1 - main1 >= 30 and dark(main1, y1))
             ):
@@ -595,15 +622,13 @@ def clip_text_masks_to_grid(page, rects, *, _pix=None):
         x0 = max(0, int((r.x0 - 30) * scale))
         x1 = min(pix.width, int((r.x1 + 30) * scale))
         for y in range(max(0, int((r.y0 - 2) * scale)), min(pix.height, int((r.y1 + 2) * scale))):
-            run = longest = 0
-            for x in range(x0, x1):
-                run = run + 1 if samples[y * stride + x] < ink else 0
-                longest = max(longest, run)
+            row = (y - y0) * stride
+            longest = max(map(len, mask[row + x0 : row + max(x0, x1)].split(b'\0')))  # longest run of ink
             if longest < 20 * scale:
                 continue
             main0 = max(0, int(r.x0 * scale))
             main1 = min(pix.width, int(r.x1 * scale) + 1)
-            if sum(samples[y * stride + x] < ink for x in range(main0, main1)) < 0.85 * (main1 - main0):
+            if mask[row + main0 : row + max(main0, main1)].count(1) < 0.85 * (main1 - main0):
                 continue
             a, b = (y - 1) / scale, (y + 2) / scale
             next_parts = []
