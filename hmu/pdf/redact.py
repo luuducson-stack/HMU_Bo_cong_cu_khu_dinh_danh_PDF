@@ -208,7 +208,7 @@ def _proof_fits(page, proof, proposals):
     """
     if proof is None:
         return False
-    named = {xref for q in proposals for xref in q.get('stream_xrefs', [])}
+    named = {xref for q in proposals for xref in q.get('stream_xrefs') or []}
     return named <= set(proof) <= set(page.get_contents())
 
 
@@ -217,6 +217,8 @@ def apply_review_to_page(p, review, pn, *, watermark_proof=None):
 
     `watermark_proof` is `_watermark_proof(p)` computed earlier on the same, unedited page; it is used instead of
     computing it again only while it fits the page (see `_proof_fits`), otherwise it is computed here as before.
+    A given proof must not be reused after any stream of the page was edited: the guard checks which streams exist,
+    not their bytes.
     """
     display_review = review
     if p.rotation:
@@ -236,7 +238,7 @@ def apply_review_to_page(p, review, pn, *, watermark_proof=None):
                 set(_watermark_xrefs(proof, q['rects'][0]))
             ):
                 raise ValueError(f'UNSAFE_WATERMARK_REMOVAL on page {pn}')
-        targets = set(x for q in selected_watermarks for x in q.get('stream_xrefs', []))
+        targets = set(x for q in selected_watermarks for x in q.get('stream_xrefs') or [])
         partially_selected = any(
             not q['selected'] and targets.intersection(_watermark_xrefs(proof, q['rects'][0]))
             for q in display_review['proposals']

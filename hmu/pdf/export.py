@@ -19,7 +19,29 @@ from hmu.jobs.store import approve_all_pages, ensure_job, ReviewError, save_json
 from hmu.pdf.redact import apply_review_to_page
 
 
-def _write_export_pair(job, snapshot, destination, draft, progress_cb=None, *, applied_pages=None):
+def _page_image(final, page, pix, last):
+    """Paint `pix` over the whole new page `page` of `final`.
+
+    PyMuPDF's insert_image(pixmap=...) hashes every page with a slow md5. The image object is written here instead: the
+    same Flate stream (level 1) insert_image gave. `last` is [samples, width, height, xref] of the previous image; a
+    page equal to it (a repeated blank page) reuses it without compressing again, and equal images further apart are
+    merged by the save (garbage=4).
+    """
+    samples = pix.samples
+    if not last or last[:3] != [samples, pix.w, pix.h]:
+        xref = final.get_new_xref()
+        final.update_object(
+            xref,
+            f'<</Type/XObject/Subtype/Image/Width {pix.w}/Height {pix.h}/BitsPerComponent 8/ColorSpace/DeviceRGB>>',
+        )
+        final.update_stream(xref, zlib.compress(samples, 1), compress=False)
+        final.xref_set_key(xref, 'Filter', '/FlateDecode')
+        last[:] = [samples, pix.w, pix.h, xref]
+    page.insert_image(page.rect, xref=last[3])
+
+
+def _write_export_pair(job, snapshot, destination, draft, progress_cb=None, *, applied_pages=None, validated=False):
+    """`validated`: the caller has just run validate_review on `snapshot` against this working PDF."""
     data = snapshot
     data['export_draft'] = bool(draft)
     job = Path(job)
@@ -45,7 +67,9 @@ def _write_export_pair(job, snapshot, destination, draft, progress_cb=None, *, a
     try:
         with fitz.open(work) as doc:
             total_pages = len(doc)
-            validate_review(data, doc)
+            if not validated:
+                validate_review(data, doc)
+            last = []
             for pn, (p, review) in enumerate(zip(doc, data['pages']), 1):
                 if progress_cb and (pn == 1 or pn % 10 == 0 or pn == total_pages):
                     progress_cb(f'Đang xóa định danh & kết xuất PDF trang {pn}/{total_pages}...')
@@ -68,11 +92,7 @@ def _write_export_pair(job, snapshot, destination, draft, progress_cb=None, *, a
                             start = (y - pix.y) * pix.stride + (ir.x0 - pix.x) * 3
                             samples[start : start + len(white)] = white
                 new = final.new_page(width=p.rect.width, height=p.rect.height)
-                image_xref = new.insert_image(new.rect, pixmap=pix)
-                # Compress once per image instead of retaining raw RGB for the whole document.
-                if final.xref_get_key(image_xref, 'Filter')[0] == 'null':
-                    final.update_stream(image_xref, zlib.compress(pix.samples, 1), compress=False)
-                    final.xref_set_key(image_xref, 'Filter', '/FlateDecode')
+                _page_image(final, new, pix, last)
                 report.append(
                     {
                         'page': pn,
@@ -142,17 +162,20 @@ def _publish_generation(job, staging, export_id, records, data):
 
 def export(job, draft=False, approve_all=False, output_path=None, progress_cb=None):
     job = Path(job)
-    data = approve_all_pages(job) if approve_all else ensure_job(job)
+    analyses = {}
+    data = approve_all_pages(job, analyses) if approve_all else ensure_job(job, analyses)
     if output_path is not None:
-        return _write_export_pair(job, data, output_path, draft, progress_cb)
+        return _write_export_pair(job, data, output_path, draft, progress_cb, validated=approve_all)
     export_id = secrets.token_hex(12)
     staging = job / '.export_staging' / export_id
     staging.mkdir(parents=True)
     name = data['study_id'] + ('_DRAFT.pdf' if draft else '_REDACTED.pdf')
     try:
         applied_pages = {}
-        out, qc = _write_export_pair(job, data, staging / name, draft, progress_cb, applied_pages=applied_pages)
-        generate_audit_markdown(job, data, applied_pages=applied_pages)
+        out, qc = _write_export_pair(
+            job, data, staging / name, draft, progress_cb, applied_pages=applied_pages, validated=approve_all
+        )
+        generate_audit_markdown(job, data, applied_pages=applied_pages, analyses=analyses)
         destination = _publish_generation(
             job,
             staging,
@@ -206,7 +229,9 @@ def export_case(job_root, draft=False, approve_all=False, progress_cb=None):
         for idx, (job, data) in enumerate(snapshots, 1):
             name = f"{manifest['study_id']}_F{idx:03d}_{'DRAFT' if draft else 'REDACTED'}.pdf"
             applied_pages = {}
-            out, qc = _write_export_pair(job, data, staging / name, draft, progress_cb, applied_pages=applied_pages)
+            out, qc = _write_export_pair(
+                job, data, staging / name, draft, progress_cb, applied_pages=applied_pages, validated=True
+            )
             audits.append(generate_audit_markdown(job, data, applied_pages=applied_pages).read_text(encoding='utf8'))
             qcs.append(qc)
             records.append(

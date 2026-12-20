@@ -65,8 +65,15 @@ def validate_redaction_regions(rects, protected_rects, pn, labels=None, page=Non
                 )
 
 
-def ensure_job(job):
+# Parsed analysis files `ensure_job` may keep for the caller while the text of the kept files stays under this size.
+ANALYSIS_KEEP_BYTES = 8 << 20
+
+
+def ensure_job(job, analyses=None):
+    """Load and check review.json. If `analyses` is a dict it receives {page: parsed analysis} of the pages read, as
+    long as they total under ANALYSIS_KEEP_BYTES, so a caller that needs them next does not parse them again."""
     job = Path(job)
+    kept = 0
     data = json.loads((job / 'review.json').read_text(encoding='utf8'))
     changed = False
     if data.get('policy') != POLICY:
@@ -108,7 +115,11 @@ def ensure_job(job):
                 )
                 data['pages'][pn - 1]['reviewed'] = False
                 changed = True
-            analysis = json.loads(ap.read_text(encoding='utf8'))
+            raw = ap.read_text(encoding='utf8')
+            analysis = json.loads(raw)
+            if analyses is not None and kept + len(raw) <= ANALYSIS_KEEP_BYTES:
+                kept += len(raw)
+                analyses[pn] = analysis
             if (
                 analysis.get('ocr_settings_fingerprint')
                 and analysis['ocr_settings_fingerprint'] != ocr_settings_fingerprint()
@@ -141,10 +152,10 @@ def validate_review(data, doc):
                 raise ValueError('Rectangle outside page')
 
 
-def approve_all_pages(job):
-    """Mark all pages in a job directory as reviewed=True and persist review.json."""
+def approve_all_pages(job, analyses=None):
+    """Mark all pages in a job directory as reviewed=True and persist review.json (`analyses`: see ensure_job)."""
     job = Path(job)
-    current = ensure_job(job)
+    current = ensure_job(job, analyses)
     current['revision'] += 1
     for page_item in current['pages']:
         page_item['reviewed'] = True

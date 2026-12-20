@@ -12,11 +12,14 @@ from hmu.detect.recognizers import Finding
 from hmu.pdf.redact import apply_review_to_page
 
 
-def generate_audit_markdown(job_dir: Path, data: dict, *, applied_pages=None, watermark_proofs=None) -> Path:
+def generate_audit_markdown(
+    job_dir: Path, data: dict, *, applied_pages=None, watermark_proofs=None, analyses=None
+) -> Path:
     """Generate Coordinate-Linked Markdown Audit Summary (AUDIT_SUMMARY.md) for fast double-check.
 
     `watermark_proofs` maps a page number to the watermark proof `prepare` made of that page of working_private.pdf; a
     page with no entry, or whose proof no longer fits it, is proved again (see redact.apply_review_to_page).
+    `analyses` maps a page number to the parsed analysis file `ensure_job` read; a page without one is read from disk.
     """
     job_dir = Path(job_dir)
     if (
@@ -59,7 +62,9 @@ def generate_audit_markdown(job_dir: Path, data: dict, *, applied_pages=None, wa
             pn = p["page"]
             lines.append(f"### Trang {pn}")
             analysis_path = job_dir / 'analysis_private' / f'{pn}.json'
-            analysis = json.loads(analysis_path.read_text(encoding='utf8')) if analysis_path.exists() else None
+            analysis = (analyses or {}).pop(pn, None)
+            if analysis is None and analysis_path.exists():
+                analysis = json.loads(analysis_path.read_text(encoding='utf8'))
             redacted_md = 'Analysis unavailable: source recheck required'
             if analysis:
                 try:
