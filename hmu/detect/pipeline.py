@@ -51,7 +51,7 @@ from hmu.jobs.audit import _build_redacted_markdown, generate_audit_markdown
 from hmu.jobs.store import ensure_job, save_json, sha
 from hmu.ocr import ocr_pdf_pages, ocr_pdf_regions, ocr_settings_fingerprint
 from hmu.pdf.render import _render_scan_pages, save_preview
-from hmu.pdf.text import char_map, combine_page_maps, span_rects
+from hmu.pdf.text import char_map, combine_page_maps, page_image_info, span_rects
 from hmu.pdf.watermark import _watermark_proof, _watermark_xrefs, remove_isolated_watermarks, rotated_watermark_rects
 
 
@@ -335,7 +335,7 @@ def prepare(
                     p.rect,
                     pn,
                     image_rects=footer_images,
-                    native_images=[list(fitz.Rect(i['bbox']) * p.rotation_matrix) for i in p.get_image_info()],
+                    native_images=[list(fitz.Rect(i['bbox']) * p.rotation_matrix) for i in page_image_info(p)],
                 )
             )
             for a in list(p.annots() or []):
@@ -570,7 +570,8 @@ def _write_working_pdf(source, job):
             raise ValueError('Empty PDF')
         wm = remove_isolated_watermarks(doc)
         work = job / 'working_private.pdf'
-        # garbage>=3 dedups every object (17 s for 6 pages, 129 s for 30); objstms keeps already-packed sources from growing
+        # garbage=3/4 deduplicate objects/streams. Watermark file, 6 pages / 30 pages: garbage=3 0.8 s / 23 s,
+        # garbage=4 17 s / 127 s, garbage=1 0.1 s / 1.3 s. objstms keeps already-packed sources from growing
         doc.save(work, garbage=1, deflate=True, use_objstms=1)
     return work, wm
 

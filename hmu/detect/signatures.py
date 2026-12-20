@@ -14,7 +14,7 @@ from hmu.detect.recognizers import (
     protected_hits,
     SURNAMES,
 )
-from hmu.pdf.text import span_rects
+from hmu.pdf.text import page_image_info, span_rects
 
 
 def signature_heading_confirms(finding, text, chars):
@@ -398,7 +398,7 @@ def signature_column_proposals(text, chars, page_rect, *, page=None, mask_cells=
                             provenance='identity_header_and_closed_native_cell',
                         )
                     )
-            for info in page.get_image_info():
+            for info in page_image_info(page):
                 image = fitz.Rect(info['bbox']) * page.rotation_matrix
                 if not (left <= image.x0 and image.x1 <= right and top < image.y0 and image.y1 < bottom):
                     continue
@@ -791,7 +791,7 @@ def nurse_signature_regions(page, chars, text, pn):
 def build_image_and_signature_proposals(page, chars, text, existing_proposals, pn):
     """Classify page images into Logo (auto-select=True), Clinical Image (keep), or Doctor Signature (auto-select=True)."""
     out = nurse_signature_regions(page, chars, text, pn)
-    images = page.get_image_info()
+    images = page_image_info(page)
     if not images:
         return out
     folded, offsets = _build_folded_index(text)

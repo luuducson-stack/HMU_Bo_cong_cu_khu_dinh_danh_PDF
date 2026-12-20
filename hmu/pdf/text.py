@@ -1,9 +1,50 @@
 """Page text with per-character geometry: native PyMuPDF text, OCR merge and offset-to-rectangle lookup."""
 
 import re
+import weakref
 from bisect import bisect_left
 
 import fitz
+
+# What each page OBJECT has already extracted. Keyed by the object, never by page number: doc[i] twice is two objects
+# (a miss, still correct) and two documents never share an entry. Only for read-only detection: a page whose streams
+# are edited (watermark.py, redact.py, export.py) must be read directly, or it would get the text from before the edit.
+_PAGE_MEMO = weakref.WeakKeyDictionary()
+# get_text('words'), get_text('dict', no images) and get_text('text') all use these flags, so one TextPage serves them.
+_TEXT_FLAGS = fitz.TEXTFLAGS_DICT & ~fitz.TEXT_PRESERVE_IMAGES
+
+
+def _memo(page, key, build):
+    entries = _PAGE_MEMO.setdefault(page, {})
+    if key not in entries:
+        entries[key] = build()
+    return entries[key]
+
+
+def _textpage(page):
+    return _memo(page, 'textpage', lambda: page.get_textpage(flags=_TEXT_FLAGS))
+
+
+def page_words(page):
+    """page.get_text('words'), extracted once per page object. Callers must not change the result.
+
+    A page-like view (page_rules.PageView) is not a fitz.Page and answers for itself.
+    """
+    if not isinstance(page, fitz.Page):
+        return page.get_text('words')
+    return _memo(page, 'words', lambda: page.get_text('words', textpage=_textpage(page)))
+
+
+def page_dict(page):
+    """page.get_text('dict', flags=TEXTFLAGS_DICT without images), extracted once per page object. Read-only."""
+    return _memo(page, 'dict', lambda: page.get_text('dict', flags=_TEXT_FLAGS, textpage=_textpage(page)))
+
+
+def page_image_info(page):
+    """page.get_image_info(), extracted once per page object (it builds a TextPage each call). Read-only."""
+    if not isinstance(page, fitz.Page):
+        return page.get_image_info()
+    return _memo(page, 'image_info', page.get_image_info)
 
 
 def char_map(page):

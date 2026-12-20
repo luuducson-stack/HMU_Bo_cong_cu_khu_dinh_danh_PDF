@@ -8,6 +8,7 @@ from pathlib import Path
 import fitz
 
 from hmu.detect.recognizers import SURNAMES, _strip_accents
+from hmu.pdf.text import page_image_info, page_words
 
 HOSP = re.compile(
     r'(?i)b[ệe]nh\s*vi[ệe]n|hanoi medical|university hospital|n[ơo]i tri th[ứu]c|s[ởo] y t[ếe]|tr[ưu][ờo]ng đ[ạa]i h[ọo]c|^bm\.\d|m[ẫa]u th[ưu][ờo]ng|^khoa\s+(?!/)[^:]*$|vilas|accreditation'
@@ -83,7 +84,7 @@ def proposal(kind: str, rects: list, text: str, rule: str, provenance: str) -> d
 def lines_of(page):
     """Yield each text line's get_text('words') tuples, left to right."""
     lines = {}
-    for word in page.get_text('words'):
+    for word in page_words(page):
         lines.setdefault(word[5:7], []).append(word)
     for words in lines.values():
         yield sorted(words, key=lambda w: w[0])
@@ -92,7 +93,7 @@ def lines_of(page):
 def header_proposals(page) -> list:
     width, height = page.rect.width, page.rect.height
     out = header_proposals_text(page)
-    for image in page.get_image_info():
+    for image in page_image_info(page):
         x0, y0, x1, y1 = image['bbox']
         w, h = x1 - x0, y1 - y0
         # With both sides >= 80, only images up to 160 wide are logos; wider ones are pictures.
@@ -166,7 +167,7 @@ def _qr_like(page, bbox) -> bool:
 def code_image_proposals(page) -> list:
     width, height = page.rect.width, page.rect.height
     out = []
-    for image in page.get_image_info():
+    for image in page_image_info(page):
         x0, y0, x1, y1 = image['bbox']
         w, h = x1 - x0, y1 - y0
         # Below the letterhead, a wide flat image may be a strip of the scan itself; masking it blanks content.
@@ -296,7 +297,7 @@ def value_proposals(page, values: dict) -> list:
     # [^\W_] is any letter or digit, accented ones included.
     patterns = {value: re.compile(rf'(?<![^\W_]){re.escape(value)}(?![^\W_])', re.IGNORECASE) for value in kinds}
     out = []
-    for word in page.get_text('words'):
+    for word in page_words(page):
         box = fitz.Rect(word[:4])
         for value, pattern in patterns.items():
             if pattern.search(word[4]):
@@ -575,7 +576,7 @@ def caption_ink_proposals(page) -> list:
     # An image with both sides >= 200pt is a clinical picture or a scan background, which must not be cut.
     # shortcut: a signature that is part of such an image's own pixels is not found; revisit if scans need this rule.
     large, small = [], []
-    for image in page.get_image_info():
+    for image in page_image_info(page):
         r = fitz.Rect(image['bbox'])
         (large if min(r.width, r.height) >= 200 else small).append(r)
     scale = 150 / 72
@@ -638,7 +639,7 @@ class PageView:
         matrix = page.rotation_matrix
         self._page, self._matrix, self.rect = page, matrix, page.rect
         self._words = (
-            words if words is not None else [(*(fitz.Rect(w[:4]) * matrix), *w[4:]) for w in page.get_text('words')]
+            words if words is not None else [(*(fitz.Rect(w[:4]) * matrix), *w[4:]) for w in page_words(page)]
         )
 
     def get_text(self, _kind):
@@ -649,7 +650,7 @@ class PageView:
 
     def get_image_info(self):
         return [
-            {**image, 'bbox': tuple(fitz.Rect(image['bbox']) * self._matrix)} for image in self._page.get_image_info()
+            {**image, 'bbox': tuple(fitz.Rect(image['bbox']) * self._matrix)} for image in page_image_info(self._page)
         ]
 
     def get_drawings(self):
@@ -800,7 +801,7 @@ def ocr_proposals(page, chars, values: dict | None = None, names=None) -> list:
     # Words the text layer already has were judged by page_proposals; a second, OCR-garbled reading of them
     # over-masks titles and labels.
     # Plain floats: fitz.Rect intersections here took ~20% of all batch time (2026-12-09 profile).
-    native = [tuple(fitz.Rect(w[:4]) * page.rotation_matrix) for w in page.get_text('words')]
+    native = [tuple(fitz.Rect(w[:4]) * page.rotation_matrix) for w in page_words(page)]
 
     def overlap(a, b):
         return max(0.0, min(a[2], b[2]) - max(a[0], b[0])) * max(0.0, min(a[3], b[3]) - max(a[1], b[1]))
@@ -856,7 +857,7 @@ def is_scan_page(page, native_length) -> bool:
         return True
     return any(
         r.width >= 0.75 * page.rect.width and r.height >= 0.75 * page.rect.height
-        for r in (fitz.Rect(i['bbox']) * page.rotation_matrix & page.rect for i in page.get_image_info())
+        for r in (fitz.Rect(i['bbox']) * page.rotation_matrix & page.rect for i in page_image_info(page))
     )
 
 
