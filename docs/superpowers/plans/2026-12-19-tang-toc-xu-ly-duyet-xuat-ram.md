@@ -31,6 +31,10 @@
   - không push, không hợp nhánh, không đổi cấu hình git;
   - không rebase qua `8c7c0cf`.
 - Subagent không được tự gọi subagent khác.
+- Test mới:
+  - nằm trong `tests/perf/` và import dạng `from perf.counters import count_calls`, vì `tests/` là thư mục gốc của lần discover (không có `tests/__init__.py`);
+  - test nào gọi `pipeline.prepare` trên file có trang scan hay ảnh (`scan`, `mixed`, `largephoto`, `large`) phải bọc bằng `fakes.patch_prepare_ocr(...)`, không để chạy OCR thật. Cổng G4 sẽ bắt lỗi này.
+- Phần chạy Playwright (Task 10 Step 5 và Task 14 Step 2) do người điều phối chạy, vì công cụ trình duyệt nằm ở phiên điều phối. Implementer viết kịch bản, dựng dữ liệu và bật hai server (cũ ở 8801, mới ở 8802), rồi báo lại; người điều phối chạy kịch bản và trả số đo.
 
 ## Cổng kiểm tra (gates)
 
@@ -133,7 +137,7 @@ Mỗi lần giao việc, implementer nhận:
 
 ---
 
-### Task 2: PDF trung gian lưu không theo bình phương
+### Task 2: PDF trung gian lưu không qua bước dọn rác chậm
 
 **Subagent:** Sonnet 5.5, effort xhigh.
 
@@ -144,14 +148,14 @@ Mỗi lần giao việc, implementer nhận:
 **Interfaces:** không đổi chữ ký. `_write_working_pdf(source, job) -> (Path, watermarks)`.
 
 - [ ] **Step 1: Viết test** trong `tests/perf/test_working_pdf.py`:
-  - `test_save_is_not_quadratic`: dựng `build_pdf` loại `watermark` 6 trang và 24 trang. Thời gian `_write_working_pdf` của bản 24 trang ≤ 8 lần bản 6 trang. Với code cũ, tỉ lệ này khoảng 30 lần.
+  - `test_save_not_dominated_by_garbage_collection`: dựng `build_pdf` loại `watermark` 6 trang. Thời gian `_write_working_pdf` ≤ 5 lần thời gian `doc.save(path, garbage=0, deflate=True)` trên cùng tài liệu, đo trong cùng tiến trình. Với code cũ tỉ lệ này khoảng 85 lần (17 s so với 0,2 s); với `garbage=1` khoảng 1 lần. Đo tỉ lệ thay vì số giây tuyệt đối để máy chậm không làm test sai. (Lưu ý: thời gian của `garbage=4` tăng nhanh hơn tuyến tính chứ không đúng bình phương: 17 s cho 6 trang, 129 s cho 30 trang. Vì vậy không dùng phép so 6 trang với 24 trang, phép đó không đỏ trên code cũ.)
   - `test_working_pdf_size_bounded`: trên 4 loại `native`, `vector`, `watermark`, `scan`, kích thước `working_private.pdf` ≤ 1,5 lần kích thước file nguồn.
   - `test_working_pdf_renders_same`: ảnh trang (dpi 72, sha256 của `samples`) giống hệt khi lưu bằng `garbage=4`.
-- [ ] **Step 2:** Chạy test, kỳ vọng `test_save_is_not_quadratic` FAIL.
+- [ ] **Step 2:** Chạy test, kỳ vọng `test_save_not_dominated_by_garbage_collection` FAIL (mất khoảng 20 giây).
 - [ ] **Step 3: Chọn tham số `save`.** Đo `garbage` ở các mức 1, 2, 3, có và không có `use_objstms=1`, trên 4 loại file. Ghi bảng thời gian và kích thước vào báo cáo. Chọn mức nhanh nhất mà vẫn qua cả 3 test. Số đo nháp ở spec §3: `garbage=1` lưu watermark 30 trang trong 0,48 s. Ghi một dòng chú thích lý do ngay trên dòng `save`.
 - [ ] **Step 4:** Chạy test, kỳ vọng PASS.
 - [ ] **Step 5:** Chạy G1–G5. Chạy G8 với `--cases watermark10,watermark30,vector20`.
-- [ ] **Step 6: Commit** với message `perf(prepare): working PDF save without quadratic garbage collection`.
+- [ ] **Step 6: Commit** với message `perf(prepare): working PDF save without the slow garbage pass`.
 
 **Mục tiêu đo:**
 - `watermark30`, `prepare`: nhanh gấp ít nhất 10 lần ngay sau task này.
@@ -220,7 +224,7 @@ Mỗi lần giao việc, implementer nhận:
   - Làm tương tự cho `boxes` trong audit.
   - `test_span_rects_fast`: trang `native` có 2000 ký tự, 1000 lần gọi `span_rects` theo từ mất ≤ 0,5 lần thời gian của bản reference.
 - [ ] **Step 2:** Chạy test; reference test PASS ngay, còn `test_span_rects_fast` FAIL.
-- [ ] **Step 3: Cài.** Gộp khung bằng `min`/`max` trên số thực của Python. Nếu `test_span_rects_identical` lệch ở chữ số thứ ba, mô phỏng float 32 bit cho đúng chỗ MuPDF làm tròn: `struct.unpack('f', struct.pack('f', v))[0]`. Ghi một dòng chú thích vì sao.
+- [ ] **Step 3: Cài.** Gộp khung bằng `min`/`max` trên số thực của Python. Nếu `test_span_rects_identical` lệch ở chữ số thứ ba, mô phỏng float 32 bit cho đúng chỗ MuPDF làm tròn: `struct.unpack('f', struct.pack('f', v))[0]`. Ghi một dòng chú thích vì sao. Phải giữ đúng ngữ nghĩa của `|=` (`fz_union_rect`): khung rỗng (`x0 >= x1` hoặc `y0 >= y1`) bị bỏ qua khi gộp, và khung đầu tiên của một dòng chỉ gộp với khung kế khi đúng điều kiện `r.x0 - last.x1 <= max(12, r.height)`. Thêm vào test một ca có ký tự rộng bằng 0 (khung rỗng) ở đầu, giữa và cuối dòng.
 - [ ] **Step 4:** Chạy test, kỳ vọng PASS. Chạy G3; cổng này bao gồm audit (G9).
 - [ ] **Step 5:** Chạy G1–G5. Chạy G8 với `--cases native150,native300,vector20`.
 - [ ] **Step 6: Commit** với message `perf(detect): rectangle math on floats`.
@@ -244,8 +248,8 @@ Mỗi lần giao việc, implementer nhận:
 - [ ] **Step 1: Viết test.**
   - `test_preview_pixels_identical`: trên 4 loại file, `fitz.Pixmap(new_png).samples == fitz.Pixmap(old_png).samples`. Ảnh cũ được ghi bằng bản `save_preview` cũ chép vào file test.
   - `test_preview_fast`: 30 trang `native`, bản mới ≤ 0,6 lần thời gian bản cũ.
-  - `test_audit_written_once_per_prepare`: `count_calls('hmu.jobs.audit.build_review_markdown')` trong một lần `prepare` chỉ được gọi một lần cho mỗi trang.
-- [ ] **Step 2:** Chạy test, kỳ vọng FAIL.
+  - `test_audit_written_once_per_prepare`: `count_calls('hmu.jobs.audit.build_review_markdown')` trong một lần `prepare` chỉ được gọi một lần cho mỗi trang. Đây là test canh giữ: trên code hiện tại nó đã xanh (đã đo: 150 lần gọi cho 150 trang), nên báo cáo ghi "RED không áp dụng" cho test này.
+- [ ] **Step 2:** Chạy test, kỳ vọng hai test tốc độ và đồng nhất điểm ảnh FAIL hoặc PASS đúng như mô tả; riêng `test_preview_fast` phải FAIL.
 - [ ] **Step 3: Cài.**
   - Bỏ vòng lặp chép từng hàng bằng Python. Có hai cách:
     - (a) một lần `bytes` join các lát `memoryview` có kèm byte lọc;
@@ -269,19 +273,21 @@ Mỗi lần giao việc, implementer nhận:
 **Files:**
 - Modify: `hmu/pdf/watermark.py` (`_watermark_proof`, `_non_watermark_state`, `rotated_watermark_rects`)
 - Modify: `hmu/detect/pipeline.py:281`
+- Modify: `hmu/pdf/redact.py::apply_review_to_page` (dòng 215 gọi `_watermark_proof` lần thứ hai; `prepare` gọi hàm này qua phần kiểm đầu ra)
 - Create: `tests/perf/test_watermark_proof.py`
 
 **Interfaces:**
 - `_watermark_proof(page) -> dict[int, list]` giữ nguyên kết quả.
+- `apply_review_to_page(page, review, pno, *, watermark_proof=None)`: thêm tham số từ khoá tuỳ chọn. Khi được truyền, hàm dùng lại thay vì tính lại. Chỉ truyền khi trang chưa bị sửa kể từ lúc tính chứng minh (xref của luồng nội dung còn nguyên). Mặc định `None` giữ hành vi cũ, nên các nơi gọi khác (xuất) không đổi.
 - Trong một lần `prepare`, mỗi trang chỉ được chứng minh một lần. Nếu cần kết quả ở hai chỗ, truyền kết quả đi, không gọi lại.
 
 - [ ] **Step 1: Viết test.**
-  - `test_proof_calls_per_page`: `count_calls('hmu.detect.pipeline._watermark_proof')` trong `prepare` (pipeline import tên này trực tiếp, nên patch ở pipeline) file `watermark` 6 trang cho đúng 1 lần mỗi trang; hiện tại là 2.
+  - `test_proof_calls_per_page`: đếm cả hai tên mà code tra cứu lúc chạy, `count_calls('hmu.detect.pipeline._watermark_proof')` và `count_calls('hmu.pdf.redact._watermark_proof')`, trong `prepare` file `watermark` 6 trang. Tổng phải đúng 1 lần mỗi trang; hiện tại là 2.
   - `test_textpage_builds_watermark`: trong `prepare` file `watermark` 6 trang, mỗi trang dựng `get_textpage` ≤ 12 lần; hiện tại khoảng 55.
   - `test_proof_unchanged`: trên `build_pdf` loại `watermark` 6 trang và trên mọi fixture watermark có sẵn trong `tests/`, kết quả `_watermark_proof` giống bản cũ chép vào test.
 - [ ] **Step 2:** Chạy test, kỳ vọng FAIL.
 - [ ] **Step 3: Cài.**
-  - Gọi proof một lần ở `pipeline.py` và dùng lại kết quả.
+  - Gọi proof một lần ở `pipeline.py`, rồi truyền kết quả vào `apply_review_to_page(..., watermark_proof=proof)` ở chỗ `prepare` gọi nó.
   - Trong proof, `rotated_watermark_rects` và `_non_watermark_state` cùng dựng một `TextPage` sau mỗi lần xoá luồng, không mỗi hàm một lần.
   - Bỏ qua sớm các luồng không có toán tử `Tj`, `TJ`, `'` hay `"`.
   - Không dùng `page_words`/`page_dict` của Task 3 ở đây, vì trang bị sửa.
@@ -542,7 +548,7 @@ Mỗi lần giao việc, implementer nhận:
 ## Checklist tổng (cho người điều phối)
 
 - [ ] Task 1 — mốc đo, cổng audit, `tests/perf`, `tests/e2e`
-- [ ] Task 2 — PDF trung gian (lỗi chậm theo bình phương của file watermark)
+- [ ] Task 2 — PDF trung gian (bước lưu chậm bất thường của file watermark)
 - [ ] Task 3 — mỗi trang trích chữ một lần
 - [ ] Task 4 — toán khung chữ bằng số thực
 - [ ] Task 5 — ảnh xem trước và audit khi `prepare`

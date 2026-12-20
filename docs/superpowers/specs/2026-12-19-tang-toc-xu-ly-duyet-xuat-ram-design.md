@@ -31,7 +31,7 @@ Mức thực tế, dựa trên các điểm nghẽn đã đo (mục 3):
 
 | Phần | Mức hợp lý |
 |---|---|
-| File có watermark | nhanh gấp 20–250 lần, vì đang có một lỗi chậm theo bình phương số trang |
+| File có watermark | nhanh gấp 20–250 lần, vì đang có một bước lưu file chậm bất thường (129 giây cho 30 trang, trong khi chỉ cần 0,5 giây) |
 | File chữ thường | nhanh gấp 2,5–3 lần |
 | Xuất PDF | nhanh gấp khoảng 2 lần |
 | Lật trang khi duyệt | gần như tức thì |
@@ -43,7 +43,7 @@ Mức thực tế, dựa trên các điểm nghẽn đã đo (mục 3):
 
 | Điểm nghẽn | Số đo | Vị trí |
 |---|---|---|
-| Lưu PDF trung gian với `garbage=4`; thời gian tăng theo bình phương số đối tượng | watermark 6 trang: 17 s; watermark 30 trang: **129 s**. Với `garbage=1`: 0,16 s và 0,48 s. Ảnh trang không đổi | `hmu/detect/pipeline.py::_write_working_pdf` |
+| Lưu PDF trung gian với `garbage=4`; thời gian tăng nhanh hơn tuyến tính theo số trang (mũ khoảng 1,3 từ 6 lên 30 trang; mũ khoảng 2,3 ở `garbage=3`) | watermark 6 trang: 17 s; watermark 30 trang: **129 s**. Với `garbage=1`: 0,16 s và 0,48 s. Ảnh trang không đổi | `hmu/detect/pipeline.py::_write_working_pdf` |
 | Dựng lại bảng chữ (TextPage) nhiều lần cho cùng một trang | trang chữ: 19 lần mỗi trang; trang watermark: 55 lần mỗi trang (6,4 s cho 6 trang) | `page_rules.lines_of` và các lời gọi `get_text` khác; `watermark._watermark_proof` |
 | Gộp khung chữ bằng đối tượng `fitz.Rect` | khoảng 40% thời gian `prepare` của trang chữ (10,6 s profiler cho 150 trang) | `hmu/pdf/text.py::span_rects`, `names`, `signatures.clip_text_masks_to_grid`, `jobs/audit.boxes` |
 | Ghi ảnh xem trước bằng vòng lặp Python | 25 ms mỗi trang | `hmu/pdf/render.py::save_preview` |
