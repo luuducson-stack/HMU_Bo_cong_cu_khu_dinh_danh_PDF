@@ -570,7 +570,8 @@ def _write_working_pdf(source, job):
             raise ValueError('Empty PDF')
         wm = remove_isolated_watermarks(doc)
         work = job / 'working_private.pdf'
-        doc.save(work, garbage=4, deflate=True)
+        # garbage>=3 dedups every object (17 s for 6 pages, 129 s for 30); objstms keeps already-packed sources from growing
+        doc.save(work, garbage=1, deflate=True, use_objstms=1)
     return work, wm
 
 
