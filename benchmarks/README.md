@@ -73,6 +73,7 @@ tar -xf HMU_JOBS/parity/tree_<sha>.tar -C HMU_JOBS/parity/tree_<sha>
 
 Trên Windows PowerShell 5.1, đừng dùng `git archive <sha> | tar -x`: ống dẫn chuyển luồng nhị phân thành văn bản, `tar` báo `Damaged tar archive`, không giải nén gì mà vẫn trả mã thoát 0. Trong Git Bash thì ống dẫn này dùng được. `parity.py snapshot --source-dir` từ chối chạy nếu thư mục không có `hmu/` hoặc `hmu` được nạp từ cây khác.
 
+- Xuất gọi `validate_review` một lần mỗi lần xuất; `export_case` với `approve_all` kiểm hai lần mỗi file (thêm một lượt trong `approve_all_pages`), nên đo ca `case50` bằng `approve_all` có thêm lượt kiểm đó.
 - `benchmarks/parity.py snapshot [--source-dir DIR] OUT.json` ghi băm raster đầu ra, các proposal và băm audit đã chuẩn hóa; `parity.py compare A.json B.json` in `PARITY OK` hoặc liệt kê mọi khác biệt. Chạy trước và sau khi sửa để chứng minh kết quả che không đổi.
 - `benchmarks/real_ocr_tests.py <thư mục test> <file kết quả>` chạy toàn bộ bộ unittest và liệt kê test chạm tới OCR thật; cũng dùng làm lần chạy toàn bộ bộ test.
 - Đo giờ chỉ có nghĩa khi máy rảnh: không có tiến trình nào khác chạy. Số đo lúc máy bận là vô dụng. Lần chạy đầu của một tiến trình nhanh hơn khoảng 25%, nên dùng `--warmup` hoặc so cùng thứ tự lần chạy.

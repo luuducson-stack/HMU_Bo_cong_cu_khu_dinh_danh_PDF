@@ -126,8 +126,8 @@ Bộ kiểm (`fingerprint.VERIFIER`) lấy cùng danh sách trừ `batch/worker.
 Các tối ưu dưới đây giữ nguyên kết quả che (kiểm bằng `benchmarks/parity.py`, xem `benchmarks/README.md`). Mỗi ý ghi module chứa nó.
 
 **Chuẩn bị (prepare)**
-- PDF làm việc được lưu với `garbage=1, deflate=True, use_objstms=1` (`hmu/detect/pipeline.py`, `_write_working_pdf`). Không dùng `garbage=4` vì gộp trùng đối tượng/luồng làm thời gian tăng rất nhanh theo số trang với file nhiều ảnh/watermark; `garbage=1` chỉ bỏ đối tượng mồ côi.
-- Cache văn bản theo trang: `page_words`, `page_dict`, `page_image_info` (`hmu/pdf/text.py`) để mỗi trang chỉ dựng một TextPage. Cache chỉ đúng khi trang chưa bị sửa; vì vậy **không** dùng trong `watermark.py`, `redact.py`, `export.py` (các nơi đó sửa trang hoặc cần đọc lại sau khi sửa).
+- PDF làm việc được lưu với `garbage=1, deflate=True, use_objstms=1` (`hmu/detect/pipeline.py`, `_write_working_pdf`). Không dùng `garbage=4` vì gộp trùng đối tượng/luồng rất tốn thời gian mỗi trang: đo trên bộ mẫu watermark + vector, chi phí tăng xấp xỉ lũy thừa 1,3 theo số trang (khoảng 17-29 giây cho 6 trang so với khoảng 127 giây cho 30 trang); chỉ đo trên bộ mẫu đó. `garbage=1` chỉ bỏ đối tượng mồ côi. Hệ quả: PDF làm việc không còn được gộp trùng nên nặng khoảng 1,0-1,2 lần file nguồn (trước đây khoảng 0,1-0,27 lần).
+- Cache văn bản theo trang: `page_words`, `page_dict`, `page_image_info` (`hmu/pdf/text.py`) để mỗi trang chỉ dựng một TextPage. Cache chỉ đúng khi trang chưa bị sửa; vì vậy **không** dùng trong `watermark.py`, `redact.py`, `export.py` (các nơi đó sửa trang hoặc cần đọc lại sau khi sửa). Trong prepare, cache cũng được đọc ngay sau `_watermark_proof`: chỉ đúng vì bằng chứng đó khôi phục mọi luồng nó làm rỗng (xem chú thích ở `hmu/pdf/text.py` và `hmu/detect/pipeline.py`).
 - `span_rects` (`hmu/pdf/text.py`) tính trên tuple số thực, mô phỏng float32 của Rect; gặp ô NaN/inf/quá lớn thì quay về bản Rect nguyên văn.
 - `PreviewWriter` (`hmu/pdf/render.py`): luồng nền nén deflate và ghi file PNG xem trước; không đối tượng MuPDF nào đi qua luồng khác (chỉ byte đã lấy ra).
 - `clip_text_masks_to_grid` (`hmu/detect/signatures.py`) cắt mặt nạ theo lát byte thay vì từng điểm ảnh.
@@ -136,7 +136,7 @@ Các tối ưu dưới đây giữ nguyên kết quả che (kiểm bằng `bench
 
 **Xuất (export)** (`hmu/pdf/export.py`)
 - Ảnh trang được ghi thành đối tượng Flate riêng, không tính md5 (`insert_image(pixmap=)` tính md5 từng trang rất chậm); không gian màu ảnh xuất là `/DeviceRGB`. Trang giống hệt trang trước thì dùng lại đối tượng ảnh.
-- `analyses` do bước đọc review trả về được chuyển cho bước audit (có giới hạn dung lượng `ANALYSIS_KEEP_BYTES`), `validate_review` chỉ chạy một lần, và lưu cuối bằng `garbage=4`.
+- `analyses` do bước đọc review trả về được chuyển cho bước audit (có giới hạn dung lượng `ANALYSIS_KEEP_BYTES`), `validate_review` chỉ chạy một lần mỗi lần xuất, và lưu cuối bằng `garbage=4`. Riêng `export_case` với `approve_all` kiểm hai lần mỗi file (một lần trong `approve_all_pages`, một lần trước khi xuất): thêm một lượt so với xuất đơn.
 
 **Giao diện duyệt / máy chủ**
 - `ui/js/10-review.js`: bộ nhớ đệm ảnh trang tải trước, khóa theo `job_id|trang`, tối đa 6 mục, LRU, blob URL được thu hồi khi đổi job. Khóa **không** chứa revision: `/page/N` phục vụ `pages/N.png`, file này chỉ được ghi trong prepare dưới một `job_id` ngẫu nhiên mới, nên lưu review không làm ảnh đổi. Máy chủ vẫn gửi `Cache-Control: no-store`; đệm chỉ nằm trong bộ nhớ tab.
@@ -150,7 +150,13 @@ Các tối ưu dưới đây giữ nguyên kết quả che (kiểm bằng `bench
 - `tests/perf/`: test tỉ lệ tốc độ so với bản sao nguyên văn của cài đặt cũ, test tương đương kết quả, test đếm số lần gọi qua `perf.counters.count_calls`. Test tỉ lệ chỉ chập chờn khi máy bận nặng: chạy lại riêng lẻ. `HMU_PERF_TIMING=1` bật các test đo giờ chậm.
 - `tests/e2e/`: kịch bản Playwright (xem `tests/e2e/README.md`).
 
-**Fingerprint**: xem mục 5. Sửa `hmu/detect|pdf|ocr|jobs`, `hmu/qc.py`, `hmu/batch/worker.py` đổi fingerprint XỬ LÝ (`processing_fingerprint`): checkpoint cũ không còn khớp nên job đã chuẩn bị phải chạy lại từ PDF gốc. Sửa `hmu/ocr/*.py` còn đổi `ocr_settings_fingerprint` (băm các file `*.py` trong `hmu/ocr/`, nền tảng, ngôn ngữ nhận dạng Windows): trang đã OCR chưa phát hành không mở được (`OCR settings changed; prepare again`) và phải chuẩn bị lại.
+**Fingerprint**: xem mục 5. Sửa `hmu/detect|pdf|ocr|jobs`, `hmu/qc.py`, `hmu/batch/worker.py` đổi fingerprint XỬ LÝ (`processing_fingerprint`): checkpoint cũ không còn khớp nên job đã chuẩn bị phải chạy lại từ PDF gốc. Sửa `hmu/ocr/*.py` còn đổi `ocr_settings_fingerprint` (băm các file `*.py` trực tiếp trong `hmu/ocr/`, không đệ quy, cùng DPI, nền tảng và ngôn ngữ nhận dạng Windows). Hệ quả với job làm dở bằng bản cũ (`ensure_job` ở `hmu/jobs/store.py`, `current_verification` ở `hmu/batch/review.py`, `hmu/batch/worker.py`):
+
+1. Job đã chuẩn bị, không có trang OCR: vẫn mở được, nhưng kết quả kiểm đầu ra đã cũ (bộ kiểm đổi, `StaleOutput`), nên phải xuất lại và chạy lại QC trước khi bàn giao.
+2. Job có trang OCR chưa phát hành: không mở được (`OCR settings changed; prepare again`), phải chuẩn bị lại từ PDF gốc.
+3. Dòng hàng đợi đang chuẩn bị dở (có checkpoint): lỗi `Processing version changed`; phải bấm nút thử lại (tạo thế hệ mới), hàng đợi không tự chuẩn bị lại.
+
+Vì vậy hãy làm xong và bàn giao mọi hồ sơ trước khi cập nhật.
 
 ## 7. Lệnh thường dùng (chạy từ thư mục gốc)
 

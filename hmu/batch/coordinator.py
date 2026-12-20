@@ -39,7 +39,8 @@ def can_admit(*, available_ram, batch_rss, next_peak, free_disk, reserved_disk, 
 
 
 def peak_estimate(row: dict, *, ocr_workers: int) -> int:
-    """RAM to reserve for one worker. OCR runs serially below 64 pages (as prepare does); scan pages are unknown when queued."""
+    """RAM to reserve for one worker. The worker always passes `ocr_workers` (prepare and verify OCR on up to that many
+    processes at any page count); `1 if pages < 64` holds only because the UI queue runs ocr_workers=1."""
     pages = row.get('pages')
     if type(pages) is not int or pages <= 0:
         return QueueLimits.WORKER_PEAK_BYTES
