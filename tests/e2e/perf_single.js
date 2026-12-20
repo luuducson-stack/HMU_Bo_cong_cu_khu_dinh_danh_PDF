@@ -22,11 +22,15 @@ async (page) => {
       const open = Date.now() - t0;
       const flips = [];
       for (let n = 2; n <= 11; n++) {
-        t0 = Date.now();
-        const img = p.waitForResponse(r => r.url().includes('/page/' + n + '?'), {timeout: 30000});
-        await p.click('#next');
-        await (await img).finished();
-        flips.push(Date.now() - t0);
+        // Dwell 400 ms like a reviewer (lets the in-memory prefetch of the new build finish), then time click -> new image painted:
+        // img 'load' of the new page, then the next animation frame. Works with and without a /page/n request (cache hit).
+        await p.waitForTimeout(400);
+        flips.push(await p.evaluate(() => new Promise((resolve, reject) => {
+          const timeout = setTimeout(() => reject(new Error('page image not painted')), 30000);
+          const t0 = performance.now();
+          img.addEventListener('load', () => requestAnimationFrame(() => { clearTimeout(timeout); resolve(performance.now() - t0); }), {once: true});
+          document.getElementById('next').click();
+        })));
       }
       t0 = Date.now();
       await p.click('#approveAll');
@@ -36,7 +40,7 @@ async (page) => {
       await p.click('#export');
       await p.waitForFunction(() => /Đã xuất/.test(document.querySelector('#status').textContent), null, {timeout: 180000});
       const exp = Date.now() - t0;
-      res[side].push({open, flip_median: flips.sort((a, b) => a - b)[5], flip_max: Math.max(...flips), approve, export: exp,
+      res[side].push({open, flip_median: flips.sort((a, b) => a - b)[5], flips_ms: flips.map(x => Math.round(x)), flip_max: Math.max(...flips), approve, export: exp,
         status: (await p.textContent('#status')).trim()});
       await p.close();
     }

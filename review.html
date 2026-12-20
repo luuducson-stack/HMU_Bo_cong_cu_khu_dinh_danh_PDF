@@ -909,7 +909,40 @@ function focusItemInList(itemKey){
 function list(){const box=$('items');box.replaceChildren();page().proposals.forEach((q,i)=>{const row=document.createElement('label');row.className='item';row.dataset.itemKey='proposal:'+q.id;if(focusedItemKey===row.dataset.itemKey)row.classList.add('item-focused');const cb=document.createElement('input');cb.type='checkbox';cb.checked=q.selected;cb.onchange=()=>{q.selected=cb.checked;page().reviewed=false;focusedItemKey=row.dataset.itemKey;Array.from(box.children).forEach(r=>r.classList&&r.classList.toggle('item-focused',r===row));updateSelectAllControl();draw();saveSoon()};const t=document.createElement('span'),b=document.createElement('strong');b.textContent=kindLabel(q.kind)+(q.clinical_overlap?' ⚠ Trùng mã chuyên môn':'');t.append(b,document.createTextNode(q.text));if(q.rule||q.provenance){const detail=document.createElement('small');detail.style.display='block';detail.textContent='Nguồn: '+String(q.provenance||q.rule).replace(/^Tiêu chí \/deid: /,'Quy tắc khử: ');t.append(detail)}row.append(cb,t);box.append(row)});
 page().manual_rects.forEach((r,i)=>{const row=document.createElement('div');row.className='item';row.dataset.itemKey='manual:'+i;if(focusedItemKey===row.dataset.itemKey)row.classList.add('item-focused');const b=document.createElement('button');b.textContent='Bỏ';b.onclick=()=>{page().manual_rects.splice(i,1);if(focusedItemKey===row.dataset.itemKey)focusedItemKey=null;page().reviewed=false;list();draw();saveSoon()};row.append(b,document.createTextNode('Vùng bổ sung '+(i+1)));box.append(row)});
 updateSelectAllControl()}
-function show(){if(!data)return;files=files.map(f=>f.job_id===data.job_id?{...f,reviewed:data.pages.filter(p=>p.reviewed).length}:f);const picker=$('caseFile');picker.replaceChildren();files.forEach(f=>{const o=document.createElement('option');o.value=f.index;o.textContent=caseFileLabel(f);o.selected=f.job_id===data.job_id;picker.append(o)});picker.classList.toggle('hide',!files.length);$('caseScope').classList.toggle('hide',!files.length);$('uploadInputs').classList.toggle('hide',!queueId);updateWorkspace();$('pageNo').value=pn+1;$('pageNo').max=data.pages.length;$('pageTotal').textContent='/ '+data.pages.length;$('note').value=page().note||'';img.onload=draw;img.onerror=()=>status('Không mở được ảnh PDF; có thể cần xuất và kiểm lại sau khi sửa vùng khử',true);img.src=previewOutput&&queueId?'/batch/preview?queue_id='+queueId+'&revision='+data.revision+'&page='+(pn+1):'/page/'+(pn+1)+'?job_id='+encodeURIComponent(data.job_id);$('compareOutput').textContent=previewOutput?'Xem ảnh nguồn':'Xem PDF đã khử';renderIssues();list();status('Đã duyệt '+data.pages.filter(p=>p.reviewed).length+'/'+data.pages.length+' trang · Trang '+(pn+1)+(page().reviewed?' đã duyệt':' chưa duyệt')+' · OCR: '+(data.ocr_pages_count||0)+' trang · Watermark bóc riêng: '+data.watermarks_removed.length)}
+// Page images of the open file, prefetched into tab memory only (the server still answers no-store).
+// Key = job_id|revision|page, taken when the request starts; a different job or revision drops every entry and ignores late replies.
+const PAGE_IMAGE_MAX=6,pageImageCache=new Map(),pageImageLoading=new Set();
+let pageImageOwner='',pageImageShown='';
+const pageImageUrl=n=>'/page/'+n+'?job_id='+encodeURIComponent(data.job_id);
+const pageImageOwnerNow=()=>data.job_id+'|'+data.revision;
+function pageImageSync(){
+ if(pageImageOwnerNow()===pageImageOwner)return;
+ pageImageCache.forEach(u=>URL.revokeObjectURL(u));
+ pageImageCache.clear();pageImageLoading.clear();pageImageShown='';
+ pageImageOwner=pageImageOwnerNow();
+}
+function pageImageStore(key,blob){
+ pageImageCache.set(key,URL.createObjectURL(blob));
+ while(pageImageCache.size>PAGE_IMAGE_MAX){
+  const old=[...pageImageCache.keys()].find(k=>k!==pageImageShown); // never revoke the image on screen
+  if(!old)break;
+  URL.revokeObjectURL(pageImageCache.get(old));pageImageCache.delete(old);
+ }
+}
+function prefetchAround(n){
+ if(previewOutput||typeof URL==='undefined'||!URL.createObjectURL)return;
+ const owner=pageImageOwner;
+ [n-1,n+1,n+2].forEach(p=>{
+  const key=owner+'|'+p;
+  if(p<1||p>data.pages.length||pageImageCache.has(key)||pageImageLoading.has(key))return;
+  pageImageLoading.add(key);
+  fetch(pageImageUrl(p)).then(r=>{if(!r.ok)throw Error('prefetch '+r.status);return r.blob()})
+   .then(b=>{if(data&&pageImageOwner===owner&&pageImageOwnerNow()===owner&&!pageImageCache.has(key))pageImageStore(key,b)})
+   .catch(()=>{}) // silent: show() falls back to the plain page URL
+   .finally(()=>pageImageLoading.delete(key));
+ });
+}
+function show(){if(!data)return;files=files.map(f=>f.job_id===data.job_id?{...f,reviewed:data.pages.filter(p=>p.reviewed).length}:f);const picker=$('caseFile');picker.replaceChildren();files.forEach(f=>{const o=document.createElement('option');o.value=f.index;o.textContent=caseFileLabel(f);o.selected=f.job_id===data.job_id;picker.append(o)});picker.classList.toggle('hide',!files.length);$('caseScope').classList.toggle('hide',!files.length);$('uploadInputs').classList.toggle('hide',!queueId);updateWorkspace();$('pageNo').value=pn+1;$('pageNo').max=data.pages.length;$('pageTotal').textContent='/ '+data.pages.length;$('note').value=page().note||'';img.onload=draw;img.onerror=()=>status('Không mở được ảnh PDF; có thể cần xuất và kiểm lại sau khi sửa vùng khử',true);pageImageSync();let src=previewOutput&&queueId?'/batch/preview?queue_id='+queueId+'&revision='+data.revision+'&page='+(pn+1):pageImageUrl(pn+1);pageImageShown='';if(!previewOutput){pageImageShown=pageImageOwner+'|'+(pn+1);const hit=pageImageCache.get(pageImageShown);if(hit){pageImageCache.delete(pageImageShown);pageImageCache.set(pageImageShown,hit);src=hit}}img.src=src;if(!previewOutput)prefetchAround(pn+1);$('compareOutput').textContent=previewOutput?'Xem ảnh nguồn':'Xem PDF đã khử';renderIssues();list();status('Đã duyệt '+data.pages.filter(p=>p.reviewed).length+'/'+data.pages.length+' trang · Trang '+(pn+1)+(page().reviewed?' đã duyệt':' chưa duyệt')+' · OCR: '+(data.ocr_pages_count||0)+' trang · Watermark bóc riêng: '+data.watermarks_removed.length)}
 // Editing a handed-over file silently makes the delivered copy stale: say so once per file.
 let warnedReleased=null;
 function warnIfReleased(){const row=queueId&&batchRows.find(x=>x.id===queueId);if(row&&row.state==='READY'&&warnedReleased!==queueId){warnedReleased=queueId;notify('File này đã bàn giao. Sửa ở đây làm bản đã giao thành cũ: duyệt lại và xuất lại.','err')}}
