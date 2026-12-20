@@ -38,6 +38,20 @@ def can_admit(*, available_ram, batch_rss, next_peak, free_disk, reserved_disk, 
     )
 
 
+def peak_estimate(row: dict, *, ocr_workers: int) -> int:
+    """RAM to reserve for one worker. OCR runs serially below 64 pages (as prepare does); scan pages are unknown when queued."""
+    pages = row.get('pages')
+    if type(pages) is not int or pages <= 0:
+        return QueueLimits.WORKER_PEAK_BYTES
+    ocr_processes = 1 if pages < 64 else ocr_workers
+    estimate = (
+        QueueLimits.BASE_WORKER_PEAK_BYTES
+        + pages * QueueLimits.PAGE_PEAK_BYTES
+        + ocr_processes * QueueLimits.OCR_PROCESS_PEAK_BYTES
+    )
+    return max(QueueLimits.MIN_WORKER_PEAK_BYTES, min(QueueLimits.MAX_WORKER_PEAK_BYTES, estimate))
+
+
 def disk_reservation(rows):
     remaining = 0
     for row in rows:
@@ -180,7 +194,8 @@ def _admit_pending_workers(
     last_message = ''
     admitted = 0
     while pending and len(active) < jobs and not stop_event.is_set():
-        if not can_admit(**stats, next_peak=QueueLimits.WORKER_PEAK_BYTES, reserved_disk=disk_reserve):
+        peak = peak_estimate(pending[0], ocr_workers=ocr_workers)  # pending is in claim order (created, id)
+        if not can_admit(**stats, next_peak=peak, reserved_disk=disk_reserve):
             last_message = (
                 'Chờ cắm nguồn điện để chạy không giám sát.'
                 if not stats.get('power_ok', True)
@@ -224,8 +239,9 @@ def _admit_pending_workers(
             raise
         active[row['id']] = dict(process=managed, attempt_id=attempt, started=time.monotonic())
         pending = [r for r in pending if r['id'] != row['id']]
-        stats['available_ram'] -= QueueLimits.WORKER_PEAK_BYTES
-        stats['batch_rss'] += QueueLimits.WORKER_PEAK_BYTES
+        peak = peak_estimate(row, ocr_workers=ocr_workers)  # the claimed row, should it differ from the peeked one
+        stats['available_ram'] -= peak
+        stats['batch_rss'] += peak
         admitted += 1
     return last_message, admitted
 

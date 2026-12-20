@@ -35,7 +35,17 @@ class QueueLimits:
     MAX_JOBS = 3
     OCR_BUDGET = 4
     RENDER_BUDGET = 3
-    WORKER_PEAK_BYTES = int(0.5 * GIB)
+    WORKER_PEAK_BYTES = int(0.5 * GIB)  # fallback when a row has no page count
+    # Per-file RAM estimate = BASE + pages * PER_PAGE + OCR_PER_PROCESS * ocr_processes, clamped to [MIN, MAX].
+    # Sources: perf_baseline (Task 1, sampled task RSS): native150 89 MiB, native300 112 MiB -> worker Python peak
+    # ~112 MiB, doubled for the prepare/export/verify transient (BASE); slope (112-89)/150 = 0.15 MiB per page, rounded
+    # up (PER_PAGE); benchmarks/README.md: real 71-page scan with 4 OCR workers peaked at ~697 MiB, so
+    # (697-112)/4 = 146 MiB per OCR process, rounded up (OCR_PER_PROCESS). MAX stays above the old 512 MiB constant.
+    BASE_WORKER_PEAK_BYTES = 224 * 1024**2
+    PAGE_PEAK_BYTES = 256 * 1024
+    OCR_PROCESS_PEAK_BYTES = 160 * 1024**2
+    MIN_WORKER_PEAK_BYTES = 256 * 1024**2
+    MAX_WORKER_PEAK_BYTES = GIB
     PAGE_DISK_ESTIMATE_BYTES = 2 * 1024**2
     MIN_FREE_DISK_BYTES = 2 * GIB
     MAX_ATTEMPTS = 2

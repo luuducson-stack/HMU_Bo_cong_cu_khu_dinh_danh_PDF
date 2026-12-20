@@ -8,7 +8,7 @@ import re
 import sys
 import time
 
-from hmu import POLICY
+from hmu import POLICY, system
 from hmu import fingerprint as code_fingerprint
 from hmu.batch import store as queue_store
 
@@ -139,7 +139,17 @@ def _process_job(row, *, ocr_workers, render_workers):
     source = queue_store.snapshot_source(row)
     checkpoint = root / 'prepare_checkpoint.json'
 
+    peak_rss = 0
+
+    def sample_rss():
+        nonlocal peak_rss
+        try:
+            peak_rss = max(peak_rss, system.tree_rss())  # this worker plus its OCR children
+        except OSError:
+            pass  # advisory number; never fail a file over it
+
     def progress(stage, message=''):
+        sample_rss()
         store.save_json(
             root / 'progress.json',
             {'stage': stage, 'message': message, 'updated': time.time(), 'attempt_id': row.get('attempt_id')},
@@ -243,6 +253,7 @@ def _process_job(row, *, ocr_workers, render_workers):
     timings['verify'] = time.perf_counter() - phase
     if code_fingerprint.code_hashes(code_fingerprint.PROCESSING) != code_hashes:
         raise ValueError('Processing code changed during this job; result requires a fresh run')
+    sample_rss()
     result = dict(
         state='NEEDS_REVIEW',
         revision=review['revision'],
@@ -257,6 +268,7 @@ def _process_job(row, *, ocr_workers, render_workers):
         source_sha256=row['source_sha256'],
         code_hashes=code_hashes,
         attempt_id=row.get('attempt_id'),
+        peak_rss_bytes=peak_rss,
     )
     store.save_json(
         root / (f"result_{row['attempt_id']}.json" if row.get('attempt_id') else 'worker_result.json'), result
