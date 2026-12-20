@@ -7,6 +7,8 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
+import fitz
+
 import hmu
 from hmu import REPO_ROOT, batch, system
 from hmu.delivery import get_workspace_config
@@ -347,6 +349,11 @@ class AppState:
                     progress.update(status='error', error=err['message'], error_detail=err, progress='')
                 if not async_mode:
                     raise
+            finally:
+                # An open or export leaves decoded fonts and images in the process-wide MuPDF store; a server that
+                # runs for days must give them back. PyMuPDF 1.26.6 cannot cap the store (store_maxsize is a stub).
+                with lock:
+                    fitz.TOOLS.store_shrink(100)
 
         if async_mode:
             threading.Thread(target=execute, daemon=True).start()
