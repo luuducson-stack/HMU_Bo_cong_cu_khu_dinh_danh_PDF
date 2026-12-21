@@ -444,6 +444,20 @@ class QueueReleaseTests(QueueFixture):
                 self.assertEqual(batch.get_job(self.db, a)['state'], 'NEEDS_REVIEW')
         self.assertFalse((self.root / 'delivery').exists())
 
+    def test_row_without_an_export_is_stale_not_a_raw_key_error(self):
+        # A FAILED row (e.g. "processing version changed" after an update) has no result['output']: the user must
+        # read what to do, not "Lỗi hệ thống: 'output'".
+        from hmu.errors import vi_message
+        from hmu.jobs import store
+
+        a, _, job, _ = self.completed()
+        row = dict(batch.get_job(self.db, a))
+        row['result'] = {k: v for k, v in row['result'].items() if k != 'output'}
+        with self.assertRaises(batch.StaleOutput) as caught:
+            batch.current_verification(row, store.ensure_job(job)['revision'])
+        self.assertIn('Thử lại', vi_message(caught.exception))
+        self.assertNotIn('Lỗi hệ thống', vi_message(caught.exception))
+
     def test_stale_mask_or_tampered_output_is_not_delivered(self):
         from hmu.jobs import store
 

@@ -48,8 +48,11 @@ def current_verification(row, expected_revision):
     review = store.ensure_job(job)
     if type(expected_revision) is not int or review['revision'] != expected_revision:
         raise ValueError('Review revision changed')
+    output = (row.get('result') or {}).get('output')
+    if not output:  # a FAILED row (e.g. processing version changed after an update) has no export to verify
+        raise StaleOutput('File chưa có bản xuất đã kiểm (đang lỗi hoặc chưa xuất thử); bấm "Thử lại" hoặc "Xuất PDF thử"')
     qc = json.loads((job / 'output_verification_private.json').read_text(encoding='utf8'))
-    pdf = Path(row['result']['output']).resolve()
+    pdf = Path(output).resolve()
     if (
         not pdf.is_relative_to((job / 'exports').resolve())
         or not pdf.is_file()
