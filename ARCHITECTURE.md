@@ -154,7 +154,7 @@ Các tối ưu dưới đây giữ nguyên kết quả che (kiểm bằng `bench
 
 1. Job đã chuẩn bị, không có trang OCR: vẫn mở được, nhưng kết quả kiểm đầu ra đã cũ (bộ kiểm đổi, `StaleOutput`), nên phải xuất lại và chạy lại QC trước khi bàn giao.
 2. Job có trang OCR chưa phát hành: không mở được (`OCR settings changed; prepare again`), phải chuẩn bị lại từ PDF gốc.
-3. Dòng hàng đợi đang chuẩn bị dở (có checkpoint): lỗi `Processing version changed`; phải bấm nút thử lại (tạo thế hệ mới), hàng đợi không tự chuẩn bị lại.
+3. Dòng hàng đợi đã chuẩn bị xong nhưng chưa xuất hoặc kiểm xong (có checkpoint): lỗi `Processing version changed`; phải bấm nút thử lại (tạo thế hệ mới), hàng đợi không tự chuẩn bị lại.
 
 Vì vậy hãy làm xong và bàn giao mọi hồ sơ trước khi cập nhật.
 
