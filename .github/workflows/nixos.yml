@@ -1,5 +1,5 @@
-# Linux check for the NixOS build: Ubuntu + Nix, running the repo's own shell.nix.
-# First pass (Task 9a): build the environment and report what fails on Linux; it fixes nothing.
+# Linux and NixOS checks for the NixOS build (Task 9b). Seven jobs run in parallel; each one is red when its check fails.
+# Every job that runs the app uses the repo's own shell.nix through .github/actions/nix-env.
 name: nixos
 
 on:
@@ -7,91 +7,40 @@ on:
     branches: [nixos/port]
   workflow_dispatch:
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
-  linux:
+  unit:
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    defaults:
-      run:
-        shell: bash
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7.0.1
+      - uses: ./.github/actions/nix-env
 
-      - uses: cachix/install-nix-action@v32.1.1
-
-      - name: nix parse
-        run: |
-          nix --version
-          nix-instantiate --parse nix/pkgs.nix shell.nix > /dev/null
-          echo "PARSE OK"
-
-      - name: env 1, nixpkgs sha256 to pin
-        run: |
-          url=$(grep -oE 'https://github.com/NixOS/nixpkgs/archive/[0-9a-f]+\.tar\.gz' nix/pkgs.nix)
-          echo "url: $url"
-          echo "NIX_PATH=nixpkgs=$url" >> "$GITHUB_ENV"  # like NixOS: <nixpkgs> exists, so nix-shell finds bashInteractive
-          hash=$(nix-prefetch-url --unpack "$url")
-          echo "sha256 (nix base32): $hash"
-          echo "sha256 (SRI): $(nix hash to-sri --type sha256 "$hash" || true)"
-
-      - name: env 2, build the nix-shell (pymupdf wheel, autoPatchelf)
-        id: envbuild
-        run: |
-          nix build -L --no-link -f shell.nix
-          nix-shell --run 'echo "nix-shell ready"'
-
-      - name: env 3, versions and programs
-        if: ${{ !cancelled() && steps.envbuild.outcome == 'success' }}
+      - name: versions and programs
         run: |
           nix-shell --run 'python -X utf8 -' <<'PY'
-          import sys, fitz, pypdf
+          import sys, fitz, pypdf, tkinter
           print("python", sys.version.split()[0])
           print("fitz.VersionBind", fitz.VersionBind)
           print("fitz.VersionFitz", fitz.VersionFitz)
           print("pypdf", pypdf.__version__)
-          import tkinter
           print("tkinter TkVersion", tkinter.TkVersion)
           assert (fitz.VersionBind, fitz.VersionFitz) == ("1.26.6", "1.26.11"), "PyMuPDF differs from the Windows wheel"
           PY
           nix-shell --run '
-            tesseract --version 2>&1
-            echo "TESSDATA_PREFIX=${TESSDATA_PREFIX-}"
+            tesseract --version 2>&1 | head -n 1
             tesseract --list-langs 2>&1 | tee /tmp/langs.txt
             grep -qx vie /tmp/langs.txt && grep -qx eng /tmp/langs.txt && echo "LANGS OK (vie, eng)"
-            which zenity xdg-user-dir xdg-open
+            which zenity xdg-user-dir xdg-open systemd-inhibit
           '
 
       - name: corpus check
-        if: ${{ !cancelled() && steps.envbuild.outcome == 'success' }}
         run: nix-shell --run 'python -X utf8 benchmarks/corpus_hashes.py check docs/nixos/baseline/windows_inputs.json'
 
-      - name: shellcheck mo_cong_cu.sh (report only)
-        if: ${{ !cancelled() }}
-        continue-on-error: true
-        run: |
-          command -v shellcheck || sudo apt-get install -y shellcheck
-          shellcheck --version
-          shellcheck mo_cong_cu.sh
-          echo "SHELLCHECK CLEAN"
-
-      - name: unit tests
-        id: unit
-        if: ${{ !cancelled() && steps.envbuild.outcome == 'success' }}
-        continue-on-error: true
-        run: |
-          set +e
-          timeout 3000 nix-shell --run 'python -X utf8 -u -m unittest discover -s tests -v' > unittest.log 2>&1
-          rc=$?
-          set -e
-          echo "exit code $rc (124 means the 50 min timeout hit)"
-          echo "--- last 40 lines"
-          tail -n 40 unittest.log
-          echo "--- failing or erroring tests"
-          grep -E '^(ERROR|FAIL): ' unittest.log || true
-          exit $rc
-
       - name: launcher answers HTTP 200
-        if: ${{ !cancelled() && steps.envbuild.outcome == 'success' }}
         run: |
           set -m  # own process group, so one kill stops nix-shell and python too
           bash mo_cong_cu.sh --no-browser --port 8765 > launcher.log 2>&1 &
@@ -102,42 +51,211 @@ jobs:
             kill -0 "$pid" 2>/dev/null || { echo "launcher exited after $i s"; break; }
             sleep 1
           done
-          if [ "$ok" = 1 ]; then echo "HTTP 200 after $i s"; curl -sS -o /dev/null -w 'final status %{http_code}\n' http://127.0.0.1:8765/; fi
+          [ "$ok" = 1 ] && echo "HTTP 200 after $i s"
           kill -TERM -- "-$pid" 2>/dev/null || true
-          echo "--- launcher.log"
-          cat launcher.log
+          echo "--- launcher.log"; cat launcher.log
           [ "$ok" = 1 ]
 
-      - name: parity snapshot and compare (report only)
-        id: parity
-        if: ${{ !cancelled() && steps.envbuild.outcome == 'success' }}
-        continue-on-error: true
+      - name: unit tests
         run: |
-          nix-shell --run 'python -X utf8 benchmarks/parity.py snapshot linux_parity.json'
-          nix-shell --run 'python -X utf8 benchmarks/parity.py compare docs/nixos/baseline/windows_parity.json linux_parity.json' | tee parity_compare.txt
+          set +e
+          timeout 3000 nix-shell --run 'python -X utf8 -u -m unittest discover -s tests -v' > unittest.log 2>&1
+          rc=$?
+          echo "exit code $rc (124 means the 50 min timeout hit)"
+          tail -n 12 unittest.log
+          grep -E '^(ERROR|FAIL): ' unittest.log || true
+          { echo '### unit tests'; echo '```'; grep -E '^(Ran |OK|FAILED)' unittest.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit $rc
 
-      - name: parity per case (only when the full snapshot above failed)
-        if: ${{ !cancelled() && steps.parity.outcome == 'failure' }}
-        continue-on-error: true
-        run: nix-shell --run 'python -X utf8 .github/scripts/parity_per_case.py docs/nixos/baseline/windows_parity.json linux_parity_partial.json' 2>&1 | tee parity_per_case.txt
-
-      - name: upload logs
+      - uses: actions/upload-artifact@v7.0.2
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v7.0.2
         with:
-          name: nixos-ci-logs
+          name: unit-logs
           path: |
             unittest.log
             launcher.log
-            linux_parity.json
-            parity_compare.txt
-            parity_per_case.txt
-            linux_parity_partial.json
           if-no-files-found: warn
 
-      # The unit step is continue-on-error so later steps run; this makes the job red if it failed.
-      - name: unit tests result
-        if: ${{ !cancelled() && steps.unit.outcome == 'failure' }}
+  static:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: cachix/install-nix-action@v32.1.1
+
+      - name: shellcheck
         run: |
-          echo "unit tests failed, see unittest.log in the artifact"
-          exit 1
+          command -v shellcheck || sudo apt-get install -y shellcheck
+          shellcheck --version
+          shellcheck mo_cong_cu.sh kiem_tra_nixos.sh
+          echo "SHELLCHECK CLEAN"
+
+      - name: nix-instantiate --parse on every .nix file
+        run: |
+          failed=0
+          for f in $(git ls-files '*.nix'); do
+            if nix-instantiate --parse "$f" > /dev/null; then echo "parse ok: $f"; else echo "PARSE FAILED: $f"; failed=1; fi
+          done
+          exit $failed
+
+      - name: node tests/test_ui_*.js
+        run: |
+          node --version
+          failed=0
+          for f in tests/test_ui_*.js; do
+            if node "$f" > /tmp/ui.out 2>&1; then echo "ok:     $f"; else echo "FAILED: $f"; tail -n 15 /tmp/ui.out; failed=1; fi
+          done
+          exit $failed
+
+  parity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: ./.github/actions/nix-env
+
+      - name: parity snapshot and compare
+        run: |
+          set -o pipefail
+          nix-shell --run 'python -X utf8 .github/scripts/parity_check.py docs/nixos/baseline/windows_parity.json linux_parity.json' 2>&1 | tee parity_report.txt
+          { echo '### parity, Linux vs Windows'; echo '```'; sed -n '/=== parity/,$p' parity_report.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: parity
+          path: |
+            linux_parity.json
+            parity_report.txt
+          if-no-files-found: warn
+
+  scan-quality:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: ./.github/actions/nix-env
+
+      - name: record the scan corpus on Linux
+        run: nix-shell --run 'python -X utf8 benchmarks/nixos_quality.py record linux_scan_quality.json'
+
+      - name: compare with Windows (exit 1 when Linux leaves visible what Windows masks)
+        run: |
+          set -o pipefail
+          nix-shell --run 'python -X utf8 benchmarks/nixos_quality.py compare docs/nixos/baseline/windows_scan_quality.json linux_scan_quality.json' 2>&1 | tee scan_quality_table.txt
+          { echo '### scan quality, Linux vs Windows'; echo '```'; cat scan_quality_table.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: scan-quality
+          path: |
+            linux_scan_quality.json
+            docs/nixos/baseline/windows_scan_quality.json
+            scan_quality_table.txt
+          if-no-files-found: warn
+
+  e2e:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: ./.github/actions/nix-env
+
+      - name: playwright and Chromium
+        run: |
+          node --version
+          npm i --no-save playwright
+          npx playwright install --with-deps chromium
+
+      - name: func.js and ui.js on two servers (tests/e2e/README.md, section 5)
+        run: |
+          D="$RUNNER_TEMP/e2e"
+          nix-shell --run "python -X utf8 tests/e2e/make_data.py $D"
+          set -m  # each server in its own process group, so one kill stops nix-shell and python too
+          bash mo_cong_cu.sh --no-browser --port 8765 --root "$D/jobs_old" > server_old.log 2>&1 &
+          pid_old=$!
+          bash mo_cong_cu.sh --no-browser --port 8766 --root "$D/jobs_new" > server_new.log 2>&1 &
+          pid_new=$!
+          trap 'kill -TERM -- "-$pid_old" "-$pid_new" 2>/dev/null || true' EXIT
+          for i in $(seq 1 120); do
+            curl -fsS -o /dev/null http://127.0.0.1:8765/ 2>/dev/null && curl -fsS -o /dev/null http://127.0.0.1:8766/ 2>/dev/null && break
+            sleep 1
+          done
+          curl -fsS -o /dev/null http://127.0.0.1:8765/ && curl -fsS -o /dev/null http://127.0.0.1:8766/
+          export HMU_E2E_DATA_DIR="$D"
+          rc=0
+          node tests/e2e/run.mjs tests/e2e/func.js --old http://127.0.0.1:8765 --side old --out e2e-out || rc=1
+          node tests/e2e/run.mjs tests/e2e/ui.js --new http://127.0.0.1:8766 --side new --out e2e-out --shots e2e-out/ui || rc=1
+          cp e2e-out/func_result_old.json func_result_linux.json
+          echo "$D" > e2e_data_dir.txt
+          exit $rc
+
+      - name: func.js record, Linux vs Windows (see .github/scripts/func_diff.py for what is allowed and why)
+        run: |
+          set -o pipefail
+          python3 .github/scripts/func_diff.py docs/nixos/baseline/windows_func.json func_result_linux.json --linux-data "$(cat e2e_data_dir.txt)" | tee func_diff.txt
+          python3 -c "import json; print('console and page errors:', json.load(open('func_result_linux.json'))['errors'])"
+
+      - uses: actions/upload-artifact@v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: e2e
+          path: |
+            func_result_linux.json
+            func_diff.txt
+            e2e-out
+            server_old.log
+            server_new.log
+          if-no-files-found: warn
+
+  field-script:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: ./.github/actions/nix-env
+
+      - name: bash kiem_tra_nixos.sh (no folder argument)
+        run: |
+          set +e
+          bash kiem_tra_nixos.sh > field_output.txt 2>&1
+          echo "exit code $?"
+          cat field_output.txt
+          exit 0
+
+      - name: only the lines a CI runner explains may be KHONG DAT
+        run: python3 .github/scripts/field_check.py field_output.txt
+
+      - uses: actions/upload-artifact@v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: field-script
+          path: field_output.txt
+          if-no-files-found: warn
+
+  vm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - name: KVM on this runner
+        id: kvm
+        run: |
+          ls -l /dev/kvm || true
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm || true
+          if [ -w /dev/kvm ]; then echo "usable=yes" >> "$GITHUB_OUTPUT"; else echo "usable=no" >> "$GITHUB_OUTPUT"; echo "::warning::/dev/kvm is not usable on this runner, the NixOS VM test is skipped"; fi
+
+      - uses: cachix/install-nix-action@v32.1.1
+        if: steps.kvm.outputs.usable == 'yes'
+        with:
+          extra_nix_config: |
+            system-features = nixos-test benchmark big-parallel kvm
+
+      - name: NixOS VM test (nixos/vm-test.nix)
+        if: steps.kvm.outputs.usable == 'yes'
+        run: nix build -L --no-link -f nixos/vm-test.nix

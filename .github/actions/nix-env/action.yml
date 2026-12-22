@@ -1,0 +1,11 @@
+name: nix-env
+description: Install Nix, point NIX_PATH at the pinned nixpkgs (like a NixOS machine), build the environment of shell.nix.
+runs:
+  using: composite
+  steps:
+    - uses: cachix/install-nix-action@v32.1.1
+    - shell: bash
+      run: |
+        url=$(grep -oE 'https://github.com/NixOS/nixpkgs/archive/[0-9a-f]+\.tar\.gz' nix/pkgs.nix)
+        echo "NIX_PATH=nixpkgs=$url" >> "$GITHUB_ENV"  # <nixpkgs> exists on NixOS; without it every nix-shell prints an error trace
+        nix build -L --no-link -f shell.nix

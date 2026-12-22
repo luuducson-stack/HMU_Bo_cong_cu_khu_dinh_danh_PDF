@@ -1,0 +1,214 @@
+{
+ "F1_home": {
+  "title": "HMU · Khử định danh PDF v2.0",
+  "version": "Phiên bản: chưa xác định",
+  "heading": "Windows 11 Desktop Workspace",
+  "dataRoot": "C:\\hmu_e2e\\ws_old\\Data_Root",
+  "dataDeid": "C:\\hmu_e2e\\ws_old\\Data_Deidentified",
+  "tabs": [
+   "Ca đang mở1",
+   "Hàng đợi2"
+  ],
+  "status": "Chọn PDF hoặc nhập đường dẫn của một ca",
+  "visibleButtons": [
+   "🔄 Phiên bản & Cập nhật",
+   "Tạo / Kết nối Workspace trên Desktop",
+   "Quét Data_Root (chỉ ca chưa xuất)",
+   "Ca đang mở1",
+   "Hàng đợi2",
+   "⌨ Bàn phím tay trái",
+   "Mở PDFW",
+   "Chọn thư mục…Q",
+   "Xử lý đường dẫnSpace"
+  ]
+ },
+ "F2_errors": {
+  "missing_path": {
+   "status": "Lỗi: Đường dẫn không tồn tại: C:\\hmu_e2e\\khong_ton_tai.pdf",
+   "toasts": [
+    "[Lỗi File: khong_ton_tai.pdf] Đường dẫn không tồn tại: C:\\hmu_e2e\\khong_ton_tai.pdf"
+   ]
+  },
+  "not_pdf": {
+   "status": "Lỗi: Không mở được PDF: file hỏng, trống hoặc không phải PDF.",
+   "toasts": [
+    "[Lỗi File: khong_ton_tai.pdf] Đường dẫn không tồn tại: C:\\hmu_e2e\\khong_ton_tai.pdf",
+    "[Lỗi File: not_a_pdf.bin] Không mở được PDF: file hỏng, trống hoặc không phải PDF. · Gốc lỗi: Không mở được PDF: file hỏng, trống hoặc không phải PDF. <- Lỗi hệ thống: code=6: cannot find document handler for file: C:\\hmu_e2e\\not_a_pdf.bin"
+   ]
+  },
+  "bad_workspace_name": {
+   "status": "Lỗi: Tên Workspace không hợp lệ: ten/sai:*",
+   "toasts": [
+    "[Lỗi File: khong_ton_tai.pdf] Đường dẫn không tồn tại: C:\\hmu_e2e\\khong_ton_tai.pdf",
+    "[Lỗi File: not_a_pdf.bin] Không mở được PDF: file hỏng, trống hoặc không phải PDF. · Gốc lỗi: Không mở được PDF: file hỏng, trống hoặc không phải PDF. <- Lỗi hệ thống: code=6: cannot find document handler for file: C:\\hmu_e2e\\not_a_pdf.bin",
+    "Tên Workspace không hợp lệ: ten/sai:*"
+   ]
+  },
+  "http": {
+   "GET /khong-ton-tai": "404 {\"error\": \"Not found\"}",
+   "GET /audit": "404 {\"error\": \"No active job\"}",
+   "GET /page/1": "404 {\"error\": \"No active job\"}",
+   "POST /khong-ton-tai": "403 {\"error\": \"Forbidden\"}",
+   "POST /save": "403 {\"error\": \"Forbidden\"}"
+  }
+ },
+ "F3_single": {
+  "open_status": "Đã duyệt 0/30 trang · Trang 1 chưa duyệt · OCR: 0 trang · Watermark bóc riêng: 0",
+  "page1_items": [
+   "[x] Tên bệnh nhânNGUYEN VAN ANNguồn: v20_strict_field"
+  ],
+  "proposalSummary": "Đã chọn 1/1 mục",
+  "mode": "Chế độ: Duyệt ca",
+  "after_untick": [
+   "[ ] Tên bệnh nhânNGUYEN VAN ANNguồn: v20_strict_field"
+  ],
+  "after_draw": [
+   "[ ] Tên bệnh nhânNGUYEN VAN ANNguồn: v20_strict_field",
+   "[ ] BỏVùng bổ sung 1"
+  ],
+  "after_save": {
+   "status": "Đã lưu · Đã duyệt 0/30 trang",
+   "toasts": [
+    "Đã tạo sẵn 1 thư mục bệnh án trống trong Data_Deidentified",
+    "Đã lưu · Đã duyệt 0/30 trang"
+   ]
+  },
+  "after_done": {
+   "status": "Đã duyệt 1/30 trang · Trang 2 chưa duyệt · OCR: 0 trang · Watermark bóc riêng: 0",
+   "pageNo": "2"
+  },
+  "audit": "Internal PII audit; job_id=904a66f2a8156029c5e9faf558e17925; revision=4; draft=not_exported; source_fingerprint=45adf609b365a8e9ff15088816cb7ceb6182262141dfc41226ee658dd8a89780 # Báo Cáo Khử Định Danh Bệnh Án (`HMU_CASE_0001`) - **Phiên bản công cụ:** `HMU-PDF-Workflow-2.0` - **Tổng số trang:** `30` - **Số trang dùng Offline OCR (trang scan/vector):** `0` - **Số stream watermark đã bóc tách:** `0` - **Chính sách:** Xóa Tên BN/Người nhà, SĐT, Địa chỉ, Ngày/Năm sinh, Tên & Chữ ký nhân viên, Mã NB, mã hồ sơ/bệnh phẩm, BHYT, logo/tên bệnh viện, mã vạch/QR; Giữ Tuổi, Giới tính, kết quả và ảnh chuyên môn. ## 1. Thống kê các vùng đã tự động đánh dấu xóa (`selected = True`) | Trang | Loại thông tin (`kind`) | Nội dung phát hiện | Tọa độ `[x0, y0, x1, y1]` | | :---: | :--- | :--- | :--- | | 2 | `PATIENT_NAME` | NGUYEN VAN AN | `[84.776, 46.829, 193.903, 65.829]` | | 3 | `PATIENT_NAME` | NGUYEN VAN AN | `[84.776, 46.829, 193.903, 65.829]` | | 4 | `PATIENT_NAME` | NGUYEN VAN AN | `[84.776, 46.829, 193.903, 65.829]` | | 5 | `PATIENT_NAME` | NGUYEN VAN AN | `[84.776, 46.829, 193.903, 65.829]` | | 6 | `PATIENT_NAME` | NGUYEN VAN AN | `[84.776, 46.829, 193.903, 65.829]` | | 7 | `PATIENT_NAME` | NGUYEN VAN AN | `[84.776, 46.829, 193.903, 65.829]` | | 8 | `PATIENT_NAME` | NGUYEN VAN AN | `[84.776, 46.829, 193.903, 65.829]` | | 9 | `PATIENT_NAME` | NGUYEN VAN AN | `[84.776, 46.829, 193.903, 65.829]` | | 10 | `PATIENT_NAME` | NGUYEN VAN AN | `[84.776, 46.829, 193.903, 65.829]` | | 11 | `PATIENT",
+  "after_approve_all": "Đã duyệt toàn bộ 30/30 trang! Bạn có thể bấm Xuất PDF chính thức.",
+  "after_draft": {
+   "status": "Đã xuất 1 PDF · Bản thử cần kiểm tra",
+   "toasts": [
+    "Đã lưu · Đã duyệt 0/30 trang",
+    "Đã duyệt trang 1",
+    "Đã duyệt toàn bộ 30/30 trang! Bạn có thể bấm Xuất PDF chính thức.",
+    "Đã xuất 1 PDF · Bản thử cần kiểm tra"
+   ]
+  },
+  "after_export": {
+   "status": "Đã xuất 1 PDF · Cần QC bản đầu ra",
+   "toasts": [
+    "Đã duyệt trang 1",
+    "Đã duyệt toàn bộ 30/30 trang! Bạn có thể bấm Xuất PDF chính thức.",
+    "Đã xuất 1 PDF · Bản thử cần kiểm tra",
+    "Đã xuất 1 PDF · Cần QC bản đầu ra"
+   ]
+  },
+  "download": {
+   "code": 200,
+   "type": "application/pdf",
+   "pdf": "%PDF-"
+  }
+ },
+ "F4_queue": {
+  "scan_dialog": "Kết quả quét Data_Root Tìm thấy 4 thư mục có PDF: 4 mới, 0 có thư mục đích trống, 0 còn thiếu file, 0 đã có đủ (bỏ qua). Sẽ thêm 5 file vào hàng đợi; bỏ qua 0 file đã xuất. BN_A_nativeMới0/1 file đã cóBN_B_scanMới0/1 file đã cóBN_C_vectorMới0/1 file đã cóBN_D_watermarkMới0/2 file đã có Thêm 5 file vào hàng đợi Đóng",
+  "ready": {
+   "batchStatus": "5 file · 0 đang chạy · 5 chờ duyệt · 0 đã bàn giao.",
+   "rows": [
+    "ho_so_10trang.pdf (BN_A_native) · 10 trang · Chờ duyệt · QC: PASS (0 cảnh báo)Mở / duyệtXóa",
+    "phieu_scan_5trang.pdf (BN_B_scan) · 5 trang · Chờ duyệt · QC: PASS (0 cảnh báo)Mở / duyệtXóa",
+    "xet_nghiem_20trang.pdf (BN_C_vector) · 20 trang · Chờ duyệt · QC: PASS (0 cảnh báo)Mở / duyệtXóa",
+    "mixed_4trang.pdf (BN_D_watermark) · 4 trang · Chờ duyệt · QC: PASS (0 cảnh báo)Mở / duyệtXóa",
+    "watermark_6trang.pdf (BN_D_watermark) · 6 trang · Chờ duyệt · QC: PASS (0 cảnh báo)Mở / duyệtXóa"
+   ]
+  },
+  "filter_options": [
+   "=Tất cả",
+   "NEEDS_REVIEW=Chờ duyệt",
+   "HAND_REVIEWED=Đã duyệt trang, chờ bàn giao",
+   "RUNNING=Đang xử lý",
+   "QUEUED=Chờ xử lý",
+   "READY=Đã bàn giao",
+   "FAILED=Lỗi"
+  ],
+  "per_file": [
+   {
+    "name": "ho_so_10trang.pdf (BN_A_native)",
+    "status": "Đã duyệt 0/10 trang · Trang 1 chưa duyệt · OCR: 0 trang · Watermark bóc riêng: 0",
+    "page1_items": [
+     "[x] Tên bệnh nhânNGUYEN VAN ANNguồn: v20_strict_field"
+    ],
+    "qc": "",
+    "release": "Đã bàn giao PDF: <path>"
+   },
+   {
+    "name": "phieu_scan_5trang.pdf (BN_B_scan)",
+    "status": "Đã duyệt 0/5 trang · Trang 1 chưa duyệt · OCR: 5 trang · Watermark bóc riêng: 0",
+    "page1_items": [
+     "[x] Tên bệnh nhânNGUYEN VAN ANNguồn: v20_strict_field"
+    ],
+    "qc": "",
+    "release": "Đã bàn giao PDF: <path>"
+   },
+   {
+    "name": "xet_nghiem_20trang.pdf (BN_C_vector)",
+    "status": "Đã duyệt 0/20 trang · Trang 1 chưa duyệt · OCR: 0 trang · Watermark bóc riêng: 0",
+    "page1_items": [
+     "[x] Tên bệnh nhânNGUYEN VAN ANNguồn: v20_strict_field"
+    ],
+    "qc": "",
+    "release": "Đã bàn giao PDF: <path>"
+   },
+   {
+    "name": "mixed_4trang.pdf (BN_D_watermark)",
+    "status": "Đã duyệt 0/4 trang · Trang 1 chưa duyệt · OCR: 4 trang · Watermark bóc riêng: 0",
+    "page1_items": [
+     "[x] Tên bệnh nhânNGUYEN VAN ANNguồn: v20_strict_field"
+    ],
+    "qc": "",
+    "release": "Đã bàn giao PDF: <path>"
+   },
+   {
+    "name": "watermark_6trang.pdf (BN_D_watermark)",
+    "status": "Đã duyệt 0/6 trang · Trang 1 chưa duyệt · OCR: 0 trang · Watermark bóc riêng: 0",
+    "page1_items": [
+     "[x] Tên bệnh nhânNGUYEN VAN ANNguồn: v20_strict_field",
+     "[x] Chữ chìmHo Thi Minh Chau_20260803161916Nguồn: reviewed_watermark_object"
+    ],
+    "qc": "",
+    "release": "Đã bàn giao PDF: <path>"
+   }
+  ],
+  "after_release": {
+   "batchStatus": "5 file · 0 đang chạy · 0 chờ duyệt · 5 đã bàn giao.",
+   "rows": [
+    "ho_so_10trang.pdf (BN_A_native) · 10 trang · Đã bàn giao · QC: PASS (0 cảnh báo)Mở / duyệtXóa",
+    "phieu_scan_5trang.pdf (BN_B_scan) · 5 trang · Đã bàn giao · QC: PASS (0 cảnh báo)Mở / duyệtXóa",
+    "xet_nghiem_20trang.pdf (BN_C_vector) · 20 trang · Đã bàn giao · QC: PASS (0 cảnh báo)Mở / duyệtXóa",
+    "mixed_4trang.pdf (BN_D_watermark) · 4 trang · Đã bàn giao · QC: PASS (0 cảnh báo)Mở / duyệtXóa",
+    "watermark_6trang.pdf (BN_D_watermark) · 6 trang · Đã bàn giao · QC: PASS (0 cảnh báo)Mở / duyệtXóa"
+   ]
+  },
+  "ws_issues": {
+   "summary": "Bị chặn: 0 · Không xuất được: 0 · Cần xem trang scan: 0 · Chờ/đang xử lý: 0 · Sẵn sàng duyệt: 0 · Đã duyệt, chờ xuất: 0 · Đã xuất: 5",
+   "list": "ho_so_10trang.pdfBN_A_nativeMởmixed_4trang.pdfBN_D_watermarkMởphieu_scan_5trang.pdfBN_B_scanMởwatermark_6trang.pdfBN_D_watermarkMởxet_nghiem_20trang.pdfBN_C_vectorMở",
+   "patterns": "",
+   "approveHint": "Không có file nào để duyệt.",
+   "approveEnabled": false
+  }
+ },
+ "F5_shortcuts": {
+  "before": true,
+  "after": false,
+  "restored": true
+ },
+ "F6_update": {
+  "info": "Phiên bản hiện tại: chưa xác định (chưa từng cập nhật bằng công cụ này)",
+  "heading": "🔄 Quản lý Phiên bản & Cập nhật"
+ },
+ "dialogs": [
+  "confirm: Duyệt toàn bộ 30 trang mà không xem từng trang? Trang scan/ảnh chụp cần che tay trước.",
+  "confirm: Duyệt toàn bộ 10 trang mà không xem từng trang? Trang scan/ảnh chụp cần che tay trước.",
+  "confirm: Duyệt toàn bộ 5 trang mà không xem từng trang? Trang scan/ảnh chụp cần che tay trước.",
+  "confirm: Duyệt toàn bộ 20 trang mà không xem từng trang? Trang scan/ảnh chụp cần che tay trước.",
+  "confirm: Duyệt toàn bộ 4 trang mà không xem từng trang? Trang scan/ảnh chụp cần che tay trước.",
+  "confirm: Duyệt toàn bộ 6 trang mà không xem từng trang? Trang scan/ảnh chụp cần che tay trước."
+ ],
+ "errors": [
+  "console: Failed to load resource: the server responded with a status of 400 (Bad Request)",
+  "console: Failed to load resource: the server responded with a status of 400 (Bad Request)"
+ ]
+}
