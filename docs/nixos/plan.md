@@ -92,7 +92,7 @@ Thứ tự: Task 0 → 1 → (2, 3, 4, 5 tuần tự) → 6 → 7 → 8 → 9 �
   - phiên bản trong `requirements.txt` có trong `nix/pkgs.nix`;
   - `.sh` và `.nix` chỉ có LF;
   - `mo_cong_cu.sh` xử lý mã thoát 42.
-- **Xong khi:** trên CI tầng 1, `nix-shell --run "python -c 'import fitz; print(fitz.__doc__)'"` in đúng MuPDF 1.26.6, và
+- **Xong khi:** trên CI tầng 1, `fitz.VersionBind` và `fitz.VersionFitz` trùng với Windows (PyMuPDF 1.26.6, MuPDF 1.26.11), và
   `bash mo_cong_cu.sh --no-browser` trả HTTP 200.
 
 ### Task 2: lớp hệ thống Linux (Agent 1)
@@ -127,8 +127,9 @@ Thứ tự: Task 0 → 1 → (2, 3, 4, 5 tuần tự) → 6 → 7 → 8 → 9 �
 - `hmu/ocr/__init__.py`:
   - chọn backend theo hệ điều hành, qua một điểm chung để test patch được trên mọi hệ;
   - `ocr_settings_fingerprint` trên Linux băm thêm `tesseract --version` và danh sách ngôn ngữ;
-  - **giữ nguyên dữ liệu băm trên Windows**, để máy Windows không bị đổi fingerprint vô cớ khi hợp nhánh. Agent 1 kiểm điều này bằng test
-    so giá trị fingerprint trước và sau khi sửa trên Windows. Nếu không giữ được thì dừng và báo điều phối.
+  - **giữ nguyên kết quả OCR trên Windows** (parity). Dấu vân tay OCR và dấu vân tay xử lý trên Windows **sẽ đổi** khi hợp nhánh,
+    vì chúng băm mã nguồn của `hmu/ocr/`; không tránh được. Hệ quả giống mỗi lần cập nhật có đổi mã OCR: file đang làm dở có trang scan
+    phải chuẩn bị lại. Vì vậy chỉ hợp vào dev-2.0 khi các máy đã bàn giao xong.
 - Thiếu `tesseract` hoặc thiếu dữ liệu `vie` thì báo lỗi tiếng Việt rõ ràng, không âm thầm bỏ qua OCR.
 - Test (`tests/nixos/test_tesseract_tsv.py`, chạy được ở mọi hệ):
   - đọc TSV mẫu có chữ Việt, dòng rỗng, `conf = -1`;
