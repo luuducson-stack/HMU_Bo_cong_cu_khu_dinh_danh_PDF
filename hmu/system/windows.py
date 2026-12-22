@@ -256,3 +256,12 @@ def keep_awake():
         yield
     finally:
         kernel.SetThreadExecutionState(ES_CONTINUOUS)
+
+
+def background_popen_kwargs():
+    """Popen arguments for the detached coordinator: no console window."""
+    return {'creationflags': subprocess.CREATE_NO_WINDOW}
+
+
+def check_name_bytes(paths):
+    """Windows limits the length of a path (system.MAX_PATH), not the bytes of one name: nothing to check."""

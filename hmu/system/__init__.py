@@ -11,7 +11,27 @@ import stat
 import subprocess
 import sys
 
-from hmu.system.windows import ManagedProcess, keep_awake, process_alive, resources, tree_rss
+# Only the module of this platform is imported: ctypes.wintypes may not import on Linux.
+if os.name == 'nt':
+    from hmu.system.windows import (
+        ManagedProcess,
+        background_popen_kwargs,
+        check_name_bytes,
+        keep_awake,
+        process_alive,
+        resources,
+        tree_rss,
+    )
+else:
+    from hmu.system.linux import (
+        ManagedProcess,
+        background_popen_kwargs,
+        check_name_bytes,
+        keep_awake,
+        process_alive,
+        resources,
+        tree_rss,
+    )
 
 MAX_PATH = 259 if os.name == 'nt' else None  # longest path Windows stores; None where there is no such limit
 
@@ -42,12 +62,15 @@ def unlock(stream) -> None:
 
 
 def is_junction(path):
-    """Path.is_junction() only exists from Python 3.12; older versions read the Windows reparse tag themselves."""
+    """Path.is_junction() only exists from Python 3.12; older versions read the Windows reparse tag themselves.
+
+    A junction is a Windows feature: elsewhere the answer is always False.
+    """
     p = Path(path)
     if hasattr(p, 'is_junction'):
         return p.is_junction()
     try:
-        return getattr(os.lstat(p), 'st_reparse_tag', 0) == stat.IO_REPARSE_TAG_MOUNT_POINT
+        return os.name == 'nt' and getattr(os.lstat(p), 'st_reparse_tag', 0) == stat.IO_REPARSE_TAG_MOUNT_POINT
     except OSError:
         return False
 
@@ -138,6 +161,21 @@ def open_in_explorer(target_path: Path | str) -> bool:
             return True
 
 
+def _xdg_desktop() -> Path | None:
+    """The desktop folder `xdg-user-dir DESKTOP` names (it follows the user's language), or None when it says nothing useful."""
+    if not shutil.which('xdg-user-dir'):
+        return None
+    try:
+        out = subprocess.run(['xdg-user-dir', 'DESKTOP'], capture_output=True, text=True, timeout=5, check=False).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return None
+    path = Path(out) if out else None
+    # xdg-user-dir prints $HOME when no desktop folder is configured
+    if path is None or not path.is_absolute() or path.resolve() == Path.home().resolve():
+        return None
+    return path.resolve()
+
+
 def resolve_desktop_path(override_base: Path | None = None) -> Path:
     if override_base is not None:
         return Path(override_base).resolve()
@@ -191,6 +229,8 @@ def resolve_desktop_path(override_base: Path | None = None) -> Path:
             dt_cand = Path(userprofile) / 'Desktop'
             if dt_cand.is_dir():
                 return dt_cand.resolve()
+    elif (xdg := _xdg_desktop()) is not None:
+        return xdg
 
     home = Path.home()
     if (home / 'Desktop').is_dir():

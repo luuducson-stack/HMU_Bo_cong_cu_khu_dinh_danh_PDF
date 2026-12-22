@@ -254,11 +254,13 @@ def staging_folder_for(parent):
 
 
 def check_export_path_length(folders, rel_paths):
-    """Refuse, before anything is created, exports Windows cannot hold: 259 characters for a file, 247 for its folder.
+    """Refuse, before anything is created, exports the system cannot hold.
 
+    Windows: 259 characters for a file, 247 for its folder (skipped where system.MAX_PATH is None).
+    Linux: 255 bytes for each file or folder name.
     `folders` are the real and temporary folders that will receive `rel_paths` and the group's manifest.json.
-    Skipped where there is no such limit (system.MAX_PATH is None).
     """
+    system.check_name_bytes(Path(folder) / rel for folder in folders for rel in [*rel_paths, Path('manifest.json')])
     if system.MAX_PATH is None:
         return
     longest = over = 0

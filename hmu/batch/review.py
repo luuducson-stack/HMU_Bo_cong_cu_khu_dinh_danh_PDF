@@ -1,6 +1,6 @@
 """Per-file review actions: review lock, binding to the verified output, finding decisions, reprocess, cancel, retry and delete."""
 
-from contextlib import contextmanager, ExitStack
+from contextlib import contextmanager, ExitStack, suppress
 import json
 import os
 from pathlib import Path
@@ -245,11 +245,19 @@ def _deletable_work_dir(db_path, row):
     return root
 
 
+def _make_writable(folder):
+    """Linux creates or removes nothing inside a folder without write permission (Windows: the ReadOnly flag)."""
+    with suppress(OSError):
+        os.chmod(folder, os.stat(folder).st_mode | 0o300)
+
+
 def _clear_readonly(func, path, exc):
-    # Windows refuses to remove ReadOnly-flagged files/folders (WinError 5). Links were rejected beforehand.
+    # Windows refuses to remove ReadOnly-flagged files/folders (WinError 5); Linux refuses when the PARENT folder is not
+    # writable. Links were rejected beforehand.
     if not isinstance(exc, PermissionError):
         raise exc
     os.chmod(path, 0o700)
+    _make_writable(Path(path).parent)
     func(path)
 
 
@@ -287,6 +295,7 @@ def _delete_jobs(db_path, job_ids):
                     raise ValueError('Hủy xử lý và đợi dừng xong trước khi xóa')
                 _deletable_work_dirs(db_path, row)
                 root = Path(row['job_dir'])
+                _make_writable(root)  # the lock file lives inside it
                 locks.enter_context(
                     queue_lock(
                         root / 'review_operation', 'File đang có thao tác khác (duyệt/xuất); thử lại sau vài giây'

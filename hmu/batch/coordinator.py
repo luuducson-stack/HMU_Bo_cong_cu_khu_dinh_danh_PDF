@@ -421,6 +421,6 @@ def start_background(db_path: Path, *, jobs=None, ocr_workers=1, render_workers=
             stdout=log,
             stderr=log,
             cwd=REPO_ROOT,
-            creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
+            **system.background_popen_kwargs(),
         )
     return process.pid
