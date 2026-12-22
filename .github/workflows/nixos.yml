@@ -36,7 +36,7 @@ jobs:
       - name: env 2, build the nix-shell (pymupdf wheel, autoPatchelf)
         id: envbuild
         run: |
-          nix-build -L --no-out-link shell.nix
+          nix build -L --no-link -f shell.nix
           nix-shell --run 'echo "nix-shell ready"'
 
       - name: env 3, versions and programs
