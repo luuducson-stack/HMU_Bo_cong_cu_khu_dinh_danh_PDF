@@ -4,11 +4,11 @@ Mirrors hmu/system/windows.py. /proc and /sys are read through small functions t
 can feed a fake tree (they also run on Windows).
 """
 
-import ctypes
 import os
 import shutil
 import signal
 import subprocess
+import sys
 from contextlib import contextmanager, suppress
 from pathlib import Path
 
@@ -42,17 +42,20 @@ def process_alive(pid, proc='/proc'):
     return stat is None or stat[0] != 'Z'  # a zombie is dead, it only waits to be reaped
 
 
-def _own_session():
-    """Popen arguments that give the child a process group of its own and kill it when this process dies, however it dies."""
+# Runs in a fresh interpreter between our fork and the real program. preexec_fn would run Python code in the forked
+# child of a process that may have threads, which Python documents as able to deadlock; this child only execs.
+_DIE_WITH_PARENT = f"""import ctypes, os, signal, sys
+if ctypes.CDLL(None).prctl({PR_SET_PDEATHSIG}, int(signal.SIGKILL)) != 0 or os.getppid() != int(sys.argv[1]):
+    sys.exit('HMU: cannot tie this process to its parent (prctl failed or the parent is already gone)')
+os.execvp(sys.argv[2], sys.argv[2:])
+"""
+
+
+def _own_session(command):
+    """(command, Popen arguments) that give the child a process group of its own and kill it when this process dies, however it dies."""
     # shortcut: the signal reaches the direct child only (grandchildren do not inherit it) and fires when the forking
     # thread ends; a normal stop kills the whole group instead. Upgrade if OCR children must die with a crashed worker.
-    libc = ctypes.CDLL(None, use_errno=True)
-
-    def die_with_parent():  # runs in the child between fork and exec
-        if libc.prctl(PR_SET_PDEATHSIG, int(signal.SIGKILL)) != 0:
-            raise OSError(ctypes.get_errno(), 'prctl(PR_SET_PDEATHSIG) failed')
-
-    return {'start_new_session': True, 'preexec_fn': die_with_parent}
+    return [sys.executable, '-I', '-S', '-c', _DIE_WITH_PARENT, str(os.getpid()), *command], {'start_new_session': True}
 
 
 def _kill_group(process):
@@ -69,8 +72,9 @@ class ManagedProcess:
         Path(log_path).parent.mkdir(parents=True, exist_ok=True)
         self.log = Path(log_path).open('ab')  # noqa: SIM115 -- stays open for the worker's whole life
         try:
+            command, options = _own_session(command)
             self.process = subprocess.Popen(
-                command, stdin=subprocess.PIPE, stdout=self.log, stderr=self.log, cwd=cwd, **_own_session()
+                command, stdin=subprocess.PIPE, stdout=self.log, stderr=self.log, cwd=cwd, **options
             )
             self.process.stdin.write(b'START\n')
             self.process.stdin.flush()
@@ -147,14 +151,11 @@ def keep_awake():
     """Keep the machine from sleeping while the queue runs. Best effort: without systemd-inhibit nothing happens."""
     inhibitor = None
     if shutil.which('systemd-inhibit'):
-        with suppress(OSError, subprocess.SubprocessError):  # SubprocessError: prctl failed in the child
+        command = ['systemd-inhibit', '--what=sleep:idle', '--who=HMU', f'--why={INHIBIT_REASON}', '--mode=block']
+        command, options = _own_session([*command, 'sleep', 'infinity'])
+        with suppress(OSError, subprocess.SubprocessError):  # cannot start: the queue just runs without the inhibitor
             inhibitor = subprocess.Popen(
-                ['systemd-inhibit', '--what=sleep:idle', '--who=HMU', f'--why={INHIBIT_REASON}', '--mode=block']
-                + ['sleep', 'infinity'],
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                **_own_session(),
+                command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **options
             )
     try:
         yield

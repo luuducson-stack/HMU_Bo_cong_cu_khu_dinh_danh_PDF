@@ -282,6 +282,69 @@ class PlatformModuleTests(unittest.TestCase):
         self.assertEqual(system.background_popen_kwargs(), {'creationflags': subprocess.CREATE_NO_WINDOW})
 
 
+class OwnSessionTests(unittest.TestCase):
+    """The worker is tied to its parent by a re-exec wrapper, not by preexec_fn (unsafe when the parent has threads)."""
+
+    def test_no_python_code_runs_in_the_forked_child(self):
+        command, options = linux._own_session(['prog', 'a b'])
+        self.assertEqual(options, {'start_new_session': True})  # no preexec_fn
+        self.assertEqual(command[0], sys.executable)
+        self.assertEqual(command[-2:], ['prog', 'a b'])
+        self.assertEqual(command[command.index('-c') + 2], str(os.getpid()))  # the parent the child must outlive
+
+    def run_wrapper(self, prctl_result, parent_is_alive=True):
+        """Run the wrapper source in this process with ctypes, getppid and execvp faked; (prctl calls, execvp calls)."""
+        prctl_calls = []
+        fake_ctypes = SimpleNamespace(
+            CDLL=lambda name: SimpleNamespace(prctl=lambda *a: prctl_calls.append(a) or prctl_result)
+        )
+        parent = os.getpid() if parent_is_alive else os.getpid() + 1
+        with (
+            patch.dict(sys.modules, {'ctypes': fake_ctypes}),
+            patch.object(sys, 'argv', ['-c', str(os.getpid()), 'prog', 'x']),
+            patch.object(signal, 'SIGKILL', 9, create=True),
+            patch.object(os, 'getppid', return_value=parent),
+            patch.object(os, 'execvp') as execvp,
+        ):
+            try:
+                exec(linux._DIE_WITH_PARENT, {})  # noqa: S102 -- our own wrapper source, with faked modules
+            except SystemExit as stop:
+                return prctl_calls, execvp.call_args_list, str(stop)
+        return prctl_calls, execvp.call_args_list, None
+
+    def test_the_wrapper_sets_the_signal_then_replaces_itself_with_the_command(self):
+        prctl_calls, execs, stopped = self.run_wrapper(0)
+        self.assertEqual(prctl_calls, [(1, 9)])  # PR_SET_PDEATHSIG, SIGKILL
+        self.assertEqual(execs, [(('prog', ['prog', 'x']),)])
+        self.assertIsNone(stopped)
+
+    def test_the_wrapper_starts_nothing_when_prctl_fails_or_the_parent_is_gone(self):
+        for result, alive in ((-1, True), (0, False)):
+            with self.subTest(prctl=result, parent_alive=alive):
+                _, execs, stopped = self.run_wrapper(result, alive)
+                self.assertEqual(execs, [])
+                self.assertIn('cannot tie', stopped)
+
+    @unittest.skipUnless(LINUX, 'prctl exists on Linux only')
+    def test_the_command_runs_with_its_arguments_and_the_parent_death_signal(self):
+        read = (
+            'import ctypes, sys; value = ctypes.c_int(); ctypes.CDLL(None).prctl(2, ctypes.byref(value)); '
+            'print(value.value, sys.argv[1:])'
+        )  # PR_GET_PDEATHSIG
+        command, options = linux._own_session([sys.executable, '-c', read, 'a b', 'ü'])
+        done = subprocess.run(command, capture_output=True, text=True, encoding='utf8', check=False, **options)
+        self.assertEqual(done.stdout.strip(), f"{int(signal.SIGKILL)} ['a b', 'ü']", done.stderr)
+
+    @unittest.skipUnless(LINUX, 'prctl exists on Linux only')
+    def test_a_parent_that_is_already_gone_starts_nothing(self):
+        wrong_parent = str(os.getpid() + 1)  # what getppid() would not return: the parent died before prctl
+        command = [sys.executable, '-I', '-S', '-c', linux._DIE_WITH_PARENT, wrong_parent, sys.executable, '-c']
+        done = subprocess.run([*command, 'print("ran")'], capture_output=True, text=True, check=False)
+        self.assertNotEqual(done.returncode, 0)
+        self.assertNotIn('ran', done.stdout)
+        self.assertIn('parent', done.stderr)
+
+
 class KeepAwakeTests(unittest.TestCase):
     """keep_awake never raises on Linux: without systemd-inhibit, or when it cannot start, the queue just runs."""
 
@@ -289,7 +352,7 @@ class KeepAwakeTests(unittest.TestCase):
         with (
             patch.object(linux.shutil, 'which', return_value=which),
             patch.object(linux.subprocess, 'Popen', popen),
-            patch.object(linux, '_own_session', return_value={}),
+            patch.object(linux, '_own_session', side_effect=lambda command: (command, {})),
             patch.object(linux, '_kill_group') as kill,
             linux.keep_awake(),
         ):
