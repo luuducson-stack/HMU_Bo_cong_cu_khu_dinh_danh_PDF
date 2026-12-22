@@ -116,7 +116,10 @@ class Handler(BaseHTTPRequestHandler):
 
 
 class LocalServer(ThreadingHTTPServer):
-    allow_reuse_address = False
+    # Windows: SO_REUSEADDR would let a second process take the port, so it binds exclusively (server_bind).
+    # Elsewhere the option only lets a restart bind while old connections sit in TIME_WAIT; without it the update
+    # restart and "Ctrl+C, run again" fail for a minute with "Address already in use". A listening socket still blocks.
+    allow_reuse_address = not hasattr(socket, 'SO_EXCLUSIVEADDRUSE')
 
     def server_bind(self):
         if hasattr(socket, 'SO_EXCLUSIVEADDRUSE'):
