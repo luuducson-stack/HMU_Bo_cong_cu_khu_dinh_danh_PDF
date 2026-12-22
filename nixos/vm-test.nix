@@ -126,7 +126,7 @@ pkgs.testers.runNixOSTest {
             for what in ("sleep", "idle", "sleep:idle"):
                 for how in ("su -l alice -c '%s'", "systemd-run --uid=alice --wait --pipe sh -c '%s'", "machinectl shell alice@.host /bin/sh -c '%s'"):
                     command = how % ("systemd-inhibit --what=" + what + " --who=HMU --why=probe --mode=block true")
-                    result = machine.execute(command + " 2>&1")
+                    result = machine.execute("timeout 20 " + command + " 2>&1 < /dev/null")
                     print("PROBE %s | %s -> rc=%d %s" % (what, how.split()[0], result[0], result[1].strip()[:200]))
             print(machine.execute("loginctl list-sessions --no-pager; systemctl is-active polkit")[1])
             probe = machine.execute("su -l alice -c 'systemd-inhibit --what=sleep:idle --who=HMU --why=probe --mode=block true' 2>&1")
