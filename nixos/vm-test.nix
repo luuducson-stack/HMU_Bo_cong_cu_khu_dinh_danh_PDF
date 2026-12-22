@@ -123,8 +123,13 @@ pkgs.testers.runNixOSTest {
             assert api("GET", "/workspace/state")["data_root"] == workspace["data_root"]
 
         with subtest("a normal user may take a sleep inhibitor"):
+            for what in ("sleep", "idle", "sleep:idle"):
+                for how in ("su -l alice -c '%s'", "systemd-run --uid=alice --wait --pipe sh -c '%s'", "machinectl shell alice@.host /bin/sh -c '%s'"):
+                    command = how % ("systemd-inhibit --what=" + what + " --who=HMU --why=probe --mode=block true")
+                    result = machine.execute(command + " 2>&1")
+                    print("PROBE %s | %s -> rc=%d %s" % (what, how.split()[0], result[0], result[1].strip()[:200]))
+            print(machine.execute("loginctl list-sessions --no-pager; systemctl is-active polkit")[1])
             probe = machine.execute("su -l alice -c 'systemd-inhibit --what=sleep:idle --who=HMU --why=probe --mode=block true' 2>&1")
-            print(probe[1])
             check("alice can take a sleep inhibitor (systemd-inhibit exits 0)", probe[0] == 0)
 
         with subtest("two synthetic PDFs go through the queue to NEEDS_REVIEW"):
