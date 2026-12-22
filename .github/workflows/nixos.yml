@@ -29,6 +29,7 @@ jobs:
         run: |
           url=$(grep -oE 'https://github.com/NixOS/nixpkgs/archive/[0-9a-f]+\.tar\.gz' nix/pkgs.nix)
           echo "url: $url"
+          echo "NIX_PATH=nixpkgs=$url" >> "$GITHUB_ENV"  # like NixOS: <nixpkgs> exists, so nix-shell finds bashInteractive
           hash=$(nix-prefetch-url --unpack "$url")
           echo "sha256 (nix base32): $hash"
           echo "sha256 (SRI): $(nix hash to-sri --type sha256 "$hash" || true)"
@@ -108,11 +109,17 @@ jobs:
           [ "$ok" = 1 ]
 
       - name: parity snapshot and compare (report only)
+        id: parity
         if: ${{ !cancelled() && steps.envbuild.outcome == 'success' }}
         continue-on-error: true
         run: |
           nix-shell --run 'python -X utf8 benchmarks/parity.py snapshot linux_parity.json'
           nix-shell --run 'python -X utf8 benchmarks/parity.py compare docs/nixos/baseline/windows_parity.json linux_parity.json' | tee parity_compare.txt
+
+      - name: parity per case (only when the full snapshot above failed)
+        if: ${{ !cancelled() && steps.parity.outcome == 'failure' }}
+        continue-on-error: true
+        run: nix-shell --run 'python -X utf8 .github/scripts/parity_per_case.py docs/nixos/baseline/windows_parity.json linux_parity_partial.json' 2>&1 | tee parity_per_case.txt
 
       - name: upload logs
         if: ${{ !cancelled() }}
@@ -124,6 +131,8 @@ jobs:
             launcher.log
             linux_parity.json
             parity_compare.txt
+            parity_per_case.txt
+            linux_parity_partial.json
           if-no-files-found: warn
 
       # The unit step is continue-on-error so later steps run; this makes the job red if it failed.
