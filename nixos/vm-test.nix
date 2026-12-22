@@ -19,6 +19,9 @@ pkgs.testers.runNixOSTest {
     users.users.alice.isNormalUser = true;
     # With docs on, the system path wants the doc output of python, which the binary cache does not have and which fails to build here.
     documentation.enable = false;
+    # A desktop NixOS has polkit. Without it logind refuses `systemd-inhibit` to a normal user ("Failed to inhibit: Access denied",
+    # seen in an earlier run of this test), and the app then runs the queue without the sleep inhibitor.
+    security.polkit.enable = true;
     # The same programs `nix-shell` puts on PATH: python (with PyMuPDF and pypdf), tesseract (vie, eng), zenity, xdg-user-dir, xdg-open.
     environment.systemPackages = hmu.runtimeInputs ++ [ pkgs.curl ];
     # The queue wants 2 GiB of free disk and 1 GiB of free RAM before it starts a file.
@@ -120,7 +123,9 @@ pkgs.testers.runNixOSTest {
             assert api("GET", "/workspace/state")["data_root"] == workspace["data_root"]
 
         with subtest("a normal user may take a sleep inhibitor"):
-            print(machine.execute("su -l alice -c 'systemd-inhibit --what=sleep:idle --who=HMU --why=probe --mode=block true' 2>&1; echo rc=$?")[1])
+            probe = machine.execute("su -l alice -c 'systemd-inhibit --what=sleep:idle --who=HMU --why=probe --mode=block true' 2>&1")
+            print(probe[1])
+            check("alice can take a sleep inhibitor (systemd-inhibit exits 0)", probe[0] == 0)
 
         with subtest("two synthetic PDFs go through the queue to NEEDS_REVIEW"):
             data_root = workspace["data_root"]
@@ -138,8 +143,12 @@ pkgs.testers.runNixOSTest {
 
             running = ("PREPARING", "EXPORTING", "VERIFYING")
             status = wait_for(
-                "a file is running",
-                lambda: (lambda s: s if any(job["state"] in running for job in s["jobs"]) else None)(
+                "the coordinator has a pid and a file is running",
+                lambda: (
+                    lambda s: s
+                    if s["coordinator"].get("pid") and any(job["state"] in running for job in s["jobs"])
+                    else None
+                )(
                     api("GET", "/batch/status")
                 ),
                 60,
