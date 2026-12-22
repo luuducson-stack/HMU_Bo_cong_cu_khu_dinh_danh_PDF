@@ -243,7 +243,9 @@ def resolve_target_folder_with_copy(
     orig_str = str(target)
     idx = 1
     while True:
-        candidate = (parent_dir / f"{clean_name}_Copy{idx}").resolve()
+        copy_name = f"{clean_name}_Copy{idx}"
+        system.check_name_bytes([copy_name])  # Linux: stat() on a name over 255 bytes raises a raw OSError
+        candidate = (parent_dir / copy_name).resolve()
         if not _has_exported_contents(candidate):
             return candidate, True, orig_str
         idx += 1
