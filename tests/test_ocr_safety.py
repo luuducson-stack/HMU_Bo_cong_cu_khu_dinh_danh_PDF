@@ -1,3 +1,6 @@
+import hashlib
+import json
+import types
 import unittest
 import tempfile
 import subprocess
@@ -100,6 +103,35 @@ class OcrSafetyTests(unittest.TestCase):
         ):
             self.assertNotEqual(first, ocr.ocr_settings_fingerprint())
         ocr.ocr_settings_fingerprint.cache_clear()
+
+    def _fingerprint(self, os_name, platform_string, language='lang\n1'):
+        ocr.ocr_settings_fingerprint.cache_clear()
+        self.addCleanup(ocr.ocr_settings_fingerprint.cache_clear)
+        with (
+            patch.object(ocr, 'os', types.SimpleNamespace(name=os_name)),
+            patch.object(ocr.platform, 'platform', return_value=platform_string),
+            patch.object(ocr.platform, 'system', return_value='Linux'),
+            patch.object(ocr.platform, 'machine', return_value='x86_64'),
+            patch.object(ocr.backend, 'recognizer_language', return_value=language),
+        ):
+            return ocr.ocr_settings_fingerprint()
+
+    @staticmethod
+    def _expected(os_id, language='lang\n1'):
+        code = [hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(Path(ocr.__file__).parent.glob('*.py'))]
+        return hashlib.sha256(json.dumps([code, 200, os_id, language]).encode()).hexdigest()
+
+    def test_windows_fingerprint_is_hashed_from_the_same_data_as_before(self):
+        self.assertEqual(
+            self._fingerprint('nt', 'Windows-11-10.0.26200-SP0'), self._expected('Windows-11-10.0.26200-SP0')
+        )
+
+    def test_linux_fingerprint_does_not_change_with_the_kernel_release(self):
+        before = self._fingerprint('posix', 'Linux-6.12.8-x86_64-with-glibc2.40')
+        after = self._fingerprint('posix', 'Linux-6.12.9-x86_64-with-glibc2.40')
+        self.assertEqual(before, after)
+        self.assertEqual(before, self._expected('Linux-x86_64'))
+        self.assertNotEqual(before, self._fingerprint('posix', 'Linux-6.12.9-x86_64-with-glibc2.40', 'tesseract 5.5'))
 
     def test_windows_recognizer_language_is_what_powershell_prints(self):
         with patch.object(

@@ -37,7 +37,11 @@ def ocr_settings_fingerprint(dpi=200):
     if dpi in INHERITED_FINGERPRINT:
         return INHERITED_FINGERPRINT[dpi]
     code = [hashlib.sha256(path.read_bytes()).hexdigest() for path in sorted(Path(__file__).parent.glob('*.py'))]
-    data = [code, dpi, platform.platform(), backend.recognizer_language()]
+    # Windows keeps its full platform string (it changes only with a feature update). On Linux it would carry the kernel
+    # release, so every reboot after an update would invalidate the OCR pages and QC already done; Tesseract's own
+    # version is in recognizer_language().
+    os_id = platform.platform() if os.name == 'nt' else f'{platform.system()}-{platform.machine()}'
+    data = [code, dpi, os_id, backend.recognizer_language()]
     return hashlib.sha256(json.dumps(data).encode()).hexdigest()
 
 
