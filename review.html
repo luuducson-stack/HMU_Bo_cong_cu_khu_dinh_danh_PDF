@@ -354,13 +354,14 @@ const batchLabels={QUEUED:'Chờ xử lý',PREPARING:'Đang phân tích',EXPORTI
 let platform='windows';
 const launcherName=()=>platform==='linux'?'bash mo_cong_cu.sh':'MO_CONG_CU.bat';
 // The static page carries the Windows texts; only on Linux (/state: platform) they are swapped at boot.
+// Absolute examples: the server does not expand '~', so a typed '~/KetQua' would become a folder named '~' inside the tool folder.
 function applyPlatform(p){
  platform=p==='linux'?'linux':'windows';
  if(platform!=='linux')return;
  $('workspaceHeading').textContent='NixOS Desktop Workspace';
  $('batchPaths').placeholder='/home/<user>/HoSo/Dot01';
- $('localPath').placeholder='~/HoSo/CaBenh';
- $('folderDestination').placeholder='~/KetQua';
+ $('localPath').placeholder='/home/<user>/HoSo/CaBenh';
+ $('folderDestination').placeholder='/home/<user>/KetQua';
 }
 let token='',data=null,pn=0,img=new Image(),manual=false,start=null,preview=null,files=[],dirty=false,editVersion=0,working=false,focusedItemKey=null;
 let wsIssues=null,wsShownDigest=null,wsApproving=false,wsLoadSeq=0;

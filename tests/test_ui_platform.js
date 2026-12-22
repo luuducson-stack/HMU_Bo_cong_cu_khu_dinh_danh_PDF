@@ -5,7 +5,7 @@ const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),asse
 const html=fs.readFileSync(path.join(__dirname,'..','ui','review.html'),'utf8');
 const staticText=(id,attr)=>html.match(new RegExp('id="'+id+'"[^>]*?'+attr+'="([^"]*)"'))?.[1];
 const WINDOWS={heading:'Windows 11 Desktop Workspace',batchPaths:'E:\\HoSo\\Dot01',localPath:'E:\\HoSo\\CaBenh',folderDestination:'E:\\KetQua',launcher:'MO_CONG_CU.bat'};
-const LINUX={heading:'NixOS Desktop Workspace',batchPaths:'/home/<user>/HoSo/Dot01',localPath:'~/HoSo/CaBenh',folderDestination:'~/KetQua',launcher:'bash mo_cong_cu.sh'};
+const LINUX={heading:'NixOS Desktop Workspace',batchPaths:'/home/<user>/HoSo/Dot01',localPath:'/home/<user>/HoSo/CaBenh',folderDestination:'/home/<user>/KetQua',launcher:'bash mo_cong_cu.sh'};
 
 function page(fetchStub,boot){
  const elements=new Map();
@@ -34,6 +34,7 @@ const seen=p=>({heading:p.el('workspaceHeading').textContent,batchPaths:p.el('ba
  let p=page(offline);
  p.run("applyPlatform('linux')");
  assert.deepEqual(seen(p),{heading:LINUX.heading,batchPaths:LINUX.batchPaths,localPath:LINUX.localPath,folderDestination:LINUX.folderDestination});
+ for(const text of [LINUX.batchPaths,LINUX.localPath,LINUX.folderDestination])assert.ok(text.startsWith('/'),'a path typed as shown must be absolute: '+text);
  await p.run('refreshBatch()');
  const linuxMessage='Mất kết nối máy chủ (Failed to fetch). Hãy bật lại '+LINUX.launcher;
  assert.equal(p.el('batchStatus').textContent,linuxMessage);
