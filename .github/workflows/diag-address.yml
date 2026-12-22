@@ -1,0 +1,25 @@
+# TEMPORARY (fix-address): removed before the last commit.
+name: diag-address
+
+on:
+  push:
+    branches: [nixos/port]
+    paths: ['.github/diag/**', '.github/workflows/diag-address.yml']
+
+jobs:
+  diag:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: ./.github/actions/nix-env
+      - name: Tesseract on the 3 address pages
+        run: nix-shell --run 'python -X utf8 .github/diag/address_ocr.py' 2>&1 | tee diag.txt
+      - uses: actions/upload-artifact@v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: diag
+          path: diag.txt
