@@ -71,74 +71,91 @@ pkgs.testers.runNixOSTest {
         raise Exception("timed out: " + description)
 
 
+    def diagnose():
+        for command in [
+            "tail -n 40 /home/alice/server.log",
+            "tail -n 60 /home/alice/HMU_JOBS/coordinator.log",
+            "systemd-inhibit --list --no-pager",
+            "ps -eo pid,user,args | grep -E 'python|sleep|inhibit' | grep -v grep",
+            "curl -s " + URL + "/batch/status",
+            "free -m; df -h /home/alice",
+        ]:
+            print("$ " + command)
+            print(machine.execute(command)[1])
+
+
     start_all()
     machine.wait_for_unit("multi-user.target")
     machine.wait_for_unit("systemd-logind.service")
 
-    with subtest("the repo is copied into alice's home"):
-        machine.succeed("cp -r --no-preserve=mode,ownership ${src} /home/alice/hmu")
-        machine.succeed("chown -R alice:users /home/alice/hmu")
+    try:
+        with subtest("the repo is copied into alice's home"):
+            machine.succeed("cp -r --no-preserve=mode,ownership ${src} /home/alice/hmu")
+            machine.succeed("chown -R alice:users /home/alice/hmu")
 
-    with subtest("alice has a Desktop folder with a Vietnamese name, set through xdg-user-dirs"):
-        desktop_name = "Màn hình nền"
-        alice('mkdir -p ~/.config "$HOME/%s"' % desktop_name)
-        alice("printf 'XDG_DESKTOP_DIR=\"$HOME/%s\"\\n' > ~/.config/user-dirs.dirs" % desktop_name)
-        desktop = alice("xdg-user-dir DESKTOP").strip()
-        assert desktop == "/home/alice/" + desktop_name, desktop
+        with subtest("alice has a Desktop folder with a Vietnamese name, set through xdg-user-dirs"):
+            desktop_name = "Màn hình nền"
+            alice('mkdir -p ~/.config "$HOME/%s"' % desktop_name)
+            alice("printf 'XDG_DESKTOP_DIR=\"$HOME/%s\"\\n' > ~/.config/user-dirs.dirs" % desktop_name)
+            desktop = alice("xdg-user-dir DESKTOP").strip()
+            assert desktop == "/home/alice/" + desktop_name, desktop
 
-    with subtest("the app starts as alice and answers HTTP 200"):
-        start_server()
-        token = api("GET", "/state")["token"]
+        with subtest("the app starts as alice and answers HTTP 200"):
+            start_server()
+            token = api("GET", "/state")["token"]
 
-    with subtest("the workspace is created where xdg-user-dir says the Desktop is"):
-        workspace = api("POST", "/workspace/init", {"workspace_name": "ws_vm"}, token)
-        print(workspace)
-        assert workspace["workspace_dir"].startswith(desktop + "/"), (workspace["workspace_dir"], desktop)
-        assert api("GET", "/workspace/state")["data_root"] == workspace["data_root"]
+        with subtest("the workspace is created where xdg-user-dir says the Desktop is"):
+            workspace = api("POST", "/workspace/init", {"workspace_name": "ws_vm"}, token)
+            print(workspace)
+            assert workspace["workspace_dir"].startswith(desktop + "/"), (workspace["workspace_dir"], desktop)
+            assert api("GET", "/workspace/state")["data_root"] == workspace["data_root"]
 
-    with subtest("two synthetic PDFs go through the queue to NEEDS_REVIEW"):
-        data_root = workspace["data_root"]
-        make = (
-            "from pathlib import Path; from benchmarks.benchmark_workflow import build_pdf; "
-            "r = Path(%r); (r / 'BN_A').mkdir(); (r / 'BN_B').mkdir(); "
-            "build_pdf(r / 'BN_A' / 'phieu_scan.pdf', 8, 'scan'); build_pdf(r / 'BN_B' / 'ho_so.pdf', 6, 'native')"
-            % data_root
-        )
-        alice("cd ~/hmu; python -X utf8 -c " + shlex.quote(make))
-        files = [data_root + "/BN_A/phieu_scan.pdf", data_root + "/BN_B/ho_so.pdf"]
-        queued = api("POST", "/batch/enqueue", {"paths": files}, token)
-        assert len(queued["ids"]) == 2, queued
-        api("POST", "/batch/resume", {}, token)
+        with subtest("two synthetic PDFs go through the queue to NEEDS_REVIEW"):
+            data_root = workspace["data_root"]
+            make = (
+                "from pathlib import Path; from benchmarks.benchmark_workflow import build_pdf; "
+                "r = Path(%r); (r / 'BN_A').mkdir(); (r / 'BN_B').mkdir(); "
+                "build_pdf(r / 'BN_A' / 'phieu_scan.pdf', 8, 'scan'); build_pdf(r / 'BN_B' / 'ho_so.pdf', 6, 'native')"
+                % data_root
+            )
+            alice("cd ~/hmu; python -X utf8 -c " + shlex.quote(make))
+            files = [data_root + "/BN_A/phieu_scan.pdf", data_root + "/BN_B/ho_so.pdf"]
+            queued = api("POST", "/batch/enqueue", {"paths": files}, token)
+            assert len(queued["ids"]) == 2, queued
+            api("POST", "/batch/resume", {}, token)
 
-        # systemd-inhibit shows HMU while the queue runs (the coordinator holds it for as long as a file is active)
-        machine.succeed(
-            "for i in $(seq 1 600); do systemd-inhibit --list --no-pager | grep -q HMU && exit 0; sleep 0.2; done; exit 1"
-        )
-        print(machine.succeed("systemd-inhibit --list --no-pager"))
+            # systemd-inhibit shows HMU while the queue runs (the coordinator holds it for as long as a file is active)
+            machine.succeed(
+                "for i in $(seq 1 300); do systemd-inhibit --list --no-pager | grep -q HMU && exit 0; sleep 0.2; done; exit 1"
+            )
+            print(machine.succeed("systemd-inhibit --list --no-pager"))
 
-        status = wait_for(
-            "the coordinator reports its pid",
-            lambda: (lambda s: s if s["coordinator"].get("pid") and s["coordinator"].get("running") else None)(
-                api("GET", "/batch/status")
-            ),
-            120,
-        )
-        coordinator = status["coordinator"]["pid"]
-        assert any(job["state"] != "NEEDS_REVIEW" for job in status["jobs"]), "the queue was already finished: too fast to test"
+            status = wait_for(
+                "the coordinator reports its pid",
+                lambda: (lambda s: s if s["coordinator"].get("pid") and s["coordinator"].get("running") else None)(
+                    api("GET", "/batch/status")
+                ),
+                120,
+            )
+            coordinator = status["coordinator"]["pid"]
+            assert any(job["state"] != "NEEDS_REVIEW" for job in status["jobs"]), "the queue was already finished: too fast to test"
 
-    with subtest("killing the server does not stop the queue coordinator"):
-        alice("kill -9 $(cat ~/server.pid)")
-        machine.wait_until_fails("curl -fsS -o /dev/null " + URL + "/", timeout=60)
-        machine.succeed("kill -0 %d" % coordinator)
-        # it finishes both files by itself and exits
-        machine.wait_until_fails("kill -0 %d" % coordinator, timeout=600)
+        with subtest("killing the server does not stop the queue coordinator"):
+            alice("kill -9 $(cat ~/server.pid)")
+            machine.wait_until_fails("curl -fsS -o /dev/null " + URL + "/", timeout=60)
+            machine.succeed("kill -0 %d" % coordinator)
+            # it finishes both files by itself and exits
+            machine.wait_until_fails("kill -0 %d" % coordinator, timeout=600)
 
-    with subtest("after a new server start both files wait for review"):
-        start_server()
-        final = api("GET", "/batch/status")
-        print([(job["source_name"], job["state"], job["qc_status"]) for job in final["jobs"]])
-        assert sorted(job["state"] for job in final["jobs"]) == ["NEEDS_REVIEW", "NEEDS_REVIEW"], final["jobs"]
+        with subtest("after a new server start both files wait for review"):
+            start_server()
+            final = api("GET", "/batch/status")
+            print([(job["source_name"], job["state"], job["qc_status"]) for job in final["jobs"]])
+            assert sorted(job["state"] for job in final["jobs"]) == ["NEEDS_REVIEW", "NEEDS_REVIEW"], final["jobs"]
 
-    print(machine.succeed("tail -n 20 /home/alice/server.log; tail -n 20 /home/alice/HMU_JOBS/coordinator.log || true"))
+        print(machine.succeed("tail -n 20 /home/alice/server.log; tail -n 20 /home/alice/HMU_JOBS/coordinator.log || true"))
+    except Exception:
+        diagnose()
+        raise
   '';
 }
