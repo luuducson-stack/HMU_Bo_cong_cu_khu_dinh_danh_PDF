@@ -176,7 +176,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
 class UpdateBranchTests(unittest.TestCase):
-    """HMU_UPDATE_BRANCH picks the branch (shell.nix sets it on NixOS); without it Windows keeps dev-2.0."""
+    """HMU_UPDATE_BRANCH picks the branch (shell.nix sets it on NixOS); without it Windows keeps dev-2.0, elsewhere nixos/port."""
 
     def interpreter_sees(self, **env):
         """(BRANCH, ZIP_URL) as a fresh interpreter computes them at import."""
@@ -192,10 +192,36 @@ class UpdateBranchTests(unittest.TestCase):
         )
         return done.stdout.split()
 
-    def test_the_default_is_dev_2_0(self):
+    def test_the_default_of_this_machine_reaches_the_url(self):
+        expected = 'dev-2.0' if os.name == 'nt' else 'nixos/port'
         branch, url = self.interpreter_sees()
-        self.assertEqual(branch, 'dev-2.0')
-        self.assertTrue(url.endswith('/zip/refs/heads/dev-2.0'))
+        self.assertEqual(branch, expected)
+        self.assertTrue(url.endswith(f'/zip/refs/heads/{expected}'))
+
+    def test_the_default_is_dev_2_0_on_windows_and_nixos_port_elsewhere(self):
+        for platform, expected in (('windows', 'dev-2.0'), ('linux', 'nixos/port')):
+            with (
+                self.subTest(platform=platform),
+                patch.object(updater.system, 'PLATFORM', platform),
+                patch.dict(os.environ),
+            ):
+                os.environ.pop('HMU_UPDATE_BRANCH', None)
+                self.assertEqual(updater._branch(), expected)
+
+    def test_the_environment_variable_beats_the_default_on_both(self):
+        for platform in ('windows', 'linux'):
+            with (
+                self.subTest(platform=platform),
+                patch.object(updater.system, 'PLATFORM', platform),
+                patch.dict(os.environ, {'HMU_UPDATE_BRANCH': 'dev-2.0'}),
+            ):
+                self.assertEqual(updater._branch(), 'dev-2.0')
+            with (
+                self.subTest(platform=platform, value='other'),
+                patch.object(updater.system, 'PLATFORM', platform),
+                patch.dict(os.environ, {'HMU_UPDATE_BRANCH': 'nixos/port'}),
+            ):
+                self.assertEqual(updater._branch(), 'nixos/port')
 
     def test_the_environment_variable_is_used(self):
         branch, url = self.interpreter_sees(HMU_UPDATE_BRANCH='nixos/port')
@@ -209,7 +235,11 @@ class UpdateBranchTests(unittest.TestCase):
 
     def test_a_value_that_is_not_a_plain_branch_name_falls_back(self):
         for value in ('', ' ', 'a b', 'x;y', 'x?y=1', 'a#b', '../x', 'a/../b', 'nixos/port\n', 'nhánh', 'a' * 101):
-            with self.subTest(value=value), patch.dict(os.environ, {'HMU_UPDATE_BRANCH': value}):
+            with (
+                self.subTest(value=value),
+                patch.object(updater.system, 'PLATFORM', 'windows'),
+                patch.dict(os.environ, {'HMU_UPDATE_BRANCH': value}),
+            ):
                 self.assertEqual(updater._branch(), 'dev-2.0')
         for value in ('nixos/port', 'release-1.2_x', 'a' * 100):
             with self.subTest(value=value), patch.dict(os.environ, {'HMU_UPDATE_BRANCH': value}):

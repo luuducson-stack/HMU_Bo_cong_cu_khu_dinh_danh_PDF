@@ -19,15 +19,19 @@ from hmu import system
 
 REPO = 'luuducson-stack/HMU_Bo_cong_cu_khu_dinh_danh_PDF'
 DEFAULT_BRANCH = 'dev-2.0'
+# TEMPORARY, until nixos/port is merged into dev-2.0: a NixOS install updating outside nix-shell (no HMU_UPDATE_BRANCH) would
+# pull dev-2.0 over its NixOS code. Set this to 'dev-2.0' with the merge (docs/nixos/plan.md, "Khi hợp vào dev-2.0").
+NON_WINDOWS_DEFAULT_BRANCH = 'nixos/port'
 
 
 def _branch() -> str:
-    """The branch the update button follows: HMU_UPDATE_BRANCH (shell.nix sets it on NixOS), else dev-2.0.
+    """The branch the update button follows: HMU_UPDATE_BRANCH (shell.nix sets it on NixOS), else dev-2.0 on Windows.
 
     Only a plain branch name is accepted (the value goes into a URL); anything else is ignored.
     """
     branch = os.environ.get('HMU_UPDATE_BRANCH', '')
-    return branch if re.fullmatch(r'[A-Za-z0-9._/-]{1,100}', branch) and '..' not in branch else DEFAULT_BRANCH
+    default = DEFAULT_BRANCH if system.PLATFORM == 'windows' else NON_WINDOWS_DEFAULT_BRANCH
+    return branch if re.fullmatch(r'[A-Za-z0-9._/-]{1,100}', branch) and '..' not in branch else default
 
 
 BRANCH = _branch()
