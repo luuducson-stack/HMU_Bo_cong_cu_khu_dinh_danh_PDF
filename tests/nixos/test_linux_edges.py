@@ -316,7 +316,7 @@ class KeepAwakeNoticeTests(unittest.TestCase):
                     stop.set()
                     return '', 0
                 admitted.append(1)
-                active['fake'] = dict(process=MagicMock(), attempt_id='a', started=time.monotonic())
+                active['fake'] = {'process': MagicMock(), 'attempt_id': 'a', 'started': time.monotonic()}
                 return admit_message, 1
 
             def reap(db_path, active, *args, **kwargs):

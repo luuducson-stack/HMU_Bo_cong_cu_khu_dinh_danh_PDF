@@ -7,8 +7,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from pathlib import Path
 import unittest
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW = ROOT / '.github' / 'workflows' / 'nixos.yml'
@@ -127,7 +127,7 @@ class TesseractLanguageStepTests(unittest.TestCase):
                 (Path(temp) / name).write_text(f'#!/bin/sh\n{body}\n')
                 (Path(temp) / name).chmod(0o755)
             env = {**os.environ, 'PATH': temp + os.pathsep + os.environ['PATH']}
-            done = subprocess.run([BASH, '-c', script], env=env, capture_output=True, text=True, encoding='utf8')
+            done = subprocess.run([BASH, '-c', script], env=env, capture_output=True, text=True, encoding='utf8', check=False)
         return done.returncode, done.stdout
 
     def test_both_languages_pass(self):
@@ -158,7 +158,7 @@ class KvmStepTests(unittest.TestCase):
 
             def run():
                 script = guard.replace('/dev/kvm', device.as_posix())
-                return subprocess.run([BASH, '-c', script], capture_output=True, text=True, encoding='utf8')
+                return subprocess.run([BASH, '-c', script], capture_output=True, text=True, encoding='utf8', check=False)
 
             missing = run()
             self.assertEqual(missing.returncode, 1)

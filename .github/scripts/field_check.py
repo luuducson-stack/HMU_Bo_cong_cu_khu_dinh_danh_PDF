@@ -7,6 +7,7 @@ does not match EXPECTED: a CI runner is not a NixOS machine, so these lines are 
 
 import re
 import sys
+from pathlib import Path
 
 START, END = '===== TÓM TẮT', '===== HẾT'
 # (pattern of a [KHONG DAT] line, why it is fine on a CI runner)
@@ -30,7 +31,7 @@ def check(text):
 
 
 def main(path):
-    counts, expected, unexpected, problems = check(open(path, encoding='utf8').read())
+    counts, expected, unexpected, problems = check(Path(path).read_text(encoding='utf8'))
     print(counts)
     for line in expected:
         print('EXPECTED on a CI runner:', line)

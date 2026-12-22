@@ -10,6 +10,7 @@ in ALLOWED explains it. Every rule says why the difference is the platform or th
 import json
 import re
 import sys
+from pathlib import Path
 
 WINDOWS_DATA = 'C:\\hmu_e2e'
 # (dotted key, value on Windows, value on Linux, why this is not a defect). Key and values are full-match regexes.
@@ -85,7 +86,9 @@ def explain(key, win, lin):
 
 def main(argv):
     windows_path, linux_path, linux_data = argv[1], argv[2], argv[argv.index('--linux-data') + 1]
-    load = lambda path: json.load(open(path, encoding='utf8'))  # noqa: E731
+    def load(path):
+        return json.loads(Path(path).read_text(encoding='utf8'))
+
     same, diffs = differences(load(windows_path), load(linux_path), linux_data)
     bad = 0
     for key, win, lin in diffs:

@@ -8,13 +8,13 @@ Runs `benchmarks/parity.py snapshot` here, compares with the Windows recording a
   the text OCR read, and Tesseract spells it differently from Windows OCR. For a case without OCR it FAILS.
 """
 
+import sys
 from collections import defaultdict
 from pathlib import Path
-import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-from benchmarks import parity  # noqa: E402
+from benchmarks import parity
 
 OCR_CASES = {'scan50', 'mixed10', 'largephoto2'}
 AUDIT_LINE = ': audit report differs'

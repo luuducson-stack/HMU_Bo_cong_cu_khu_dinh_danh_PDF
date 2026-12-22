@@ -4,8 +4,8 @@ import fnmatch
 import json
 import tempfile
 import types
-import unittest
 import unicodedata
+import unittest
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from unittest.mock import patch
 
@@ -80,7 +80,8 @@ class ExtensionFilterTests(unittest.TestCase):
     def test_two_names_that_differ_only_in_case_keep_a_fixed_order(self):
         names = ['x/a.pdf', 'x/A.pdf']
         posix = [PurePosixPath(name) for name in names]
-        self.assertEqual(sorted(posix, key=windows_order), sorted(posix[::-1], key=windows_order))
+        flipped = [PurePosixPath(name) for name in reversed(names)]
+        self.assertEqual(sorted(posix, key=windows_order), sorted(flipped, key=windows_order))
 
 
 class UpperCaseExtensionSites:
@@ -131,9 +132,9 @@ class UpperCaseExtensionSites:
         queue = self.root / 'queue'
         case = queue / 'one' / 'case'
         case.mkdir(parents=True)
-        files = [dict(source_name=src.name, sub_job=f's{n}') for n, src in enumerate(sources)]
+        files = [{'source_name': src.name, 'sub_job': f's{n}'} for n, src in enumerate(sources)]
         (case / 'case_manifest.json').write_text(
-            json.dumps(dict(source_path=str(folder), files=files, complete=True)), encoding='utf8'
+            json.dumps({'source_path': str(folder), 'files': files, 'complete': True}), encoding='utf8'
         )
         shas = {f's{n}': store.sha(src) for n, src in enumerate(sources)}
         state = types.SimpleNamespace(
