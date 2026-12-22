@@ -1,5 +1,7 @@
 import copy
+import hashlib
 import json
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -84,6 +86,45 @@ class AuditNormalizeTests(unittest.TestCase):
         two = 'job_id=fedcba9876543210fedcba9876543210; at 2027-01-02 03:04; D:/tmp/b/y.pdf; BN An'
         self.assertEqual(parity.audit_sha256(one), parity.audit_sha256(two))
         self.assertNotEqual(parity.audit_sha256(one), parity.audit_sha256(two.replace('BN An', 'BN Ba')))
+
+
+# What _AUDIT_NORMALIZE was before POSIX paths were added: the baseline audit hashes in docs/nixos/baseline were made with it.
+_WINDOWS_ONLY = [
+    (re.compile(r'[A-Za-z]:[\\/][^\s`|"\']*'), '<PATH>'),
+    (re.compile(r'[0-9a-fA-F]{16,}'), '<HEX>'),
+    (re.compile(r'\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?'), '<TIME>'),
+]
+
+
+def windows_only_sha256(text):
+    for pattern, token in _WINDOWS_ONLY:
+        text = pattern.sub(token, text)
+    return hashlib.sha256(text.encode('utf8')).hexdigest()
+
+
+class PosixAuditPathTests(unittest.TestCase):
+    def test_windows_path_normalisation_is_unchanged(self):
+        samples = [
+            'src C:\\Users\\Admin\\Desktop\\a b\\x.pdf done',
+            'src `D:/tmp/b/y.pdf` | z',
+            'path "E:\\HoSo\\BN 01\\file.pdf" and \'F:/x/y\'',
+            'Glucose 5.2 mmol/L, huyết áp 130/80, và/hoặc 1/2; ngày 2026-12-19T10:11:12Z; job 0123456789abcdef0123',
+            'no path at all',
+        ]
+        self.assertEqual(parity._AUDIT_NORMALIZE[0], (_WINDOWS_ONLY[0][0], '<PATH>'))
+        for text in samples:
+            with self.subTest(text=text):
+                self.assertEqual(parity.audit_sha256(text), windows_only_sha256(text))
+
+    def test_posix_paths_normalise_to_the_same_hash_as_windows_paths(self):
+        windows = 'source C:\\Temp\\hmu_parity_ab12\\native10_job\\x.pdf; `C:\\Users\\a\\b` | "D:/z"'
+        posix = 'source /tmp/hmu_parity_cd34/native10_job/x.pdf; `/home/runner/a/b` | "/nix/store/xx-z"'
+        self.assertEqual(parity.audit_sha256(windows), parity.audit_sha256(posix))
+
+    def test_slashes_in_clinical_text_are_not_paths(self):
+        for text in ('Glucose 5.2 mmol/L', 'HA 130/80 mmHg', 'và/hoặc', 'kg/m2 và 1/2', 'url x/tmp not a root path'):
+            with self.subTest(text=text):
+                self.assertEqual(parity.audit_sha256(text), windows_only_sha256(text))
 
 
 if __name__ == '__main__':

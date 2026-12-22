@@ -35,6 +35,8 @@ CASES = {
 # Order matters: paths first, so a hex run inside a path is not split.
 _AUDIT_NORMALIZE = [
     (re.compile(r'[A-Za-z]:[\\/][^\s`|"\']*'), '<PATH>'),
+    # A POSIX absolute path under a usual top folder; not "mmol/L" or "130/80", which have a word character before the slash.
+    (re.compile(r'(?<![\w/.:\\-])/(?:tmp|home|var|root|nix|mnt|run|usr|opt|srv|etc|Users)\b[^\s`|"\']*'), '<PATH>'),
     (re.compile(r'[0-9a-fA-F]{16,}'), '<HEX>'),
     (re.compile(r'\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?'), '<TIME>'),
 ]
