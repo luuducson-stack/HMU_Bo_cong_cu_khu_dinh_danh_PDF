@@ -300,6 +300,7 @@ class AppState:
             'workspace': get_workspace_config(self.root),
             'session': dict(self.session_meta),
             'active_task': dict(progress) if progress['status'] == 'running' else None,
+            'platform': system.PLATFORM,
         }
 
     def check_identity(self, req: dict) -> dict:

@@ -109,11 +109,11 @@ async function refreshBatch(){
    await openBatch(autoOpenId);
   }
  }catch(e){
-  $('batchStatus').textContent='Mất kết nối máy chủ ('+e.message+'). Hãy bật lại MO_CONG_CU.bat';
+  $('batchStatus').textContent='Mất kết nối máy chủ ('+e.message+'). Hãy bật lại '+launcherName();
   const wasOffline=serverOffline;
-  showOfflineModal('Mất kết nối máy chủ ('+e.message+'). Hãy bật lại MO_CONG_CU.bat');
+  showOfflineModal('Mất kết nối máy chủ ('+e.message+'). Hãy bật lại '+launcherName());
   if(!wasOffline){
-   notify('Mất kết nối tới máy chủ HMU! Vui lòng bật lại MO_CONG_CU.bat để tiếp tục.','err');
+   notify('Mất kết nối tới máy chủ HMU! Vui lòng bật lại '+launcherName()+' để tiếp tục.','err');
   }
  }
 }

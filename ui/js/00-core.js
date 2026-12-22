@@ -4,6 +4,17 @@ let exportStatusText='';
 let queueId=null,batchRows=[],batchIssues=[],previewOutput=false;
 const batchSelected=new Set(),retryingIds=new Set(),autoOpenedRetries=new Set();
 const batchLabels={QUEUED:'Chờ xử lý',PREPARING:'Đang phân tích',EXPORTING:'Đang khử / xuất',VERIFYING:'Đang kiểm PDF',NEEDS_REVIEW:'Chờ duyệt',READY:'Đã bàn giao',FAILED:'Lỗi',CANCELLING:'Đang dừng tiến trình',CANCELLED:'Đã hủy',DUPLICATE:'Trùng nội dung',DELETING:'Xóa chưa xong — thử Xóa lại'};
+let platform='windows';
+const launcherName=()=>platform==='linux'?'bash mo_cong_cu.sh':'MO_CONG_CU.bat';
+// The static page carries the Windows texts; only on Linux (/state: platform) they are swapped at boot.
+function applyPlatform(p){
+ platform=p==='linux'?'linux':'windows';
+ if(platform!=='linux')return;
+ $('workspaceHeading').textContent='NixOS Desktop Workspace';
+ $('batchPaths').placeholder='/home/<user>/HoSo/Dot01';
+ $('localPath').placeholder='~/HoSo/CaBenh';
+ $('folderDestination').placeholder='~/KetQua';
+}
 let token='',data=null,pn=0,img=new Image(),manual=false,start=null,preview=null,files=[],dirty=false,editVersion=0,working=false,focusedItemKey=null;
 let wsIssues=null,wsShownDigest=null,wsApproving=false,wsLoadSeq=0;
 let saveQueue=Promise.resolve();
@@ -183,6 +194,7 @@ function cleanErrorText(text,name,category){
  let out=String(text||'');
  if(/[A-Za-z]:\\\\/.test(out))out=out.replace(/\\\\/g,'\\');
  out=out.replace(/'?[A-Za-z]:[\\/][^'"\n]*?source_private\.(?:pdf|pending)'?/gi,name?'«'+name+'»':'file nguồn');
+ out=out.replace(/'?(?<![\w.])\/[^'"\n]*?source_private\.(?:pdf|pending)'?/gi,name?'«'+name+'»':'file nguồn');
  if(category!=='CODE_ERROR')out=out.replace(/\b[A-Z][A-Za-z]*(?:Error|Exception)[A-Za-z]*: /g,'');
  return out;
 }

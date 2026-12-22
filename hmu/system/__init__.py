@@ -33,6 +33,7 @@ else:
         tree_rss,
     )
 
+PLATFORM = 'windows' if os.name == 'nt' else 'linux'  # the web page shows its OS-specific texts from this
 MAX_PATH = 259 if os.name == 'nt' else None  # longest path Windows stores; None where there is no such limit
 
 

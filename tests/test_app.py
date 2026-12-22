@@ -477,6 +477,9 @@ class AppTests(unittest.TestCase):
             finally:
                 release.set()
 
+    def test_state_names_the_platform_so_the_page_can_show_its_texts(self):
+        self.assertEqual(self.req('GET', '/state')[1]['platform'], 'windows' if os.name == 'nt' else 'linux')
+
     def test_server_factory_uses_bound_port(self):
         self.assertEqual(self.req('GET', '/state')[0], 200)
         self.assertEqual(self.req('GET', '/state', headers={'Host': 'evil.test'})[0], 403)
