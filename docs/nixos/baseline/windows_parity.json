@@ -1,0 +1,3960 @@
+{
+ "case50/doc_000.pdf": {
+  "audit_sha256": "0772970e8a4ee3f2c27897dd458a500be8fd1dce42dfcf267535e8b4b4ef2bc3",
+  "pages": [
+   {
+    "page": 1,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 2,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   }
+  ],
+  "raster_sha256": [
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573"
+  ]
+ },
+ "case50/doc_001.pdf": {
+  "audit_sha256": "0772970e8a4ee3f2c27897dd458a500be8fd1dce42dfcf267535e8b4b4ef2bc3",
+  "pages": [
+   {
+    "page": 1,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 2,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   }
+  ],
+  "raster_sha256": [
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573"
+  ]
+ },
+ "case50/doc_002.pdf": {
+  "audit_sha256": "0772970e8a4ee3f2c27897dd458a500be8fd1dce42dfcf267535e8b4b4ef2bc3",
+  "pages": [
+   {
+    "page": 1,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 2,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   }
+  ],
+  "raster_sha256": [
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573"
+  ]
+ },
+ "case50/doc_003.pdf": {
+  "audit_sha256": "0772970e8a4ee3f2c27897dd458a500be8fd1dce42dfcf267535e8b4b4ef2bc3",
+  "pages": [
+   {
+    "page": 1,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 2,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   }
+  ],
+  "raster_sha256": [
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573"
+  ]
+ },
+ "case50/doc_004.pdf": {
+  "audit_sha256": "0772970e8a4ee3f2c27897dd458a500be8fd1dce42dfcf267535e8b4b4ef2bc3",
+  "pages": [
+   {
+    "page": 1,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 2,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   }
+  ],
+  "raster_sha256": [
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573"
+  ]
+ },
+ "case50/doc_005.pdf": {
+  "audit_sha256": "0772970e8a4ee3f2c27897dd458a500be8fd1dce42dfcf267535e8b4b4ef2bc3",
+  "pages": [
+   {
+    "page": 1,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 2,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   }
+  ],
+  "raster_sha256": [
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573"
+  ]
+ },
+ "case50/doc_006.pdf": {
+  "audit_sha256": "0772970e8a4ee3f2c27897dd458a500be8fd1dce42dfcf267535e8b4b4ef2bc3",
+  "pages": [
+   {
+    "page": 1,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 2,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   }
+  ],
+  "raster_sha256": [
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573"
+  ]
+ },
+ "case50/doc_007.pdf": {
+  "audit_sha256": "0772970e8a4ee3f2c27897dd458a500be8fd1dce42dfcf267535e8b4b4ef2bc3",
+  "pages": [
+   {
+    "page": 1,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 2,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   }
+  ],
+  "raster_sha256": [
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573"
+  ]
+ },
+ "case50/doc_008.pdf": {
+  "audit_sha256": "0772970e8a4ee3f2c27897dd458a500be8fd1dce42dfcf267535e8b4b4ef2bc3",
+  "pages": [
+   {
+    "page": 1,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 2,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   }
+  ],
+  "raster_sha256": [
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573"
+  ]
+ },
+ "case50/doc_009.pdf": {
+  "audit_sha256": "0772970e8a4ee3f2c27897dd458a500be8fd1dce42dfcf267535e8b4b4ef2bc3",
+  "pages": [
+   {
+    "page": 1,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 2,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   }
+  ],
+  "raster_sha256": [
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573"
+  ]
+ },
+ "case50/doc_010.pdf": {
+  "audit_sha256": "0772970e8a4ee3f2c27897dd458a500be8fd1dce42dfcf267535e8b4b4ef2bc3",
+  "pages": [
+   {
+    "page": 1,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 2,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   }
+  ],
+  "raster_sha256": [
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573"
+  ]
+ },
+ "case50/doc_011.pdf": {
+  "audit_sha256": "0772970e8a4ee3f2c27897dd458a500be8fd1dce42dfcf267535e8b4b4ef2bc3",
+  "pages": [
+   {
+    "page": 1,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 2,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   }
+  ],
+  "raster_sha256": [
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573"
+  ]
+ },
+ "case50/doc_012.pdf": {
+  "audit_sha256": "0772970e8a4ee3f2c27897dd458a500be8fd1dce42dfcf267535e8b4b4ef2bc3",
+  "pages": [
+   {
+    "page": 1,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 2,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   }
+  ],
+  "raster_sha256": [
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573"
+  ]
+ },
+ "case50/doc_013.pdf": {
+  "audit_sha256": "0772970e8a4ee3f2c27897dd458a500be8fd1dce42dfcf267535e8b4b4ef2bc3",
+  "pages": [
+   {
+    "page": 1,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 2,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   }
+  ],
+  "raster_sha256": [
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573"
+  ]
+ },
+ "case50/doc_014.pdf": {
+  "audit_sha256": "0772970e8a4ee3f2c27897dd458a500be8fd1dce42dfcf267535e8b4b4ef2bc3",
+  "pages": [
+   {
+    "page": 1,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 2,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   }
+  ],
+  "raster_sha256": [
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573"
+  ]
+ },
+ "case50/doc_015.pdf": {
+  "audit_sha256": "0772970e8a4ee3f2c27897dd458a500be8fd1dce42dfcf267535e8b4b4ef2bc3",
+  "pages": [
+   {
+    "page": 1,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 2,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   }
+  ],
+  "raster_sha256": [
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573"
+  ]
+ },
+ "case50/doc_016.pdf": {
+  "audit_sha256": "0772970e8a4ee3f2c27897dd458a500be8fd1dce42dfcf267535e8b4b4ef2bc3",
+  "pages": [
+   {
+    "page": 1,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 2,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   }
+  ],
+  "raster_sha256": [
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573"
+  ]
+ },
+ "case50/doc_017.pdf": {
+  "audit_sha256": "0772970e8a4ee3f2c27897dd458a500be8fd1dce42dfcf267535e8b4b4ef2bc3",
+  "pages": [
+   {
+    "page": 1,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 2,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   }
+  ],
+  "raster_sha256": [
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573"
+  ]
+ },
+ "case50/doc_018.pdf": {
+  "audit_sha256": "0772970e8a4ee3f2c27897dd458a500be8fd1dce42dfcf267535e8b4b4ef2bc3",
+  "pages": [
+   {
+    "page": 1,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 2,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   }
+  ],
+  "raster_sha256": [
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573"
+  ]
+ },
+ "case50/doc_019.pdf": {
+  "audit_sha256": "0772970e8a4ee3f2c27897dd458a500be8fd1dce42dfcf267535e8b4b4ef2bc3",
+  "pages": [
+   {
+    "page": 1,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 2,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   }
+  ],
+  "raster_sha256": [
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573"
+  ]
+ },
+ "case50/doc_020.pdf": {
+  "audit_sha256": "0772970e8a4ee3f2c27897dd458a500be8fd1dce42dfcf267535e8b4b4ef2bc3",
+  "pages": [
+   {
+    "page": 1,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 2,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   }
+  ],
+  "raster_sha256": [
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573"
+  ]
+ },
+ "case50/doc_021.pdf": {
+  "audit_sha256": "0772970e8a4ee3f2c27897dd458a500be8fd1dce42dfcf267535e8b4b4ef2bc3",
+  "pages": [
+   {
+    "page": 1,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 2,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   }
+  ],
+  "raster_sha256": [
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573"
+  ]
+ },
+ "case50/doc_022.pdf": {
+  "audit_sha256": "0772970e8a4ee3f2c27897dd458a500be8fd1dce42dfcf267535e8b4b4ef2bc3",
+  "pages": [
+   {
+    "page": 1,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 2,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   }
+  ],
+  "raster_sha256": [
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573"
+  ]
+ },
+ "case50/doc_023.pdf": {
+  "audit_sha256": "0772970e8a4ee3f2c27897dd458a500be8fd1dce42dfcf267535e8b4b4ef2bc3",
+  "pages": [
+   {
+    "page": 1,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 2,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   }
+  ],
+  "raster_sha256": [
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573"
+  ]
+ },
+ "case50/doc_024.pdf": {
+  "audit_sha256": "0772970e8a4ee3f2c27897dd458a500be8fd1dce42dfcf267535e8b4b4ef2bc3",
+  "pages": [
+   {
+    "page": 1,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 2,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   }
+  ],
+  "raster_sha256": [
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573"
+  ]
+ },
+ "case50/doc_025.pdf": {
+  "audit_sha256": "0772970e8a4ee3f2c27897dd458a500be8fd1dce42dfcf267535e8b4b4ef2bc3",
+  "pages": [
+   {
+    "page": 1,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 2,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   }
+  ],
+  "raster_sha256": [
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573"
+  ]
+ },
+ "case50/doc_026.pdf": {
+  "audit_sha256": "0772970e8a4ee3f2c27897dd458a500be8fd1dce42dfcf267535e8b4b4ef2bc3",
+  "pages": [
+   {
+    "page": 1,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 2,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   }
+  ],
+  "raster_sha256": [
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573"
+  ]
+ },
+ "case50/doc_027.pdf": {
+  "audit_sha256": "0772970e8a4ee3f2c27897dd458a500be8fd1dce42dfcf267535e8b4b4ef2bc3",
+  "pages": [
+   {
+    "page": 1,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 2,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   }
+  ],
+  "raster_sha256": [
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573"
+  ]
+ },
+ "case50/doc_028.pdf": {
+  "audit_sha256": "0772970e8a4ee3f2c27897dd458a500be8fd1dce42dfcf267535e8b4b4ef2bc3",
+  "pages": [
+   {
+    "page": 1,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 2,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   }
+  ],
+  "raster_sha256": [
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573"
+  ]
+ },
+ "case50/doc_029.pdf": {
+  "audit_sha256": "0772970e8a4ee3f2c27897dd458a500be8fd1dce42dfcf267535e8b4b4ef2bc3",
+  "pages": [
+   {
+    "page": 1,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 2,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   }
+  ],
+  "raster_sha256": [
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573"
+  ]
+ },
+ "case50/doc_030.pdf": {
+  "audit_sha256": "0772970e8a4ee3f2c27897dd458a500be8fd1dce42dfcf267535e8b4b4ef2bc3",
+  "pages": [
+   {
+    "page": 1,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 2,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   }
+  ],
+  "raster_sha256": [
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573"
+  ]
+ },
+ "case50/doc_031.pdf": {
+  "audit_sha256": "0772970e8a4ee3f2c27897dd458a500be8fd1dce42dfcf267535e8b4b4ef2bc3",
+  "pages": [
+   {
+    "page": 1,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 2,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   }
+  ],
+  "raster_sha256": [
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573"
+  ]
+ },
+ "case50/doc_032.pdf": {
+  "audit_sha256": "0772970e8a4ee3f2c27897dd458a500be8fd1dce42dfcf267535e8b4b4ef2bc3",
+  "pages": [
+   {
+    "page": 1,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 2,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   }
+  ],
+  "raster_sha256": [
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573"
+  ]
+ },
+ "case50/doc_033.pdf": {
+  "audit_sha256": "0772970e8a4ee3f2c27897dd458a500be8fd1dce42dfcf267535e8b4b4ef2bc3",
+  "pages": [
+   {
+    "page": 1,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 2,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   }
+  ],
+  "raster_sha256": [
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573"
+  ]
+ },
+ "case50/doc_034.pdf": {
+  "audit_sha256": "0772970e8a4ee3f2c27897dd458a500be8fd1dce42dfcf267535e8b4b4ef2bc3",
+  "pages": [
+   {
+    "page": 1,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 2,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   }
+  ],
+  "raster_sha256": [
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573"
+  ]
+ },
+ "case50/doc_035.pdf": {
+  "audit_sha256": "0772970e8a4ee3f2c27897dd458a500be8fd1dce42dfcf267535e8b4b4ef2bc3",
+  "pages": [
+   {
+    "page": 1,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 2,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   }
+  ],
+  "raster_sha256": [
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573"
+  ]
+ },
+ "case50/doc_036.pdf": {
+  "audit_sha256": "0772970e8a4ee3f2c27897dd458a500be8fd1dce42dfcf267535e8b4b4ef2bc3",
+  "pages": [
+   {
+    "page": 1,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 2,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   }
+  ],
+  "raster_sha256": [
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573"
+  ]
+ },
+ "case50/doc_037.pdf": {
+  "audit_sha256": "0772970e8a4ee3f2c27897dd458a500be8fd1dce42dfcf267535e8b4b4ef2bc3",
+  "pages": [
+   {
+    "page": 1,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 2,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   }
+  ],
+  "raster_sha256": [
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573"
+  ]
+ },
+ "case50/doc_038.pdf": {
+  "audit_sha256": "0772970e8a4ee3f2c27897dd458a500be8fd1dce42dfcf267535e8b4b4ef2bc3",
+  "pages": [
+   {
+    "page": 1,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 2,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   }
+  ],
+  "raster_sha256": [
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573"
+  ]
+ },
+ "case50/doc_039.pdf": {
+  "audit_sha256": "0772970e8a4ee3f2c27897dd458a500be8fd1dce42dfcf267535e8b4b4ef2bc3",
+  "pages": [
+   {
+    "page": 1,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 2,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   }
+  ],
+  "raster_sha256": [
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573"
+  ]
+ },
+ "case50/doc_040.pdf": {
+  "audit_sha256": "0772970e8a4ee3f2c27897dd458a500be8fd1dce42dfcf267535e8b4b4ef2bc3",
+  "pages": [
+   {
+    "page": 1,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 2,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   }
+  ],
+  "raster_sha256": [
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573"
+  ]
+ },
+ "case50/doc_041.pdf": {
+  "audit_sha256": "0772970e8a4ee3f2c27897dd458a500be8fd1dce42dfcf267535e8b4b4ef2bc3",
+  "pages": [
+   {
+    "page": 1,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 2,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   }
+  ],
+  "raster_sha256": [
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573"
+  ]
+ },
+ "case50/doc_042.pdf": {
+  "audit_sha256": "0772970e8a4ee3f2c27897dd458a500be8fd1dce42dfcf267535e8b4b4ef2bc3",
+  "pages": [
+   {
+    "page": 1,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 2,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   }
+  ],
+  "raster_sha256": [
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573"
+  ]
+ },
+ "case50/doc_043.pdf": {
+  "audit_sha256": "0772970e8a4ee3f2c27897dd458a500be8fd1dce42dfcf267535e8b4b4ef2bc3",
+  "pages": [
+   {
+    "page": 1,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 2,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   }
+  ],
+  "raster_sha256": [
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573"
+  ]
+ },
+ "case50/doc_044.pdf": {
+  "audit_sha256": "0772970e8a4ee3f2c27897dd458a500be8fd1dce42dfcf267535e8b4b4ef2bc3",
+  "pages": [
+   {
+    "page": 1,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 2,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   }
+  ],
+  "raster_sha256": [
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573"
+  ]
+ },
+ "case50/doc_045.pdf": {
+  "audit_sha256": "0772970e8a4ee3f2c27897dd458a500be8fd1dce42dfcf267535e8b4b4ef2bc3",
+  "pages": [
+   {
+    "page": 1,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 2,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   }
+  ],
+  "raster_sha256": [
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573"
+  ]
+ },
+ "case50/doc_046.pdf": {
+  "audit_sha256": "0772970e8a4ee3f2c27897dd458a500be8fd1dce42dfcf267535e8b4b4ef2bc3",
+  "pages": [
+   {
+    "page": 1,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 2,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   }
+  ],
+  "raster_sha256": [
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573"
+  ]
+ },
+ "case50/doc_047.pdf": {
+  "audit_sha256": "0772970e8a4ee3f2c27897dd458a500be8fd1dce42dfcf267535e8b4b4ef2bc3",
+  "pages": [
+   {
+    "page": 1,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 2,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   }
+  ],
+  "raster_sha256": [
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573"
+  ]
+ },
+ "case50/doc_048.pdf": {
+  "audit_sha256": "0772970e8a4ee3f2c27897dd458a500be8fd1dce42dfcf267535e8b4b4ef2bc3",
+  "pages": [
+   {
+    "page": 1,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 2,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   }
+  ],
+  "raster_sha256": [
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573"
+  ]
+ },
+ "case50/doc_049.pdf": {
+  "audit_sha256": "0772970e8a4ee3f2c27897dd458a500be8fd1dce42dfcf267535e8b4b4ef2bc3",
+  "pages": [
+   {
+    "page": 1,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 2,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   }
+  ],
+  "raster_sha256": [
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573"
+  ]
+ },
+ "largephoto2/input.pdf": {
+  "audit_sha256": "f7108628c98240fed8cf3e5d5468ee28d42dcf7634926087685d68035a45dd6c",
+  "pages": [
+   {
+    "page": 1,
+    "proposals": [
+     [
+      "IMAGE_REVIEW",
+      "",
+      [
+       150.0,
+       300.0,
+       1050.0,
+       1500.0
+      ],
+      false
+     ],
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 2,
+    "proposals": [
+     [
+      "IMAGE_REVIEW",
+      "",
+      [
+       150.0,
+       300.0,
+       1050.0,
+       1500.0
+      ],
+      false
+     ],
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   }
+  ],
+  "raster_sha256": [
+   "e191e190607281046700f9e2e03cd48f47342b39035abbaa6c0be9a2838157aa",
+   "e191e190607281046700f9e2e03cd48f47342b39035abbaa6c0be9a2838157aa"
+  ]
+ },
+ "mixed10/input.pdf": {
+  "audit_sha256": "fa102a49541a38a797af20ac64e91cf221b213cbe3bc48dfbe30d1f7b81b5608",
+  "pages": [
+   {
+    "page": 1,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       85.63,
+       47.36,
+       192.95,
+       63.43
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 2,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       85.63,
+       47.36,
+       192.95,
+       63.43
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 3,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       85.63,
+       47.36,
+       192.95,
+       63.43
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 4,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       85.63,
+       47.36,
+       192.95,
+       63.43
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 5,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       85.63,
+       47.36,
+       192.95,
+       63.43
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 6,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       85.63,
+       47.36,
+       192.95,
+       63.43
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 7,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       85.63,
+       47.36,
+       192.95,
+       63.43
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 8,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       85.63,
+       47.36,
+       192.95,
+       63.43
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 9,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       85.63,
+       47.36,
+       192.95,
+       63.43
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 10,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       85.63,
+       47.36,
+       192.95,
+       63.43
+      ],
+      true
+     ]
+    ]
+   }
+  ],
+  "raster_sha256": [
+   "3d8412fe7af52d86d1ae7a5d06443f197ddc929da52eb852088cbb87773ba0a3",
+   "3d8412fe7af52d86d1ae7a5d06443f197ddc929da52eb852088cbb87773ba0a3",
+   "3d8412fe7af52d86d1ae7a5d06443f197ddc929da52eb852088cbb87773ba0a3",
+   "3d8412fe7af52d86d1ae7a5d06443f197ddc929da52eb852088cbb87773ba0a3",
+   "3d8412fe7af52d86d1ae7a5d06443f197ddc929da52eb852088cbb87773ba0a3",
+   "3d8412fe7af52d86d1ae7a5d06443f197ddc929da52eb852088cbb87773ba0a3",
+   "3d8412fe7af52d86d1ae7a5d06443f197ddc929da52eb852088cbb87773ba0a3",
+   "3d8412fe7af52d86d1ae7a5d06443f197ddc929da52eb852088cbb87773ba0a3",
+   "3d8412fe7af52d86d1ae7a5d06443f197ddc929da52eb852088cbb87773ba0a3",
+   "3d8412fe7af52d86d1ae7a5d06443f197ddc929da52eb852088cbb87773ba0a3"
+  ]
+ },
+ "native10/input.pdf": {
+  "audit_sha256": "0014a99fba9c2f5671e7558c54cd08aff37a9e0cea328e00d7ec0b2115ef08bb",
+  "pages": [
+   {
+    "page": 1,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 2,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 3,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 4,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 5,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 6,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 7,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 8,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 9,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 10,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   }
+  ],
+  "raster_sha256": [
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573"
+  ]
+ },
+ "scan50/input.pdf": {
+  "audit_sha256": "645d65e6d11e559a987f2c682dd185a32472c7a3ba925b4ff10d00c0a61a5765",
+  "pages": [
+   {
+    "page": 1,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       85.63,
+       47.36,
+       192.95,
+       63.43
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 2,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       85.63,
+       47.36,
+       192.95,
+       63.43
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 3,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       85.63,
+       47.36,
+       192.95,
+       63.43
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 4,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       85.63,
+       47.36,
+       192.95,
+       63.43
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 5,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       85.63,
+       47.36,
+       192.95,
+       63.43
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 6,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       85.63,
+       47.36,
+       192.95,
+       63.43
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 7,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       85.63,
+       47.36,
+       192.95,
+       63.43
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 8,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       85.63,
+       47.36,
+       192.95,
+       63.43
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 9,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       85.63,
+       47.36,
+       192.95,
+       63.43
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 10,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       85.63,
+       47.36,
+       192.95,
+       63.43
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 11,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       85.63,
+       47.36,
+       192.95,
+       63.43
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 12,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       85.63,
+       47.36,
+       192.95,
+       63.43
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 13,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       85.63,
+       47.36,
+       192.95,
+       63.43
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 14,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       85.63,
+       47.36,
+       192.95,
+       63.43
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 15,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       85.63,
+       47.36,
+       192.95,
+       63.43
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 16,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       85.63,
+       47.36,
+       192.95,
+       63.43
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 17,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       85.63,
+       47.36,
+       192.95,
+       63.43
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 18,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       85.63,
+       47.36,
+       192.95,
+       63.43
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 19,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       85.63,
+       47.36,
+       192.95,
+       63.43
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 20,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       85.63,
+       47.36,
+       192.95,
+       63.43
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 21,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       85.63,
+       47.36,
+       192.95,
+       63.43
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 22,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       85.63,
+       47.36,
+       192.95,
+       63.43
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 23,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       85.63,
+       47.36,
+       192.95,
+       63.43
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 24,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       85.63,
+       47.36,
+       192.95,
+       63.43
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 25,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       85.63,
+       47.36,
+       192.95,
+       63.43
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 26,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       85.63,
+       47.36,
+       192.95,
+       63.43
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 27,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       85.63,
+       47.36,
+       192.95,
+       63.43
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 28,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       85.63,
+       47.36,
+       192.95,
+       63.43
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 29,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       85.63,
+       47.36,
+       192.95,
+       63.43
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 30,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       85.63,
+       47.36,
+       192.95,
+       63.43
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 31,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       85.63,
+       47.36,
+       192.95,
+       63.43
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 32,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       85.63,
+       47.36,
+       192.95,
+       63.43
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 33,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       85.63,
+       47.36,
+       192.95,
+       63.43
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 34,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       85.63,
+       47.36,
+       192.95,
+       63.43
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 35,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       85.63,
+       47.36,
+       192.95,
+       63.43
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 36,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       85.63,
+       47.36,
+       192.95,
+       63.43
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 37,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       85.63,
+       47.36,
+       192.95,
+       63.43
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 38,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       85.63,
+       47.36,
+       192.95,
+       63.43
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 39,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       85.63,
+       47.36,
+       192.95,
+       63.43
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 40,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       85.63,
+       47.36,
+       192.95,
+       63.43
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 41,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       85.63,
+       47.36,
+       192.95,
+       63.43
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 42,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       85.63,
+       47.36,
+       192.95,
+       63.43
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 43,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       85.63,
+       47.36,
+       192.95,
+       63.43
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 44,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       85.63,
+       47.36,
+       192.95,
+       63.43
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 45,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       85.63,
+       47.36,
+       192.95,
+       63.43
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 46,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       85.63,
+       47.36,
+       192.95,
+       63.43
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 47,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       85.63,
+       47.36,
+       192.95,
+       63.43
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 48,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       85.63,
+       47.36,
+       192.95,
+       63.43
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 49,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       85.63,
+       47.36,
+       192.95,
+       63.43
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 50,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       85.63,
+       47.36,
+       192.95,
+       63.43
+      ],
+      true
+     ]
+    ]
+   }
+  ],
+  "raster_sha256": [
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573",
+   "565619fe99b26a7e851eeb3052734bbb32eec817816cd1756cdb8eb7135d3573"
+  ]
+ },
+ "vector20/input.pdf": {
+  "audit_sha256": "e31d3591d90d7da31ad2c6e408d353dab4027e9e97c04c9588989440b4654190",
+  "pages": [
+   {
+    "page": 1,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 2,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 3,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 4,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 5,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 6,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 7,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 8,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 9,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 10,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 11,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 12,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 13,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 14,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 15,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 16,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 17,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 18,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 19,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 20,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ]
+    ]
+   }
+  ],
+  "raster_sha256": [
+   "736d4cf25162daf5109b61b38f841cc61653501aa8fff6e398ae8a9a5b0bd3ff",
+   "736d4cf25162daf5109b61b38f841cc61653501aa8fff6e398ae8a9a5b0bd3ff",
+   "736d4cf25162daf5109b61b38f841cc61653501aa8fff6e398ae8a9a5b0bd3ff",
+   "736d4cf25162daf5109b61b38f841cc61653501aa8fff6e398ae8a9a5b0bd3ff",
+   "736d4cf25162daf5109b61b38f841cc61653501aa8fff6e398ae8a9a5b0bd3ff",
+   "736d4cf25162daf5109b61b38f841cc61653501aa8fff6e398ae8a9a5b0bd3ff",
+   "736d4cf25162daf5109b61b38f841cc61653501aa8fff6e398ae8a9a5b0bd3ff",
+   "736d4cf25162daf5109b61b38f841cc61653501aa8fff6e398ae8a9a5b0bd3ff",
+   "736d4cf25162daf5109b61b38f841cc61653501aa8fff6e398ae8a9a5b0bd3ff",
+   "736d4cf25162daf5109b61b38f841cc61653501aa8fff6e398ae8a9a5b0bd3ff",
+   "736d4cf25162daf5109b61b38f841cc61653501aa8fff6e398ae8a9a5b0bd3ff",
+   "736d4cf25162daf5109b61b38f841cc61653501aa8fff6e398ae8a9a5b0bd3ff",
+   "736d4cf25162daf5109b61b38f841cc61653501aa8fff6e398ae8a9a5b0bd3ff",
+   "736d4cf25162daf5109b61b38f841cc61653501aa8fff6e398ae8a9a5b0bd3ff",
+   "736d4cf25162daf5109b61b38f841cc61653501aa8fff6e398ae8a9a5b0bd3ff",
+   "736d4cf25162daf5109b61b38f841cc61653501aa8fff6e398ae8a9a5b0bd3ff",
+   "736d4cf25162daf5109b61b38f841cc61653501aa8fff6e398ae8a9a5b0bd3ff",
+   "736d4cf25162daf5109b61b38f841cc61653501aa8fff6e398ae8a9a5b0bd3ff",
+   "736d4cf25162daf5109b61b38f841cc61653501aa8fff6e398ae8a9a5b0bd3ff",
+   "736d4cf25162daf5109b61b38f841cc61653501aa8fff6e398ae8a9a5b0bd3ff"
+  ]
+ },
+ "watermark10/input.pdf": {
+  "audit_sha256": "20ccfd63175712fe57afb629ee901d1fdfb4a52d5b5c0ff674f98940077f9c23",
+  "pages": [
+   {
+    "page": 1,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ],
+     [
+      "WATERMARK_TEXT",
+      "reviewed_watermark_object",
+      [
+       95.31,
+       143.48,
+       271.72,
+       252.26
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 2,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ],
+     [
+      "WATERMARK_TEXT",
+      "reviewed_watermark_object",
+      [
+       95.31,
+       143.48,
+       271.72,
+       252.26
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 3,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ],
+     [
+      "WATERMARK_TEXT",
+      "reviewed_watermark_object",
+      [
+       95.31,
+       143.48,
+       271.72,
+       252.26
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 4,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ],
+     [
+      "WATERMARK_TEXT",
+      "reviewed_watermark_object",
+      [
+       95.31,
+       143.48,
+       271.72,
+       252.26
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 5,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ],
+     [
+      "WATERMARK_TEXT",
+      "reviewed_watermark_object",
+      [
+       95.31,
+       143.48,
+       271.72,
+       252.26
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 6,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ],
+     [
+      "WATERMARK_TEXT",
+      "reviewed_watermark_object",
+      [
+       95.31,
+       143.48,
+       271.72,
+       252.26
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 7,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ],
+     [
+      "WATERMARK_TEXT",
+      "reviewed_watermark_object",
+      [
+       95.31,
+       143.48,
+       271.72,
+       252.26
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 8,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ],
+     [
+      "WATERMARK_TEXT",
+      "reviewed_watermark_object",
+      [
+       95.31,
+       143.48,
+       271.72,
+       252.26
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 9,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ],
+     [
+      "WATERMARK_TEXT",
+      "reviewed_watermark_object",
+      [
+       95.31,
+       143.48,
+       271.72,
+       252.26
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "page": 10,
+    "proposals": [
+     [
+      "PATIENT_NAME",
+      "v20_strict_field",
+      [
+       84.78,
+       46.83,
+       193.9,
+       65.83
+      ],
+      true
+     ],
+     [
+      "WATERMARK_TEXT",
+      "reviewed_watermark_object",
+      [
+       95.31,
+       143.48,
+       271.72,
+       252.26
+      ],
+      true
+     ]
+    ]
+   }
+  ],
+  "raster_sha256": [
+   "526f19fda8bd547b4b604beca45e29e106f89904044a01517c3678bbf9671056",
+   "526f19fda8bd547b4b604beca45e29e106f89904044a01517c3678bbf9671056",
+   "526f19fda8bd547b4b604beca45e29e106f89904044a01517c3678bbf9671056",
+   "526f19fda8bd547b4b604beca45e29e106f89904044a01517c3678bbf9671056",
+   "526f19fda8bd547b4b604beca45e29e106f89904044a01517c3678bbf9671056",
+   "526f19fda8bd547b4b604beca45e29e106f89904044a01517c3678bbf9671056",
+   "526f19fda8bd547b4b604beca45e29e106f89904044a01517c3678bbf9671056",
+   "526f19fda8bd547b4b604beca45e29e106f89904044a01517c3678bbf9671056",
+   "526f19fda8bd547b4b604beca45e29e106f89904044a01517c3678bbf9671056",
+   "526f19fda8bd547b4b604beca45e29e106f89904044a01517c3678bbf9671056"
+  ]
+ }
+}
