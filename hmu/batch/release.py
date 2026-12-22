@@ -180,7 +180,8 @@ def _merge_loose_release(staging, dest, manifests, reports, *, replace_cases=Fal
             new_cases = {e['case_id'] for e in entries}
             old = [e for e in old if e.get('case_id') not in new_cases]
         store.save_json(staging / name, dict(files=old + entries))
-    for f in sorted(staging.rglob('*.pdf')):
+    # Not rglob('*.pdf'): that ignores case on Windows only, so on Linux 'SCAN1.PDF' stayed in staging and was deleted with it.
+    for f in sorted(p for p in staging.rglob('*') if p.suffix.lower() == '.pdf'):
         out = dest / f.relative_to(staging)
         out.parent.mkdir(parents=True, exist_ok=True)
         os.replace(f, out)
