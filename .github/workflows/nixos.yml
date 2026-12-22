@@ -5,7 +5,6 @@ name: nixos
 on:
   push:
     branches: [nixos/port]
-    paths-ignore: ['.github/diag/**', '.github/workflows/diag-address.yml']  # TEMPORARY (fix-address)
   workflow_dispatch:
 
 defaults:
