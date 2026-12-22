@@ -637,8 +637,8 @@ class SkipExistingHttpTests(unittest.TestCase):
         self.process_all()
         first = self.post('/batch/release_folder', {'paths': [str(self.data_root)], 'destination': str(self.dd)})[1]
         self.assertEqual((len(first['exported']), first['already']), (1, []))
-        # same folder spelled differently: upper case, quotes, trailing blanks
-        spelled = '  "' + str(self.dd).upper() + '"  '
+        # same folder spelled differently: quotes, trailing blanks, and (Windows paths ignore case) upper case
+        spelled = '  "' + (str(self.dd).upper() if os.name == 'nt' else str(self.dd)) + '"  '
         again = self.post('/batch/release_folder', {'paths': [str(self.data_root)], 'destination': spelled})
         self.assertEqual(again[0], 200, again)
         self.assertEqual((again[1]['exported'], len(again[1]['already']), again[1]['comparisons']), ([], 1, []))
