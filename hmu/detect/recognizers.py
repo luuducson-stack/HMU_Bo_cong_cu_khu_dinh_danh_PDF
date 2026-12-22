@@ -9,6 +9,8 @@ import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from typing import List, Dict, Tuple, Iterable, Optional
 
+from hmu.pdf.files import by_extension, windows_order
+
 
 @dataclass
 class Finding:
@@ -1724,8 +1726,12 @@ def build_case_xml_index(case_path):
             break
     files = set()
     for directory in xml_dirs:
-        files.update(directory.glob('*.xml') if directory.name.lower() == 'pdf' else directory.rglob('*.xml'))
-    candidates = [case_dir.name] + ([path.stem] if path.is_file() else [p.stem for p in case_dir.glob('*.pdf')])
+        files.update(
+            by_extension(directory.glob('*') if directory.name.lower() == 'pdf' else directory.rglob('*'), '.xml')
+        )
+    candidates = [case_dir.name] + (
+        [path.stem] if path.is_file() else [p.stem for p in by_extension(case_dir.glob('*'), '.pdf')]
+    )
     identities = []
     for candidate in candidates:
         candidate = unicodedata.normalize('NFC', candidate)
@@ -1736,7 +1742,7 @@ def build_case_xml_index(case_path):
         if 2 <= len(cleaned.split()) <= 6 and re.fullmatch(PERSON_NAME, cleaned) and _valid('PATIENT_NAME', cleaned):
             identities.append(_strip_accents(cleaned.lower()))
     result = []
-    for xml_path in sorted(files):
+    for xml_path in sorted(files, key=windows_order):
         label = _strip_accents((xml_path.parent.name + ' ' + xml_path.name).replace('_', ' ').lower())
         if not any(identity in label for identity in identities):
             continue

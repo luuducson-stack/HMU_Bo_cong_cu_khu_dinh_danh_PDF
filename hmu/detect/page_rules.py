@@ -9,6 +9,7 @@ from pathlib import Path
 import fitz
 
 from hmu.detect.recognizers import SURNAMES, _strip_accents
+from hmu.pdf.files import by_extension
 from hmu.pdf.text import page_image_info, page_words
 
 HOSP = re.compile(
@@ -276,7 +277,7 @@ def folder_values(folder: Path, skipped: list | None = None) -> dict:
     """Labelled values from the text layer of every PDF directly in `folder`; unread files are added to `skipped`."""
     skipped = [] if skipped is None else skipped
     codes, ids = set(), set()
-    for path in folder.glob('*.pdf'):
+    for path in by_extension(folder.glob('*'), '.pdf'):
         try:
             with fitz.open(path) as doc:
                 if doc.needs_pass:

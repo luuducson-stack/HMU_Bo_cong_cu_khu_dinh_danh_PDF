@@ -50,6 +50,7 @@ from hmu.detect.signatures import (
 from hmu.jobs.audit import _build_redacted_markdown, generate_audit_markdown
 from hmu.jobs.store import ensure_job, save_json, sha
 from hmu.ocr import ocr_pdf_pages, ocr_pdf_regions, ocr_settings_fingerprint
+from hmu.pdf.files import by_extension, windows_order
 from hmu.pdf.render import _render_scan_pages, PreviewWriter
 from hmu.pdf.text import char_map, combine_page_maps, page_dict, page_image_info, span_rects
 from hmu.pdf.watermark import _watermark_proof, _watermark_xrefs, remove_isolated_watermarks, rotated_watermark_rects
@@ -781,7 +782,7 @@ def prepare_case(case_path, job_root, study_id='HMU_CASE_0001', progress_cb=None
     if not resume and job_root.exists() and any(job_root.iterdir()):
         raise ValueError('Use a new empty job_root directory')
     job_root.mkdir(parents=True, exist_ok=True)
-    pdfs = [case_path] if case_path.is_file() else sorted(case_path.glob('*.pdf'))
+    pdfs = [case_path] if case_path.is_file() else sorted(by_extension(case_path.glob('*'), '.pdf'), key=windows_order)
     if not pdfs:
         raise ValueError(f'Không tìm thấy file PDF trực tiếp trong thư mục: {case_path}')
 

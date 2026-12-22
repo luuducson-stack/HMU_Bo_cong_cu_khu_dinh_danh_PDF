@@ -15,6 +15,7 @@ from hmu.delivery import get_workspace_config
 from hmu.errors import record_error_event
 from hmu.jobs import store
 from hmu.jobs.store import save_json
+from hmu.pdf.files import by_extension, windows_order
 from hmu.web.http import Reply
 
 
@@ -215,7 +216,7 @@ class AppState:
         root, case_root, active, read_review = self.root, self.case_root, self.active, self.read_review
         resolved_target = target.resolve()
         if resolved_target.is_dir():
-            pdfs = sorted(resolved_target.glob('*.pdf'))
+            pdfs = sorted(by_extension(resolved_target.glob('*'), '.pdf'), key=windows_order)
             if not pdfs:
                 return None
             candidates = sorted(

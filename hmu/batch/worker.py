@@ -11,6 +11,7 @@ import time
 from hmu import POLICY, system
 from hmu import fingerprint as code_fingerprint
 from hmu.batch import store as queue_store
+from hmu.pdf.files import by_extension
 
 
 def processing_fingerprint(row):
@@ -61,7 +62,9 @@ def folder_deid_values(row):
     cache = None
     if row.get('job_dir'):
         try:
-            listing = sorted((p.name, p.stat().st_size, p.stat().st_mtime_ns) for p in folder.glob('*.pdf'))
+            listing = sorted(
+                (p.name, p.stat().st_size, p.stat().st_mtime_ns) for p in by_extension(folder.glob('*'), '.pdf')
+            )
             rules = code_fingerprint.code_hashes(code_fingerprint.RULES)  # new rules can find new values
             key = hashlib.sha256(json.dumps([str(folder.resolve()), listing, rules]).encode()).hexdigest()
             cache = Path(row['job_dir']).parent.parent / 'folder_values_private' / f'{key}.json'
