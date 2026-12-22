@@ -75,6 +75,7 @@ Trên Windows PowerShell 5.1, đừng dùng `git archive <sha> | tar -x`: ống 
 
 - Xuất gọi `validate_review` một lần mỗi lần xuất; `export_case` với `approve_all` kiểm hai lần mỗi file (thêm một lượt trong `approve_all_pages`), nên đo ca `case50` bằng `approve_all` có thêm lượt kiểm đó.
 - `benchmarks/parity.py snapshot [--source-dir DIR] OUT.json` ghi băm raster đầu ra, các proposal và băm audit đã chuẩn hóa; `parity.py compare A.json B.json` in `PARITY OK` hoặc liệt kê mọi khác biệt. Chạy trước và sau khi sửa để chứng minh kết quả che không đổi.
+- `benchmarks/scan_corpus.py OUT_DIR` dựng bộ scan tổng hợp có nhãn (40 trang, tên, SĐT, BHYT, ngày sinh, địa chỉ và các giá trị lâm sàng phải giữ). `benchmarks/nixos_quality.py record OUT.json` chạy prepare và xuất bản thử trên bộ đó rồi ghi từng nhãn có bị che trong PDF đầu ra hay không (từ 95% vùng nhãn là nền trắng của vùng che); `nixos_quality.py compare WINDOWS.json THIS.json` in bảng theo loại thông tin và trả mã 1 nếu có nhãn Windows đã che mà máy này để lộ. Ghi mốc Windows bằng OCR Windows thật, rồi so với bản ghi trên Linux.
 - `benchmarks/real_ocr_tests.py <thư mục test> <file kết quả>` chạy toàn bộ bộ unittest và liệt kê test chạm tới OCR thật; cũng dùng làm lần chạy toàn bộ bộ test.
 - Đo giờ chỉ có nghĩa khi máy rảnh: không có tiến trình nào khác chạy. Số đo lúc máy bận là vô dụng. Lần chạy đầu của một tiến trình nhanh hơn khoảng 25%, nên dùng `--warmup` hoặc so cùng thứ tự lần chạy.
 
