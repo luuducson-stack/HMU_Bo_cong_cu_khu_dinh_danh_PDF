@@ -107,6 +107,8 @@ def power_ok(sys_root='/sys'):
     battery = False
     try:
         for supply in Path(sys_root, 'class', 'power_supply').iterdir():
+            if (supply / 'scope').is_file() and (supply / 'scope').read_text(encoding='utf8').strip() == 'Device':
+                continue  # the battery of a wireless mouse, keyboard or headset, not of this machine
             kind = (supply / 'type').read_text(encoding='utf8').strip()
             if kind == 'Mains' and (supply / 'online').read_text(encoding='utf8').strip() == '1':
                 return True

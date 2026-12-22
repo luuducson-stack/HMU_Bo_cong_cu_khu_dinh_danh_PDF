@@ -43,10 +43,12 @@ class TreeCase(unittest.TestCase):
         if statm:
             (folder / 'statm').write_text(f'25000 {pages} 300 5 0 900 0\n', encoding='utf8')
 
-    def add_supply(self, name, kind, online=None):
+    def add_supply(self, name, kind, online=None, scope=None):
         folder = self.sys / 'class' / 'power_supply' / name
         folder.mkdir(parents=True)
         (folder / 'type').write_text(kind + '\n', encoding='utf8')
+        if scope is not None:
+            (folder / 'scope').write_text(scope + '\n', encoding='utf8')
         if online is not None:
             (folder / 'online').write_text(f'{online}\n', encoding='utf8')
         return folder
@@ -149,6 +151,15 @@ class PowerTests(TreeCase):
         self.assertIs(linux.power_ok(self.sys), True)  # empty
         self.add_supply('AC', 'Mains', online=0)
         self.assertIs(linux.power_ok(self.sys), True)  # a desktop: mains without a battery
+
+    def test_the_battery_of_a_wireless_device_is_not_the_machines(self):
+        # A desktop with a Bluetooth mouse: its battery is under /sys/class/power_supply with scope Device.
+        self.add_supply('hidpp_battery_0', 'Battery', scope='Device')
+        self.assertIs(linux.power_ok(self.sys), True)
+        self.add_supply('BAT0', 'Battery', scope='System')
+        self.assertIs(linux.power_ok(self.sys), False)  # a real battery still counts, without mains
+        self.add_supply('AC', 'Mains', online=1)
+        self.assertIs(linux.power_ok(self.sys), True)
 
     def test_unreadable_is_ok(self):
         self.add_supply('BAT0', 'Battery')
