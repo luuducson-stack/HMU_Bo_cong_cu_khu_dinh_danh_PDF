@@ -142,5 +142,30 @@ class TesseractLanguageStepTests(unittest.TestCase):
             self.assertNotIn('LANGS OK', out)
 
 
+class KvmStepTests(unittest.TestCase):
+    """The VM job must not be green when the VM never booted: no usable /dev/kvm fails the job, it is not a skip."""
+
+    def test_no_later_step_is_skipped_by_a_kvm_output_and_the_step_does_not_only_warn(self):
+        text = WORKFLOW.read_text(encoding='utf8')
+        self.assertNotIn('steps.kvm', text)
+        self.assertNotIn('::warning::', step_text('KVM on this runner'))
+
+    @unittest.skipUnless(LINUX and BASH, 'the guard line runs with bash')
+    def test_the_guard_fails_without_a_writable_kvm_device_and_passes_with_one(self):
+        guard = next(line for line in step_text('KVM on this runner').splitlines() if '[ -w /dev/kvm ]' in line)
+        with tempfile.TemporaryDirectory() as temp:
+            device = Path(temp) / 'kvm'
+
+            def run():
+                script = guard.replace('/dev/kvm', device.as_posix())
+                return subprocess.run([BASH, '-c', script], capture_output=True, text=True, encoding='utf8')
+
+            missing = run()
+            self.assertEqual(missing.returncode, 1)
+            self.assertIn('::error::', missing.stdout)
+            device.write_text('')
+            self.assertEqual(run().returncode, 0)
+
+
 if __name__ == '__main__':
     unittest.main()
