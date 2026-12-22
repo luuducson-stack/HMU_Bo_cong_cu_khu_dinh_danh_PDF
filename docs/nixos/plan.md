@@ -274,6 +274,20 @@ Bạn gửi kết quả từng mục. Mục Không đạt sẽ thành task sửa
 | Nếu chậm hơn 3 lần | Chấp nhận, hay tìm cách tăng tốc |
 | Cuối cùng | Hợp `nixos/port` vào dev-2.0 |
 
+### Khi hợp vào dev-2.0
+
+Làm trước khi xóa nhánh `nixos/port`:
+
+1. Một commit cuối ngay trên `nixos/port`, rồi mới hợp:
+   - đổi `HMU_UPDATE_BRANCH` trong `shell.nix` thành `"dev-2.0"`;
+   - đổi `NON_WINDOWS_DEFAULT_BRANCH` trong `hmu/updater.py` (dòng ghi TEMPORARY) thành `'dev-2.0'`, và hai test mặc định của Linux trong
+     `UpdateBranchTests` (`tests/test_updater.py`) thành `dev-2.0`.
+
+   Nếu bỏ qua, bản cài đang theo `nixos/port` sẽ gặp "Không tìm thấy nhánh nixos/port" sau khi nhánh bị xóa và không có đường thoát ngay trong ứng dụng.
+2. Máy Windows chuẩn bị lại các file có trang OCR từ PDF gốc: dấu vân tay OCR và dấu vân tay nhận diện (`hmu/detect`) đổi khi hợp. File chưa có
+   trang OCR vẫn mở được, nhưng phải xuất lại và chạy lại QC.
+3. Bàn giao hết công việc đang làm dở trên mọi máy trước khi bấm Cập nhật.
+
 ## 8. Ước lượng
 
 | Phần | Thời gian làm của agent |
