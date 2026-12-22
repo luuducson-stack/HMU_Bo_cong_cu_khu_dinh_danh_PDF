@@ -388,7 +388,11 @@ class SpeedTests(unittest.TestCase):
         images.mkdir()
         with fitz.open(self.source) as doc:
             doc[0].get_pixmap(dpi=200).save(images / '1.png')
-        with patch.object(fitz, 'Pixmap', side_effect=AssertionError('redundant decode')):
+        # The Tesseract backend reads the tile's pixels once itself (_widen_to_ink); nothing else may decode it again.
+        with (
+            patch.object(fitz, 'Pixmap', side_effect=AssertionError('redundant decode')),
+            patch.object(ocr.backend, '_widen_to_ink', create=True),
+        ):
             maps = ocr.ocr_pdf_pages(self.source, [1], pre_rendered_dir=images)
         self.assertIn(1, maps)
         self.assertTrue(maps[1][0].strip())
