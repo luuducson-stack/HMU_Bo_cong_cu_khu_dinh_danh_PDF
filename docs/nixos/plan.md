@@ -253,7 +253,8 @@ Làm sau khi CI xanh. Mỗi mục ghi Đạt hoặc Không đạt, kèm ghi chú
    mở `http://127.0.0.1:8765`.
 2. Tạo workspace ngoài Desktop: thư mục `Data_Root` và `Data_Deidentified` hiện đúng chỗ, kể cả khi Desktop có tên tiếng Việt.
 3. Nút "Chọn thư mục…": hộp thoại hiện ra, chọn được thư mục.
-4. Nút mở thư mục: trình quản lý file mở đúng thư mục.
+4. Nút mở thư mục: **chưa có**. Không nút nào trong giao diện gọi `/workspace/open_explorer`, ở bản Windows cũng vậy, nên không có gì để bấm;
+   ghi "Không có nút". Việc mở thư mục bằng `xdg-open` phía sau chỉ được kiểm bằng test (`tests/test_app.py`). Thêm nút là một việc riêng, chưa làm.
 5. Ca đang mở: mở một PDF, lật trang, khoanh vùng, duyệt, xuất bản thử và bản chính thức.
 6. Hàng đợi: thêm vài file, trong đó có file scan; chạy; mở duyệt; bàn giao.
 7. Trong lúc hàng đợi chạy, máy không tự ngủ.
