@@ -10,6 +10,42 @@ Kết quả triển khai, checklist 15 vấn đề, kiểm thử và benchmark t
 2. Chạy `CAI_DAT_WINDOWS.bat`. Cài đặt hoàn tất khi các kiểm thử báo OK. Cài phụ thuộc cần kết nối nguồn phần mềm; việc xử lý bệnh án sau đó hoạt động offline.
 3. Máy hoàn toàn offline: cán bộ CNTT chuẩn bị wheel của PyMuPDF 1.26.6 và pypdf 6.10.0 đúng Python/Windows, rồi cài bằng `pip install --no-index --find-links <thu_muc_wheel> -r requirements.txt` trong môi trường `.venv`.
 
+## Chạy trên NixOS
+
+Phần này dành cho máy NixOS (x86_64). Cách mở hồ sơ, duyệt và xuất giống bản Windows. Dưới đây là những chỗ khác. macOS không được hỗ trợ.
+
+**Cài và chạy.** Chép cả thư mục công cụ sang máy, hoặc dùng `git clone` (lệnh ở `README.md`). Máy cần Nix, tức là có lệnh `nix-shell`. Không cần tự cài Python hay pip: `shell.nix` đã ghim sẵn Python 3.12, PyMuPDF 1.26.6, pypdf 6.10.0, Tesseract tiếng Việt và tiếng Anh, và zenity. Lần chạy đầu cần mạng để Nix tải các gói này; nếu thấy `[HMU LOI] Khong khoi tao duoc moi truong Nix`, kiểm tra mạng rồi chạy lại. Mở terminal ở thư mục công cụ và gõ:
+
+```bash
+bash mo_cong_cu.sh
+```
+
+Luôn gõ `bash` ở đầu, không gõ `./mo_cong_cu.sh`: nút Cập nhật ghi file mới đè lên và không giữ cờ chạy được của file. Trình duyệt mở `http://127.0.0.1:8765`; nếu không mở, tự gõ địa chỉ đó. Cổng bận thì gõ `bash mo_cong_cu.sh --port 8766`. Dữ liệu làm việc nằm ở `HMU_JOBS`, trong thư mục công cụ.
+
+**Dừng công cụ.** Bấm Ctrl+C trong terminal. Giao diện chạy trong terminal đó, nên đừng đóng nó khi đang duyệt. Hàng đợi chạy bằng một tiến trình riêng, tách khỏi terminal. Mở lại công cụ và vào Hàng đợi; nếu hàng đợi không chạy thì bấm **Chạy / tiếp tục**.
+
+**Cập nhật.** Nút **Phiên bản & Cập nhật** dùng được, chỉ khác là không chạy `pip`: các gói lấy từ `shell.nix`. Cập nhật xong, `mo_cong_cu.sh` tự bật lại công cụ trong một `nix-shell` mới (không mở thêm tab trình duyệt), nên gói đổi trong `shell.nix` có hiệu lực ngay lần bật lại đó. Gói mới chưa có trên máy thì Nix tải về, nên lần đó cần mạng. Nút này tải nhánh `dev-2.0` của GitHub. Khi bản NixOS chưa nằm trong `dev-2.0`, **đừng bấm Cập nhật trên máy NixOS**: mã NixOS sẽ bị ghi đè bằng mã của `dev-2.0` (chưa có phần NixOS) và công cụ có thể không chạy được nữa. Nếu bạn cài bằng `git clone`, nút Cập nhật ghi đè file ngay trong thư mục git: chọn một cách, nút Cập nhật hoặc `git pull`, đừng dùng lẫn.
+
+**Thư mục Desktop.** Workspace nằm trên Desktop. Công cụ tìm Desktop theo thứ tự này:
+
+1. biến `HMU_DESKTOP_PATH`, nếu bạn đặt, ví dụ `HMU_DESKTOP_PATH=/mnt/du_lieu/Desktop bash mo_cong_cu.sh`;
+2. thư mục mà `xdg-user-dir DESKTOP` trả về (theo ngôn ngữ của người dùng); nếu lệnh này chỉ trả về thư mục nhà thì bỏ qua;
+3. `~/Desktop`.
+
+`bash kiem_tra_nixos.sh` in ra thư mục sẽ được dùng.
+
+**Chọn thư mục và mở thư mục.** Nút **Chọn thư mục…** mở hộp thoại chọn thư mục của máy. Công cụ thử `tkinter` trước; nếu không mở được thì dùng `zenity`, rồi `kdialog`. Khi công cụ mở một thư mục (Workspace, `Data_Root`, `Data_Deidentified`), nó gọi `xdg-open`, nên trình quản lý file mặc định của máy sẽ mở thư mục đó. Nếu máy không có trình nào để mở, không có gì hiện ra và công cụ không báo lỗi. Giao diện bản này chưa có nút nào gọi việc mở thư mục.
+
+**Giữ máy thức.** Khi hàng đợi có file đang chạy, công cụ gọi `systemd-inhibit` để máy không tự ngủ. Máy không có `systemd-inhibit` vẫn chạy được nhưng không được giữ thức và công cụ không báo gì: hãy tắt chế độ ngủ của máy trong lúc chạy.
+
+**OCR là Tesseract.** Windows dùng bộ OCR của Windows, NixOS dùng Tesseract (tiếng Việt và tiếng Anh). Hai bộ đọc chữ khác nhau, nên cùng một trang scan có thể được che khác nhau: che thiếu hoặc che thừa so với Windows. Kiểm đầu ra (QC) cũng đọc lại bằng Tesseract, nên cảnh báo QC có thể khác. **Trang scan và ảnh chụp phải luôn được kiểm bằng mắt** trước khi bàn giao, như mục "Giới hạn: phải kiểm bằng mắt" ở dưới. Trang có lớp chữ không dùng OCR; `bash kiem_tra_nixos.sh` so kết quả che của các trang này với mốc Windows.
+
+**Tên file và thư mục dài.** Linux cho mỗi tên file hoặc thư mục tối đa 255 byte, không tính theo ký tự và không tính cả đường dẫn như Windows. Chữ Việt có dấu chiếm 2 đến 3 byte, nên một tên toàn chữ có dấu có thể chỉ dài khoảng 85 chữ. Khi xuất, tên quá dài bị chặn trước khi tạo bất cứ thư mục nào, với thông báo dạng `Tên "..." dài N byte, Linux chỉ cho tối đa 255 byte mỗi tên`. Rút gọn tên file hoặc thư mục đó rồi xuất lại.
+
+**Không chuyển `HMU_JOBS` hay workspace giữa Windows và NixOS.** `HMU_JOBS` lưu đường dẫn tuyệt đối của máy cũ (như `E:\HoSo\...`) cho từng file trong hàng đợi, cùng workspace đã kết nối (`workspace_config.json`) và dấu vân tay OCR của hệ đó. Chép sang máy khác hệ thì hồ sơ không mở được hoặc phải làm lại. Muốn chuyển việc: bàn giao xong ở máy cũ, chép PDF gốc sang máy mới, lập workspace mới và thêm lại vào hàng đợi.
+
+**Kiểm tra máy NixOS.** `bash kiem_tra_nixos.sh` kiểm phiên bản (Python, PyMuPDF, pypdf, Tesseract có `vie` và `eng`), các lệnh `zenity`, `xdg-open`, `xdg-user-dir`, `systemd-inhibit`, Desktop, RAM và ổ đĩa, rồi chạy bộ test và so với mốc Windows. Thêm một thư mục hồ sơ: `bash kiem_tra_nixos.sh <thư mục hồ sơ>` xử lý thư mục đó như hàng đợi và chỉ in số đếm (số file, trang, trang scan, vùng theo loại, cảnh báo QC, thời gian), không in tên file hay nội dung. Thêm thư mục kết quả Windows của đúng hồ sơ đó (`bash kiem_tra_nixos.sh <thư mục hồ sơ> <thư mục kết quả Windows>`) thì có thêm số từ NixOS còn hiện mà Windows đã che. Chạy mất vài phút trở lên; dữ liệu tạm bị xóa khi xong.
+
 ## Kịch bản mỗi bệnh án — ba thao tác
 
 **1. Mở:** chạy `MO_CONG_CU.bat`, nhập mã nghiên cứu (ví dụ HMU_CASE_0001), chọn PDF gốc và bấm “Mở và đánh dấu PDF”. Công cụ đề xuất vùng tên, ngày sinh, địa chỉ đầy đủ (kể cả tỉnh/thành), số điện thoại, CCCD/BHYT, email, thông tin truy cập kết quả, chữ ký và QR. Mã người bệnh, mã hồ sơ/bệnh phẩm, mã vạch, logo và tên bệnh viện cũng được che (xem “Dây chuyền workspace”); người duyệt phải kiểm tra nội dung liên kết còn lại. Watermark không bị bóc trước duyệt; chỉ xóa đối tượng đã xác nhận an toàn khi xuất. Không phủ trắng hộp lớn của watermark chéo vì có thể xóa chữ chuyên môn nằm dưới. Khi không tách an toàn được, công cụ từ chối cách xóa đó để xử lý lại nguồn.

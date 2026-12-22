@@ -51,13 +51,13 @@ Hệ thống hoạt động **hoàn toàn Offline** trên máy trạm cục bộ
 
 ```text
 HMU_Bo_cong_cu_khu_dinh_danh_PDF/
-├── app.py                   # Lối vào: khởi động máy chủ localhost (MO_CONG_CU.bat chạy file này)
+├── app.py                   # Lối vào: khởi động máy chủ localhost (MO_CONG_CU.bat và mo_cong_cu.sh chạy file này)
 ├── hmu/                     # Toàn bộ mã xử lý (xem ARCHITECTURE.md)
 │   ├── __main__.py          # CLI: python -m hmu prepare|export|prepare-case|export-case|recover
 │   ├── errors.py            # Ghi và phân loại lỗi
 │   ├── fingerprint.py       # Băm mã xử lý để biết job nào phải chạy lại
-│   ├── system/              # Phần phụ thuộc hệ điều hành: khóa file, tiến trình worker, Desktop, hộp chọn thư mục
-│   ├── ocr/                 # OCR nhận diện chữ trên trang quét/scan (bộ OCR Windows ở windows.py)
+│   ├── system/              # Phần phụ thuộc hệ điều hành: khóa file, tiến trình worker, Desktop, hộp chọn thư mục (windows.py, linux.py)
+│   ├── ocr/                 # OCR nhận diện chữ trên trang quét/scan (Windows: windows.py; NixOS: tesseract.py)
 │   ├── detect/              # Nhận diện PHI tiếng Việt, quy tắc theo trang, chữ ký, mã vạch/QR, chuẩn bị job
 │   ├── pdf/                 # Bóc tách text, dựng ảnh trang, watermark, vẽ mask, xuất PDF
 │   ├── jobs/                # Thư mục job: review.json và báo cáo audit
@@ -81,6 +81,9 @@ HMU_Bo_cong_cu_khu_dinh_danh_PDF/
 │
 ├── CAI_DAT_WINDOWS.bat      # Script tự động tạo virtualenv & cài đặt cho Windows 11
 ├── MO_CONG_CU.bat           # Script khởi động nhanh công cụ trên Windows
+├── shell.nix, nix/pkgs.nix  # Môi trường NixOS (Python, PyMuPDF, Tesseract, zenity), ghim phiên bản
+├── mo_cong_cu.sh            # Khởi động công cụ trên NixOS: bash mo_cong_cu.sh
+├── kiem_tra_nixos.sh        # Script kiểm tay trên máy NixOS thật, chỉ in số đếm
 ├── ARCHITECTURE.md          # Bản đồ mã nguồn cho người bảo trì
 ├── HUONG_DAN_SU_DUNG.md     # Tài liệu hướng dẫn sử dụng chi tiết cho người vận hành
 └── README.md                # Tài liệu tổng quan dự án (Tài liệu này)
@@ -109,22 +112,41 @@ HMU_Bo_cong_cu_khu_dinh_danh_PDF/
 
 ---
 
-### 2. Dành cho môi trường Linux / NixOS / macOS
+### 2. Dành cho NixOS
+
+macOS không được hỗ trợ.
+
+#### Cần có
+- Máy x86_64.
+- Nix, có lệnh `nix-shell` (không dùng flakes). Không cần tự cài Python, pip hay venv: `shell.nix` ghim sẵn Python 3.12, PyMuPDF 1.26.6, pypdf 6.10.0, Tesseract (tiếng Việt và tiếng Anh) và zenity.
+- Mạng ở lần chạy đầu, để Nix tải các gói đó. Xử lý bệnh án không dùng mạng.
+
+#### Cài đặt
+Chép cả thư mục công cụ sang máy NixOS, hoặc dùng `git clone`:
 
 ```bash
-# 1. Khởi tạo môi trường ảo Python
-python3 -m venv .venv
-source .venv/bin/activate
-
-# 2. Cài đặt các thư viện phụ thuộc
-pip install -r requirements.txt
-
-# 3. Khởi chạy ứng dụng Web Review
-python3 app.py --port 8765
-
-# 4. Truy cập giao diện trên trình duyệt
-# Mở: http://127.0.0.1:8765
+git clone --branch nixos/port https://github.com/luuducson-stack/HMU_Bo_cong_cu_khu_dinh_danh_PDF.git
+cd HMU_Bo_cong_cu_khu_dinh_danh_PDF
 ```
+
+Khi bản NixOS đã nằm trong `dev-2.0`, đổi `nixos/port` thành `dev-2.0`.
+
+#### Chạy
+```bash
+bash mo_cong_cu.sh
+```
+
+- Luôn gõ `bash mo_cong_cu.sh`, không gõ `./mo_cong_cu.sh`: nút Cập nhật ghi file mới đè lên và không giữ cờ thực thi của file.
+- Công cụ nhờ trình duyệt mặc định mở địa chỉ `http://127.0.0.1:8765` (terminal cũng in địa chỉ này). Nếu trình duyệt không mở, mở địa chỉ đó bằng tay. Cổng bận thì thêm `--port 8766` sau lệnh.
+- Khi công cụ dừng với lỗi, terminal in dòng `[HMU LOI] ...` và, nếu có, đường dẫn tới `HMU_JOBS/error_report.json`.
+
+#### Dừng công cụ
+Bấm `Ctrl+C` trong terminal đang chạy `bash mo_cong_cu.sh`. Giao diện chạy trong terminal đó, nên đừng đóng nó khi đang duyệt.
+
+#### `HMU_JOBS` nằm ở đâu
+Trong thư mục công cụ, cạnh `app.py`: `mo_cong_cu.sh` luôn chạy từ thư mục của nó, và `app.py` dùng `HMU_JOBS` ở thư mục đang đứng. Hàng đợi, dữ liệu làm việc, `error_report.json` và `batch/delivered/` đều nằm trong đó. Đừng chép `HMU_JOBS` giữa Windows và NixOS (xem `HUONG_DAN_SU_DUNG.md`, mục "Chạy trên NixOS").
+
+Hướng dẫn đầy đủ cho NixOS: `HUONG_DAN_SU_DUNG.md`, mục "Chạy trên NixOS". Kiểm tay trên máy thật: `bash kiem_tra_nixos.sh`.
 
 ---
 

@@ -1,11 +1,15 @@
 # Kiến trúc mã nguồn (dành cho người bảo trì)
 
-Công cụ khử định danh PDF bệnh án chạy offline trên Windows. Toàn bộ mã nằm trong gói `hmu/`; thư mục gốc chỉ giữ lối vào `app.py` và các file vỏ. Việc tổ chức lại không đổi hành vi che, `POLICY`, định dạng `review.json`, schema SQLite, `manifest.json`, `qc.json`.
+Công cụ khử định danh PDF bệnh án chạy offline trên Windows và NixOS. Toàn bộ mã nằm trong gói `hmu/`; thư mục gốc chỉ giữ lối vào `app.py`, các file vỏ và các file cài đặt (`.bat` cho Windows, `shell.nix` và `mo_cong_cu.sh` cho NixOS). Việc tổ chức lại không đổi hành vi che, `POLICY`, định dạng `review.json`, schema SQLite, `manifest.json`, `qc.json`.
 
 ## 1. Cây thư mục
 
 ```text
-app.py                  Lối vào (4 dòng, gọi hmu.web.server.main). MO_CONG_CU.bat chạy file này; thoát với mã 42 thì bat khởi động lại (cập nhật xong).
+app.py                  Lối vào (4 dòng, gọi hmu.web.server.main). MO_CONG_CU.bat và mo_cong_cu.sh chạy file này; thoát với mã 42 thì launcher khởi động lại (cập nhật xong).
+mo_cong_cu.sh           Launcher NixOS: kiểm file nguồn hỏng, chạy `nix-shell --run "python -X utf8 app.py ..."`, mã 42 thì chạy lại với --no-browser. Luôn chạy bằng `bash`, vì updater không giữ cờ thực thi.
+shell.nix               Môi trường NixOS cho nix-shell: dùng nix/pkgs.nix, đặt HMU_NIX=1 (updater thấy biến này thì không chạy pip).
+nix/pkgs.nix            Ghim một commit nixpkgs; Python 3.12 với pymupdf 1.26.6 và pypdf 6.10.0 (wheel PyPI, trùng requirements.txt), tkinter, Tesseract có vie và eng, zenity, xdg-user-dirs, xdg-utils.
+kiem_tra_nixos.sh       Script kiểm tay trên máy NixOS thật (môi trường, test, so mốc Windows); chỉ in số đếm. Phần chạy thật nằm ở benchmarks/kiem_tra_nixos.py.
 <12 file vỏ>.py         engine, batch, batch_runtime, batch_worker, ocr_helper, output_qc, deid_rules,
                         hmu_recognizers, delivery, case_approval, error_pipeline, updater (mỗi file đúng 1 dòng, xem mục 4).
 hmu/
@@ -15,8 +19,10 @@ hmu/
   fingerprint.py        Danh sách file tạo nên "mã xử lý" và hàm băm nội dung (mục 5).
   system/               Mọi thứ phụ thuộc hệ điều hành: khóa file, Desktop, console, hộp chọn thư mục, tiến trình worker.
     windows.py          Job object, đo tài nguyên, giữ máy thức.
+    linux.py            Nhóm tiến trình và PR_SET_PDEATHSIG cho worker, đọc /proc và /sys, giữ máy thức bằng systemd-inhibit, kiểm tên file theo byte.
   ocr/                  OCR dùng chung: dựng ô ảnh, ghép bản đồ ký tự.
     windows.py          Bộ OCR của Windows (Windows.Media.Ocr qua PowerShell).
+    tesseract.py        Bộ OCR của NixOS: chạy `tesseract <ảnh> stdout -l vie+eng tsv`, đọc dòng chữ (level 5) thành {t, x, y, w, h}.
   detect/               Nhận diện và đề xuất vùng che.
     recognizers.py      Nhận diện PHI tiếng Việt bằng regex và ngữ cảnh.
     page_rules.py       Quy tắc cấp trang (đầu trang, mã biểu mẫu, tên nhân viên...).
@@ -62,8 +68,8 @@ pdf/export       -> jobs/{store,audit}, pdf/redact
 jobs/audit       -> pdf/redact -> jobs/store, pdf/watermark -> detect/recognizers
 jobs/store       -> detect/recognizers, pdf/text, ocr
 detect/{names,signatures,graphics,page_rules} -> detect/recognizers, pdf/text (names, signatures, graphics)
-ocr -> ocr/windows        system -> system/windows        updater -> system
-Đáy (không import module hmu nào khác): detect/recognizers, pdf/text, pdf/render, ocr/windows, system/windows
+ocr -> ocr/{windows,tesseract}        system -> system/{windows,linux} (chỉ import module của hệ đang chạy)        updater -> system
+Đáy (không import module hmu nào khác): detect/recognizers, pdf/text, pdf/render, ocr/windows, ocr/tesseract, system/windows, system/linux
 ```
 
 ## 3. Muốn sửa X thì sửa file nào
@@ -78,7 +84,7 @@ ocr -> ocr/windows        system -> system/windows        updater -> system
 | Thứ tự các bước chuẩn bị job | `detect/pipeline.py` |
 | Đọc/ghi/kiểm `review.json` | `jobs/store.py` (audit: `jobs/audit.py`) |
 | Xóa pixel, bỏ ảnh, watermark, dựng PDF xuất | `pdf/redact.py`, `pdf/watermark.py`, `pdf/export.py` |
-| OCR | `ocr/` (bộ OCR của Windows: `ocr/windows.py`) |
+| OCR | `ocr/` (Windows: `ocr/windows.py`; NixOS: `ocr/tesseract.py`) |
 | Kiểm PDF đầu ra | `qc.py` |
 | Trạng thái hàng đợi, bảng SQLite | `batch/store.py` |
 | Điều phối worker, RAM/đĩa | `batch/coordinator.py` (tiến trình worker: `batch/worker.py`) |
@@ -119,7 +125,7 @@ Mỗi job ghi băm nội dung của "mã xử lý". Sửa **bất kỳ byte nào
 - `hmu/batch/worker.py`
 - `hmu/__init__.py` (chứa `VERSION`, `POLICY` và cài đặt text toàn cục của PyMuPDF)
 
-Bộ kiểm (`fingerprint.VERIFIER`) lấy cùng danh sách trừ `batch/worker.py`; quy tắc (`RULES`) là `detect/page_rules.py`. Không nằm trong fingerprint: `web/`, `batch/` (trừ `worker.py`), `delivery.py`, `case_approval.py`, `updater.py`, `system/`, `errors.py`, `ui/`. Sửa các file đó không bắt job chạy lại. Danh sách khai báo ở `hmu/fingerprint.py`; `tests/test_architecture.py` kiểm nó phủ hết mã phát hiện. Cần sửa nhận diện thì gom thành một lần sửa, vì mỗi lần là một lần mọi hồ sơ chưa bàn giao phải xử lý lại.
+Bộ kiểm (`fingerprint.VERIFIER`) lấy cùng danh sách trừ `batch/worker.py`; quy tắc (`RULES`) là `detect/page_rules.py`. Không nằm trong fingerprint: `web/`, `batch/` (trừ `worker.py`), `delivery.py`, `case_approval.py`, `updater.py`, `system/`, `errors.py`, `ui/`. Sửa các file đó không bắt job chạy lại. Danh sách khai báo ở `hmu/fingerprint.py`; `tests/test_architecture.py` kiểm nó phủ hết mã phát hiện. `hmu/ocr/*.py` nằm trong cả hai danh sách vì chữ OCR đã lưu trong job (`analysis_private/`) và vùng che dựng từ nó phụ thuộc mã và bộ OCR đã đọc ra chúng; vì thế sửa hay thêm file ở đó (như `tesseract.py`) đổi `ocr_settings_fingerprint` trên mọi máy, và job làm dở có trang OCR phải chuẩn bị lại (mục 6). Cần sửa nhận diện thì gom thành một lần sửa, vì mỗi lần là một lần mọi hồ sơ chưa bàn giao phải xử lý lại.
 
 ## 6. Hiệu năng
 
@@ -150,7 +156,7 @@ Các tối ưu dưới đây giữ nguyên kết quả che (kiểm bằng `bench
 - `tests/perf/`: test tỉ lệ tốc độ so với bản sao nguyên văn của cài đặt cũ, test tương đương kết quả, test đếm số lần gọi qua `perf.counters.count_calls`. Test tỉ lệ chỉ chập chờn khi máy bận nặng: chạy lại riêng lẻ. `HMU_PERF_TIMING=1` bật các test đo giờ chậm.
 - `tests/e2e/`: kịch bản Playwright (xem `tests/e2e/README.md`).
 
-**Fingerprint**: xem mục 5. Sửa `hmu/detect|pdf|ocr|jobs`, `hmu/qc.py`, `hmu/batch/worker.py` đổi fingerprint XỬ LÝ (`processing_fingerprint`): checkpoint cũ không còn khớp nên job đã chuẩn bị phải chạy lại từ PDF gốc. Sửa `hmu/ocr/*.py` còn đổi `ocr_settings_fingerprint` (băm các file `*.py` trực tiếp trong `hmu/ocr/`, không đệ quy, cùng DPI, nền tảng và ngôn ngữ nhận dạng Windows). Hệ quả với job làm dở bằng bản cũ (`ensure_job` ở `hmu/jobs/store.py`, `current_verification` ở `hmu/batch/review.py`, `hmu/batch/worker.py`):
+**Fingerprint**: xem mục 5. Sửa `hmu/detect|pdf|ocr|jobs`, `hmu/qc.py`, `hmu/batch/worker.py` đổi fingerprint XỬ LÝ (`processing_fingerprint`): checkpoint cũ không còn khớp nên job đã chuẩn bị phải chạy lại từ PDF gốc. Sửa `hmu/ocr/*.py` còn đổi `ocr_settings_fingerprint` (băm các file `*.py` trực tiếp trong `hmu/ocr/`, không đệ quy, cùng DPI, tên nền tảng và `backend.recognizer_language()`: ngôn ngữ của OCR Windows, hoặc phiên bản Tesseract cùng `vie+eng`). Hệ quả với job làm dở bằng bản cũ (`ensure_job` ở `hmu/jobs/store.py`, `current_verification` ở `hmu/batch/review.py`, `hmu/batch/worker.py`):
 
 1. Job đã chuẩn bị, không có trang OCR: vẫn mở được, nhưng kết quả kiểm đầu ra đã cũ (bộ kiểm đổi, `StaleOutput`), nên phải xuất lại và chạy lại QC trước khi bàn giao.
 2. Job có trang OCR chưa phát hành: không mở được (`OCR settings changed; prepare again`), phải chuẩn bị lại từ PDF gốc.
@@ -191,4 +197,4 @@ node tests/test_ui_batch.js          # từng file tests/test_ui_*.js
 
 Làm một thay đổi chỉ chuyển/tổ chức mã (không đổi nhận diện): chạy bộ test Python, các test giao diện, rồi `parity snapshot` + `compare` với mốc trước đó (phải in `PARITY OK`) và so danh sách `real_ocr_tests.py` trước/sau (phải trống khi `diff`). `HMU_JOBS/parity/` bị `.gitignore`; chỉ dùng dữ liệu tổng hợp, không đặt PDF bệnh án vào repo hay test.
 
-Hiện chỉ Windows được hỗ trợ đầy đủ; mục chạy trên NixOS sẽ được thêm khi phần đó làm xong.
+Windows (Python 3.10-3.12) và NixOS x86_64 (Python 3.12, môi trường ở `shell.nix`) được hỗ trợ. macOS không được hỗ trợ. Phần chạy trên NixOS ghi ở `HUONG_DAN_SU_DUNG.md` (mục "Chạy trên NixOS"); bản đồ khảo sát và kế hoạch nằm ở `docs/nixos/`.
