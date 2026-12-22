@@ -31,8 +31,9 @@ def norm(value, linux_data):
     text = re.sub(r'<DATA>[^\s"\'<>|]*', lambda m: m.group(0).replace('\\', '/'), text)
     text = re.sub(r'(ws|jobs)_(old|new)', r'\1_X', text)
     text = re.sub(r'\b(old|new)_func', 'X_func', text)
-    # The audit header carries sha256 of the source PDF. make_data.py writes that PDF on each machine with its own PyMuPDF
-    # build, so its bytes (not its pages: corpus_hashes.py proves the pages equal) can differ between Windows and Linux.
+    # The audit header carries sha256 of working_private.pdf, which the app writes with doc.save(). MuPDF puts a random /ID in
+    # every save, so the value differs between any two runs, also on one machine (two saves of one file on Windows: two hashes).
+    # The source PDF made by make_data.py is byte-identical on both systems (sha256 7b2e8a3d... in the e2e job log).
     text = re.sub(r'source_fingerprint=[0-9a-f]{64}', 'source_fingerprint=<sha256>', text)
     text = re.sub(r'\b[0-9a-f]{24,40}\b', '<id>', text)
     return re.sub(r'\d{4}-\d\d-\d\d[T ][\d:.+-]+', '<time>', text)

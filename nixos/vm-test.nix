@@ -42,7 +42,7 @@ pkgs.testers.runNixOSTest {
         return machine.succeed("su -l alice -c " + shlex.quote(command))
 
 
-    def api(method, path, body=None, token=None):
+    def api(method, path, body=None, token=""):
         command = "curl -fsS -X %s %s%s" % (method, URL, path)
         if method == "POST":
             command += " -H 'Content-Type: application/json' -H %s -d %s" % (

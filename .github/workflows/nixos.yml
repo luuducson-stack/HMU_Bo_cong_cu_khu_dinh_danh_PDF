@@ -189,7 +189,7 @@ jobs:
           node tests/e2e/run.mjs tests/e2e/ui.js --new http://127.0.0.1:8766 --side new --out e2e-out --shots e2e-out/ui || rc=1
           cp e2e-out/func_result_old.json func_result_linux.json
           echo "$D" > e2e_data_dir.txt
-          sha256sum "$D/singles/old_func.pdf"  # the Windows build of the same file: 7b2e8a3de149dd55e977efaae49ab8efeb869a14107b67bff5c7df745c461139
+          sha256sum "$D/singles/old_func.pdf"  # the same file on Windows: 7b2e8a3de149dd55e977efaae49ab8efeb869a14107b67bff5c7df745c461139 (make_data.py is byte-identical)
           exit $rc
 
       - name: func.js record, Linux vs Windows (see .github/scripts/func_diff.py for what is allowed and why)
