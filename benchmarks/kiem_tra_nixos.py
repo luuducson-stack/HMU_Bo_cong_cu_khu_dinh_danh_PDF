@@ -234,7 +234,7 @@ def _print_comparison(jsonl):
 def thu_muc(root, windows_out=None):
     """Process every PDF under `root` and print counts; with `windows_out` (a Windows Data_Deidentified) compare too."""
     root = Path(root).resolve()
-    pdfs = sorted(root.rglob('*.pdf'))
+    pdfs = sorted(p for p in root.rglob('*') if p.is_file() and p.suffix.lower() == '.pdf')  # .PDF counts too
     if not pdfs:
         _in(False, 'Thư mục hồ sơ không có file PDF nào')
         return
@@ -255,6 +255,8 @@ def thu_muc(root, windows_out=None):
             ),
         )
         _in(None, f'Trang: {totals["trang"]}, trong đó scan {totals["trang_scan"]}, cần OCR {totals["trang_ocr"]}')
+        odd = sum(p.suffix != '.pdf' for p in pdfs)  # a count only: never a name
+        _in(None, f'File có đuôi không viết thường hoàn toàn (như .PDF): {odd} / {len(pdfs)}')
         for kind in sorted({k for k, _ in kinds}):
             _in(None, f'Vùng đề xuất {kind}: {kinds[kind, True] + kinds[kind, False]} (đã chọn {kinds[kind, True]})')
         statuses = ', '.join(f'{key[3:]} {n}' for key, n in sorted(totals.items()) if key.startswith('qc:'))

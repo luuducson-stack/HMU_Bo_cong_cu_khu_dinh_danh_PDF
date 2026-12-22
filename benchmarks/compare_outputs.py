@@ -72,7 +72,7 @@ def main():
     dest = open(sys.argv[2], 'w', encoding='utf8')
     outs = [a.split('=', 1) for a in sys.argv[3:] if '=' in a]
     limit = int(sys.argv[sys.argv.index('--limit') + 1]) if '--limit' in sys.argv else None
-    for i, sp in enumerate(sorted(root.rglob('*.pdf'))[:limit]):
+    for i, sp in enumerate(sorted(p for p in root.rglob('*') if p.is_file() and p.suffix.lower() == '.pdf')[:limit]):
         rel = sp.relative_to(root)
         toks = {fold(t) for t in sp.parent.name.split('_', 1)[-1].split('_') if len(fold(t)) >= 2}
         rec = dict(i=i, rel=str(rel), missing=[], pages=[])

@@ -5,13 +5,15 @@ import contextlib
 import io
 import json
 import re
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from benchmarks import kiem_tra_nixos, parity
+from benchmarks import compare_outputs, kiem_tra_nixos, parity
 from benchmarks.benchmark_workflow import build_pdf
+from tests.nixos.test_extension_case import posix_rglob  # Path.rglob the way Linux does it
 
 ROOT = Path(__file__).resolve().parents[2]
 LINE = re.compile(r'^(DAT|KHONG DAT|DEM)\|[^|\n]+$')
@@ -57,6 +59,32 @@ class FolderTests(unittest.TestCase):
         self.assertIn('KHONG DAT|Đã xử lý 1 / 2 file; 1 file lỗi (', out)
         self.assertIn('DEM|Trang: 2, trong đó scan 0, cần OCR 0', lines)
         self.assertTrue(any(line.startswith('DEM|Vùng đề xuất PATIENT_NAME: ') for line in lines), out)
+
+    def test_pdfs_are_found_whatever_the_case_of_the_extension_and_only_counted(self):
+        with tempfile.TemporaryDirectory() as work, tempfile.TemporaryDirectory() as scratch:
+            folder = Path(work) / '123456_NGUYEN VAN AN'
+            folder.mkdir()
+            for name in ('ten_rieng_a.pdf', 'ten_rieng_b.PDF', 'ten_rieng_c.Pdf'):
+                build_pdf(folder / name, 1, 'native')
+            with patch('tempfile.tempdir', scratch), patch.object(Path, 'rglob', posix_rglob):
+                out, err = run(kiem_tra_nixos.thu_muc, work)
+        self.assertEqual(err, '')
+        self.assertIn('DAT|Đã xử lý 3 / 3 file', out)
+        self.assertIn('DEM|File có đuôi không viết thường hoàn toàn (như .PDF): 2 / 3', out.splitlines())
+        for secret in ('rieng', 'NGUYEN', '123456', work, '.pdf', 'Pdf)'):
+            self.assertNotIn(secret, out)
+
+    def test_the_comparison_with_windows_reads_an_upper_case_extension_too(self):
+        with tempfile.TemporaryDirectory() as work:
+            folder = Path(work) / 'in' / '123456_NGUYEN VAN AN'
+            folder.mkdir(parents=True)
+            build_pdf(folder / 'phieu.PDF', 1, 'native')
+            jsonl = Path(work) / 'compare.jsonl'
+            argv = ['compare_outputs.py', str(Path(work) / 'in'), str(jsonl), f'WINDOWS={Path(work) / "out"}']
+            with patch.object(sys, 'argv', argv), patch.object(Path, 'rglob', posix_rglob):
+                run(compare_outputs.main)
+            records = [json.loads(line) for line in jsonl.read_text(encoding='utf8').splitlines()]
+        self.assertEqual([r['rel'] for r in records], [str(Path('123456_NGUYEN VAN AN') / 'phieu.PDF')])
 
     def test_an_error_message_with_a_file_name_is_never_printed(self):
         with tempfile.TemporaryDirectory() as work:
