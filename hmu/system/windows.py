@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+from typing import Any
 
 PROCESS_SYNCHRONIZE = 0x100000
 PROCESS_QUERY_MEMORY = 0x410
@@ -258,7 +259,7 @@ def keep_awake():
         kernel.SetThreadExecutionState(ES_CONTINUOUS)
 
 
-def background_popen_kwargs():
+def background_popen_kwargs() -> dict[str, Any]:
     """Popen arguments for the detached coordinator: no console window."""
     return {'creationflags': subprocess.CREATE_NO_WINDOW}
 

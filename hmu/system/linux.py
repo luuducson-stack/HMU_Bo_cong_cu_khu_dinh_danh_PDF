@@ -11,13 +11,15 @@ import subprocess
 import sys
 from contextlib import contextmanager, suppress
 from pathlib import Path
+from typing import Any
 
+Root = str | os.PathLike  # /proc and /sys, or a fake tree in a test
 PR_SET_PDEATHSIG = 1
 NAME_MAX = 255  # bytes in one file or folder name on Linux file systems
 INHIBIT_REASON = 'HMU đang khử định danh PDF hàng loạt'
 
 
-def _read_stat(pid, proc='/proc'):
+def _read_stat(pid, proc: Root = '/proc'):
     """(state, parent pid) of a process, or None once it is gone.
 
     The name in /proc/<pid>/stat sits between brackets and may hold spaces and brackets itself: split after the LAST ')'.
@@ -29,7 +31,7 @@ def _read_stat(pid, proc='/proc'):
         return None
 
 
-def process_alive(pid, proc='/proc'):
+def process_alive(pid, proc: Root = '/proc'):
     if pid <= 0:  # kill(0, ...) would signal our own process group
         return False
     try:
@@ -51,7 +53,7 @@ os.execvp(sys.argv[2], sys.argv[2:])
 """
 
 
-def _own_session(command):
+def _own_session(command) -> tuple[list[str], dict[str, Any]]:
     """(command, Popen arguments) that give the child a process group of its own and kill it when this process dies, however it dies."""
     # shortcut: the signal reaches the direct child only (grandchildren do not inherit it) and fires when the forking
     # thread ends; a normal stop kills the whole group instead. Upgrade if OCR children must die with a crashed worker.
@@ -92,7 +94,7 @@ class ManagedProcess:
             self.log.close()
 
 
-def meminfo(proc='/proc'):
+def meminfo(proc: Root = '/proc'):
     """MemTotal and MemAvailable of /proc/meminfo, in bytes."""
     found = {}
     for line in Path(proc, 'meminfo').read_text(encoding='utf8').splitlines():
@@ -102,7 +104,7 @@ def meminfo(proc='/proc'):
     return found
 
 
-def power_ok(sys_root='/sys'):
+def power_ok(sys_root: Root = '/sys'):
     """True on mains power, or on a machine without a battery; anything unreadable counts as fine."""
     battery = False
     try:
@@ -118,7 +120,7 @@ def power_ok(sys_root='/sys'):
     return not battery
 
 
-def resources(directory, proc='/proc', sys_root='/sys'):
+def resources(directory, proc: Root = '/proc', sys_root: Root = '/sys'):
     memory = meminfo(proc)
     return {
         'total_ram': memory['MemTotal'],
@@ -129,7 +131,7 @@ def resources(directory, proc='/proc', sys_root='/sys'):
     }
 
 
-def tree_rss(root_pid=None, proc='/proc'):
+def tree_rss(root_pid=None, proc: Root = '/proc'):
     """Resident bytes of `root_pid` (default: this process) and all its descendants."""
     parents = {}
     for name in os.listdir(proc):
@@ -166,7 +168,7 @@ def keep_awake():
             _kill_group(inhibitor)
 
 
-def background_popen_kwargs():
+def background_popen_kwargs() -> dict[str, Any]:
     """Popen arguments for the detached coordinator: a session of its own, so closing the terminal does not kill the queue."""
     return {'start_new_session': True}
 
