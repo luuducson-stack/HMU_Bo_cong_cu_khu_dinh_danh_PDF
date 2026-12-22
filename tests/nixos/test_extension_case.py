@@ -16,6 +16,7 @@ from hmu.detect import page_rules, pipeline
 from hmu.detect.recognizers import build_case_xml_index
 from hmu.jobs import store
 from hmu.pdf.files import by_extension, windows_order
+from hmu.web.routes import review
 from hmu.web.state import AppState
 
 _GLOB = Path.glob
@@ -143,6 +144,11 @@ class UpperCaseExtensionSites:
         found = AppState.find_reusable_open_path(state, folder)
         self.assertIsNotNone(found, 'A.PDF was left out, so the earlier case no longer matched the folder')
         self.assertEqual((found[0], found[2]), (case.resolve(), True))
+
+    def test_the_legacy_workspace_lookup_finds_the_upper_case_file(self):
+        scan = write_pdf(self.root / '1.DHYHN' / '9900000001 NGUYEN VAN A' / 'SCAN.PDF', 'Glucose 5.2')
+        with patch.object(review, '_WORKSPACE_ROOTS', [self.root]):
+            self.assertEqual(review._find_original_in_workspace('9900000001 NGUYEN VAN A.pdf'), scan)
 
 
 class LinuxGlobTests(UpperCaseExtensionSites, unittest.TestCase):

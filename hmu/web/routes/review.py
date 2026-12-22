@@ -14,6 +14,7 @@ from hmu.detect.recognizers import _strip_accents, extract_case_seeds
 from hmu.jobs.audit import generate_audit_markdown
 from hmu.jobs.store import approve_all_pages, save_json
 from hmu.pdf.export import export, export_case
+from hmu.pdf.files import by_extension
 from hmu.web.http import Reply
 from hmu.web.state import Conflict
 from ui.build_review import review_js
@@ -66,7 +67,7 @@ def _find_original_in_workspace(filename: str) -> Path | None:
                 return item
             if lead_id and item_fold.startswith(lead_id):
                 if item.is_dir():
-                    pdfs = list(item.glob("*.pdf"))
+                    pdfs = by_extension(item.glob("*"), ".pdf")
                     if pdfs:
                         return pdfs[0]
                 elif item.is_file() and item.suffix.lower() == ".pdf":
