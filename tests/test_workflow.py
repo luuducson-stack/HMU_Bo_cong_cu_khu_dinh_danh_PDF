@@ -2,6 +2,7 @@ import unittest, tempfile, json, hashlib
 from pathlib import Path
 import fitz
 from hmu.detect.pipeline import prepare, prepare_case
+from hmu.detect.recognizers import _strip_accents
 from hmu.jobs.store import save_json, approve_all_pages
 from hmu.pdf.export import export, export_case
 from hmu.pdf.redact import apply_review_to_page
@@ -128,9 +129,10 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn(1, ocr_res)
         self.assertIn(2, ocr_res)
         text, chars = ocr_res[1]
-        self.assertIn('TRAN THI BAN', text.upper())
+        folded = _strip_accents(text).upper()  # Tesseract reads 'THI' as 'THỊ'
+        self.assertIn('TRAN THI BAN', folded)
         self.assertEqual(len(text), len(chars))
-        idx = text.upper().find('TRAN THI BAN')
+        idx = folded.find('TRAN THI BAN')
         rects = span_rects(chars, idx, idx + len('TRAN THI BAN'))
         self.assertTrue(rects)
         # Ensure bounding box is near y=60..95 on the 600x400 PDF page

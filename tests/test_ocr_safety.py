@@ -5,6 +5,7 @@ from pathlib import Path
 import fitz
 from unittest.mock import patch
 from hmu import ocr
+from hmu.detect.recognizers import _strip_accents  # Tesseract adds Vietnamese dots to undiacritised text
 from hmu.ocr import windows as ocr_windows
 
 
@@ -57,7 +58,7 @@ class OcrSafetyTests(unittest.TestCase):
             doc.close()
             results = ocr.ocr_pdf_regions(path, [dict(key='signature', page=1, rect=[60, 130, 125, 320], rotation=90)])
             text, chars = results['signature']
-            self.assertIn('TRAN THI MAI', text.upper())
+            self.assertIn('TRAN THI MAI', _strip_accents(text).upper())
             self.assertTrue(chars)
             for _, _, rect, ch in chars:
                 self.assertTrue(fitz.Rect(59, 129, 126, 321).contains(fitz.Rect(rect)))
@@ -125,7 +126,7 @@ class OcrSafetyTests(unittest.TestCase):
             source.close()
             maps = ocr.ocr_pdf_pages(path, [1, 2, 3, 4])
             for text, chars in maps.values():
-                self.assertIn('TRAN THI BAN', text.upper())
+                self.assertIn('TRAN THI BAN', _strip_accents(text).upper())
                 self.assertTrue(all(40 <= b[0] <= 170 and 60 <= b[1] <= 90 for _, _, b, ch in chars if ch.strip()))
 
     def test_real_large_page_tiles_keep_complete_name(self):
@@ -142,7 +143,7 @@ class OcrSafetyTests(unittest.TestCase):
             doc.close()
             source.close()
             text, chars = ocr.ocr_pdf_pages(path, [1], max_workers=1)[1]
-            self.assertIn('TRAN THI BAN', text.upper())
+            self.assertIn('TRAN THI BAN', _strip_accents(text).upper())
             self.assertTrue(all(0 <= b[0] <= b[2] <= 1600 and 0 <= b[1] <= b[3] <= 200 for _, _, b, _ in chars))
 
     def test_tile_origins_cover_edges_with_overlap(self):

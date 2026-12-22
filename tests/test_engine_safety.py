@@ -5,7 +5,7 @@ import fitz
 from hmu.detect import graphics, names as name_rules, page_rules, pipeline, proposals, signatures
 from hmu.jobs import audit as job_audit, store
 from hmu.pdf import export as pdf_export, redact, text as pdf_text, watermark
-from hmu.detect.recognizers import Finding
+from hmu.detect.recognizers import Finding, _strip_accents
 from fakes import patch_prepare_ocr
 
 
@@ -1373,7 +1373,7 @@ class EngineSafetyTests(unittest.TestCase):
         with patch.object(page_rules, 'scan_mode', return_value='OCR_RULES'):
             data = pipeline.prepare(src, self.root / 'mixedjob')  # a readable scan
         self.assertTrue(data['pages'][0]['ocr_used'])
-        self.assertTrue(any('TRAN THI BAN' in q['text'].upper() for q in data['pages'][0]['proposals']))
+        self.assertTrue(any('TRAN THI BAN' in _strip_accents(q['text']).upper() for q in data['pages'][0]['proposals']))
 
     def test_safe_watermark_does_not_hide_unsafe_second_stream(self):
         src = self.pdf(watermark=True)
