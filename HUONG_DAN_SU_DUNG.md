@@ -36,7 +36,7 @@ Luôn gõ `bash` ở đầu, không gõ `./mo_cong_cu.sh`: nút Cập nhật ghi
 
 **Chọn thư mục và mở thư mục.** Nút **Chọn thư mục…** mở hộp thoại chọn thư mục của máy. Công cụ thử `tkinter` trước; nếu không mở được thì dùng `zenity`, rồi `kdialog`. Khi công cụ mở một thư mục (Workspace, `Data_Root`, `Data_Deidentified`), nó gọi `xdg-open`, nên trình quản lý file mặc định của máy sẽ mở thư mục đó. Nếu máy không có trình nào để mở, không có gì hiện ra và công cụ không báo lỗi. Giao diện bản này chưa có nút nào gọi việc mở thư mục.
 
-**Giữ máy thức.** Khi hàng đợi có file đang chạy, công cụ gọi `systemd-inhibit` để máy không tự ngủ. Máy không có `systemd-inhibit` vẫn chạy được nhưng không được giữ thức và công cụ không báo gì: hãy tắt chế độ ngủ của máy trong lúc chạy.
+**Giữ máy thức.** Khi hàng đợi có file đang chạy, công cụ gọi `systemd-inhibit` để máy không tự ngủ. Máy không có `systemd-inhibit` vẫn chạy được nhưng không được giữ thức và công cụ không báo gì: hãy tắt chế độ ngủ của máy trong lúc chạy. Nếu `systemd-inhibit` có nhưng bị từ chối (chạy ngoài phiên desktop), dòng trạng thái của hàng đợi báo "Không giữ được máy thức…".
 
 **OCR là Tesseract.** Windows dùng bộ OCR của Windows, NixOS dùng Tesseract (tiếng Việt và tiếng Anh). Hai bộ đọc chữ khác nhau, nên cùng một trang scan có thể được che khác nhau: che thiếu hoặc che thừa so với Windows. Kiểm đầu ra (QC) cũng đọc lại bằng Tesseract, nên cảnh báo QC có thể khác. **Trang scan và ảnh chụp phải luôn được kiểm bằng mắt** trước khi bàn giao, như mục "Giới hạn: phải kiểm bằng mắt" ở dưới. Trang có lớp chữ không dùng OCR; `bash kiem_tra_nixos.sh` so kết quả che của các trang này với mốc Windows.
 

@@ -281,6 +281,7 @@ def run_queue(
     maximum = 0
     peak = 0
     last_message = ''
+    awake_notice = ''  # keep_awake's own word on a refusal; shown in the status while the coordinator runs
     stats = None
     stats_checked = 0.0
     disk_checked = 0.0
@@ -292,7 +293,8 @@ def run_queue(
     def publish_status(pid, *, force=False):
         nonlocal status_snapshot, status_written
         now_mono = time.monotonic()
-        snapshot = (pid, len(active), jobs, maximum, last_message)
+        message = last_message or (awake_notice if pid else '')
+        snapshot = (pid, len(active), jobs, maximum, message)
         if (
             not force
             and snapshot == status_snapshot
@@ -308,7 +310,7 @@ def run_queue(
                 requested_jobs=jobs,
                 max_active_jobs=maximum,
                 peak_sampled_rss_bytes=peak,
-                message=last_message,
+                message=message,
             ),
         )
         status_snapshot = snapshot
@@ -360,7 +362,7 @@ def run_queue(
                         )
                         maximum = max(maximum, len(active))
                     if active and not awake_active:
-                        stack.enter_context(system.keep_awake())
+                        awake_notice = stack.enter_context(system.keep_awake()) or ''
                         awake_active = True
                     publish_status(os.getpid())
                     if not active and (not pending or paused):

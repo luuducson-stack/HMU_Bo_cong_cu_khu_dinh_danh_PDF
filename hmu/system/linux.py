@@ -179,15 +179,18 @@ def keep_awake():
     """Keep the machine from sleeping while the queue runs. Best effort: never raises; one console line when it cannot.
 
     A session without a seat is refused `sleep:idle` but may hold `idle` alone, so that is the second try.
+    Yields INHIBIT_FAILED when both were refused, else '': the coordinator shows it in the queue status, since its
+    own stderr goes to coordinator.log, which nobody reads.
     """
-    inhibitor = None
+    inhibitor, notice = None, ''
     if shutil.which('systemd-inhibit'):
         inhibitor = _inhibit('sleep:idle') or _inhibit('idle')
         if inhibitor is None:
+            notice = INHIBIT_FAILED
             with suppress(OSError, ValueError):  # a closed or hung-up terminal must not stop the queue
                 print(INHIBIT_FAILED, file=sys.stderr, flush=True)
     try:
-        yield
+        yield notice
     finally:
         if inhibitor is not None:
             _kill_group(inhibitor)

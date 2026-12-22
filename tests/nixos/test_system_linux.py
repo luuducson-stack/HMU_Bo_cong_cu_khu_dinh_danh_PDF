@@ -391,9 +391,9 @@ class KeepAwakeTests(unittest.TestCase):
             patch.object(linux, '_kill_group') as kill,
             patch.object(linux, 'INHIBIT_WAIT', wait),
             patch.object(sys, 'stderr', stderr),
-            linux.keep_awake(),
+            linux.keep_awake() as notice,
         ):
-            pass
+            self.notice = notice
         return kill, stderr
 
     def test_without_systemd_inhibit_nothing_starts_and_nothing_is_said(self):
@@ -401,6 +401,7 @@ class KeepAwakeTests(unittest.TestCase):
         _, stderr = self.run_awake(None, popen)
         popen.assert_not_called()
         self.assertEqual(stderr.getvalue(), '')
+        self.assertEqual(self.notice, '')
 
     def test_a_tool_that_cannot_start_is_ignored(self):
         for error in (FileNotFoundError(), subprocess.SubprocessError('prctl')):
@@ -422,6 +423,7 @@ class KeepAwakeTests(unittest.TestCase):
         self.assertTrue(any(a.startswith('--why=') and 'khử định danh' in a for a in command))
         kill.assert_called_once_with(popen.return_value)
         self.assertEqual(stderr.getvalue(), '')
+        self.assertEqual(self.notice, '')
 
     def test_one_that_exits_at_once_is_retried_with_idle_only(self):
         refused, held = process_that(1), process_that(None)
@@ -444,6 +446,7 @@ class KeepAwakeTests(unittest.TestCase):
         kill.assert_not_called()
         self.assertEqual(stderr.getvalue(), linux.INHIBIT_FAILED + '\n')
         self.assertIn('hàng đợi', linux.INHIBIT_FAILED)
+        self.assertEqual(self.notice, linux.INHIBIT_FAILED, 'the coordinator needs it for the queue status')
 
     def test_the_poll_ends_when_the_wait_is_over_even_if_the_process_never_exits(self):
         started = time.monotonic()

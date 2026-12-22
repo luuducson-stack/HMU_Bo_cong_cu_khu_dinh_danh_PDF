@@ -10,10 +10,12 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
+from contextlib import contextmanager
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # the shared fixtures live in tests/, not tests/nixos/
 
@@ -26,6 +28,7 @@ from hmu.batch.store import RUNNING
 from hmu.detect import pipeline
 from hmu.errors import vi_message
 from hmu.jobs import store
+from hmu.system import linux
 
 LINUX = sys.platform.startswith('linux')
 TESSERACT = shutil.which('tesseract')
@@ -289,6 +292,67 @@ class MissingSystemdInhibitTests(unittest.TestCase):
         self.assertEqual(row['state'], 'NEEDS_REVIEW', row)
         self.assertTrue(Path(row['result']['output']).is_file())
         self.assertEqual(result['max_active_jobs'], 1)
+
+
+class KeepAwakeNoticeTests(unittest.TestCase):
+    """The coordinator's stderr goes to coordinator.log, so a refused inhibitor must reach the user through the queue status."""
+
+    def run_queue_with(self, notice, admit_message=''):
+        with tempfile.TemporaryDirectory() as temp:
+            source = Path(temp) / 'ho_so.pdf'
+            build_pdf(source, 1, 'native')
+            db = Path(temp) / 'queue' / 'queue.sqlite3'
+            batch.enqueue(db, [source])
+            stop, statuses, admitted = threading.Event(), [], []
+            real_save = store.save_json
+
+            def spy(path, data, *args, **kwargs):
+                if Path(path).name == 'coordinator_status.json':
+                    statuses.append(dict(data))
+                return real_save(path, data, *args, **kwargs)
+
+            def admit(db_path, active, *args, **kwargs):
+                if admitted:  # second round: the fake worker is finished, stop the loop
+                    stop.set()
+                    return '', 0
+                admitted.append(1)
+                active['fake'] = dict(process=MagicMock(), attempt_id='a', started=time.monotonic())
+                return admit_message, 1
+
+            def reap(db_path, active, *args, **kwargs):
+                active.clear()
+                return True
+
+            @contextmanager
+            def keep_awake():
+                yield notice
+
+            with (
+                patch('hmu.batch.coordinator._admit_pending_workers', admit),
+                patch('hmu.batch.coordinator._reap_active_workers', reap),
+                patch('hmu.system.keep_awake', keep_awake),
+                patch('hmu.system.resources', return_value=ROOMY),
+                patch.object(store, 'save_json', spy),
+            ):
+                batch.run_queue(db, jobs=1, ocr_workers=1, render_workers=1, stop_event=stop)
+        return statuses
+
+    def test_the_refusal_is_in_the_status_while_the_queue_runs_and_gone_when_it_stops(self):
+        statuses = self.run_queue_with(linux.INHIBIT_FAILED)
+        running = [s for s in statuses if s['pid']]
+        self.assertTrue(running)
+        self.assertEqual({s['message'] for s in running}, {linux.INHIBIT_FAILED})
+        self.assertEqual(statuses[-1]['pid'], None)
+        self.assertEqual(statuses[-1]['message'], '')
+
+    def test_nothing_is_added_when_the_machine_is_held_awake_or_the_platform_says_nothing(self):
+        for notice in ('', None):
+            with self.subTest(notice=notice):
+                self.assertEqual({s['message'] for s in self.run_queue_with(notice)}, {''})
+
+    def test_a_waiting_message_is_not_hidden_by_the_notice(self):
+        statuses = self.run_queue_with(linux.INHIBIT_FAILED, admit_message='Chờ cắm nguồn điện để chạy không giám sát.')
+        self.assertEqual(statuses[0]['message'], 'Chờ cắm nguồn điện để chạy không giám sát.')
 
 
 # A tesseract that has English only, as real tesseract reports it when `-l vie+eng` cannot load `vie`.
