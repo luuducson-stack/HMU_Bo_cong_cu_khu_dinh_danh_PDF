@@ -2,8 +2,12 @@ async (page) => {
   // Functional run: the same user actions on one side, every visible outcome recorded for an old/new diff.
   const TARGETS = {old: 'http://127.0.0.1:8801', new: 'http://127.0.0.1:8802'}; // old: cây d9d4b39, new: cây đang làm
   const SIDE = 'old'; // 'old' hoặc 'new': chạy một lần cho mỗi bên rồi so kết quả
-  const DATA_DIR = 'SET_DATA_DIR\\'; // thư mục make_data.py đã dựng (kết thúc bằng dấu \); sửa hằng này trước khi chạy
+  // Thư mục make_data.py đã dựng. Trên Linux (run.mjs) đặt HMU_E2E_DATA_DIR; trong Playwright MCP sửa hằng này trước khi chạy.
+  const DATA_DIR = (typeof process !== 'undefined' && process.env.HMU_E2E_DATA_DIR) || 'SET_DATA_DIR\\';
   if (DATA_DIR.startsWith('SET_')) throw new Error('Set DATA_DIR to the folder made by make_data.py (see tests/e2e/README.md)');
+  // Ghép đường dẫn theo kiểu của DATA_DIR: 'C:\\x' dùng \, '/tmp/x' dùng /; dấu cuối của DATA_DIR không bắt buộc.
+  const SEP = DATA_DIR.includes('/') ? '/' : '\\';
+  const dataPath = (...parts) => [DATA_DIR.replace(/[\\/]+$/, ''), ...parts].join(SEP);
   const BASE = TARGETS[SIDE];
   const rec = {}, errors = [];
   const p = await page.context().newPage();
@@ -28,9 +32,9 @@ async (page) => {
 
   // F2 error handling
   rec.F2_errors = {};
-  await p.fill('#localPath', DATA_DIR + 'khong_ton_tai.pdf'); await p.click('#loadPath'); await settle(2000);
+  await p.fill('#localPath', dataPath('khong_ton_tai.pdf')); await p.click('#loadPath'); await settle(2000);
   rec.F2_errors.missing_path = {status: await status(), toasts: await toasts()};
-  await p.fill('#localPath', DATA_DIR + 'not_a_pdf.bin'); await p.click('#loadPath'); await settle(2000);
+  await p.fill('#localPath', dataPath('not_a_pdf.bin')); await p.click('#loadPath'); await settle(2000);
   rec.F2_errors.not_pdf = {status: await status(), toasts: await toasts()};
   await p.fill('#workspaceName', 'ten/sai:*'); await p.click('#initWorkspace'); await settle(1500);
   rec.F2_errors.bad_workspace_name = {status: await status(), toasts: await toasts()};
@@ -43,7 +47,7 @@ async (page) => {
   await p.goto(BASE + '/'); await p.waitForFunction(() => /Data_Root/.test(document.querySelector('#workspaceDataRoot')?.textContent || '')); await settle();
 
   // F3 one PDF, by hand: proposals, untick, draw a box, save, page done, audit, approve all, draft, export, download
-  await p.fill('#localPath', DATA_DIR + 'singles\\' + SIDE + '_func.pdf');
+  await p.fill('#localPath', dataPath('singles', SIDE + '_func.pdf'));
   await p.click('#loadPath');
   await p.waitForFunction(() => /\/\s*30/.test(document.querySelector('#pageTotal')?.textContent || ''), null, {timeout: 120000});
   await settle();
@@ -94,7 +98,7 @@ async (page) => {
     const opened = {name, status: await status(), page1_items: await items(), qc: await txt('#qcIssues')};
     await p.click('#approveAll'); await waitStatus(/toàn bộ/);
     await p.click('#export'); await waitStatus(/bàn giao|Lỗi|lỗi/); await settle(1200);
-    opened.release = (await status()).replace(/[A-Z]:\\\S+/g, '<path>');
+    opened.release = (await status()).replace(/[A-Z]:\\\S+|(?<![\w.])\/(?:tmp|home|var|root|nix|mnt|run|usr|opt|srv|Users)\/\S*/g, '<path>');
     rec.F4_queue.per_file.push(opened);
     await p.click('#batchMode').catch(() => {}); await settle(800);
   }

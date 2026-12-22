@@ -2,8 +2,12 @@ async (page) => {
   // Visual run: reach the same screens on one side and screenshot each; elements that show machine paths are masked.
   const TARGETS = {old: 'http://127.0.0.1:8801', new: 'http://127.0.0.1:8802'}; // old: cây d9d4b39, new: cây đang làm
   const SIDE = 'old'; // 'old' hoặc 'new': chạy một lần cho mỗi bên rồi so kết quả
-  const DATA_DIR = 'SET_DATA_DIR\\'; // thư mục make_data.py đã dựng (kết thúc bằng dấu \); sửa hằng này trước khi chạy
+  // Thư mục make_data.py đã dựng. Trên Linux (run.mjs) đặt HMU_E2E_DATA_DIR; trong Playwright MCP sửa hằng này trước khi chạy.
+  const DATA_DIR = (typeof process !== 'undefined' && process.env.HMU_E2E_DATA_DIR) || 'SET_DATA_DIR\\';
   if (DATA_DIR.startsWith('SET_')) throw new Error('Set DATA_DIR to the folder made by make_data.py (see tests/e2e/README.md)');
+  // Ghép đường dẫn theo kiểu của DATA_DIR: 'C:\\x' dùng \, '/tmp/x' dùng /; dấu cuối của DATA_DIR không bắt buộc.
+  const SEP = DATA_DIR.includes('/') ? '/' : '\\';
+  const dataPath = (...parts) => [DATA_DIR.replace(/[\\/]+$/, ''), ...parts].join(SEP);
   const BASE = TARGETS[SIDE];
   const OUT = '.playwright-mcp/ui/' + SIDE + '/';
   const shots = [];
@@ -31,7 +35,7 @@ async (page) => {
 
   // one PDF open for review
   await p.click('#localMode');
-  await p.fill('#localPath', DATA_DIR + 'singles\\' + SIDE + '_1.pdf'); await p.click('#loadPath');
+  await p.fill('#localPath', dataPath('singles', SIDE + '_1.pdf')); await p.click('#loadPath');
   await p.waitForFunction(() => /\/\s*30/.test(document.querySelector('#pageTotal')?.textContent || ''), null, {timeout: 120000});
   await p.waitForResponse(r => r.url().includes('/page/1?')).catch(() => {});
   await shot('05_review_page1');
