@@ -53,17 +53,23 @@ def _group_words_into_visual_lines(words: List[dict], sx: float, sy: float) -> L
         x1 = (float(w["x"]) + float(w["w"])) * sx
         y1 = (float(w["y"]) + float(w["h"])) * sy
         yc = 0.5 * (y0 + y1)
-        scaled.append({"text": text, "x0": x0, "y0": y0, "x1": x1, "y1": y1, "yc": yc, "h": max(1.0, y1 - y0)})
+        scaled.append(
+            {"text": text, "x0": x0, "y0": y0, "x1": x1, "y1": y1, "yc": yc, "h": max(1.0, y1 - y0), "line": w.get("line")}
+        )
 
     scaled.sort(key=lambda item: (item["yc"], item["x0"]))
     rows: List[List[dict]] = []
     row_centers: List[float] = []
+    row_lines: list[set] = []  # the backend's own line ids in each row (only Tesseract sends them, Windows OCR does not)
     for item in scaled:
         placed = False
         tol = max(5.5, item["h"] * 0.55)
         for idx, rc in enumerate(row_centers):
-            if abs(item["yc"] - rc) <= tol:
+            # Words the backend put on one line stay in one row: on a tilted page the end of a long line is more than `tol`
+            # away from the row's mean, and its first word ('Địa' of 'Địa chỉ:') would be left behind.
+            if abs(item["yc"] - rc) <= tol or (item["line"] is not None and item["line"] in row_lines[idx]):
                 rows[idx].append(item)
+                row_lines[idx].add(item["line"])
                 # Update running row center
                 row_centers[idx] = sum(x["yc"] for x in rows[idx]) / len(rows[idx])
                 placed = True
@@ -71,6 +77,7 @@ def _group_words_into_visual_lines(words: List[dict], sx: float, sy: float) -> L
         if not placed:
             rows.append([item])
             row_centers.append(item["yc"])
+            row_lines.append({item["line"]})
 
     for r in rows:
         r.sort(key=lambda item: item["x0"])

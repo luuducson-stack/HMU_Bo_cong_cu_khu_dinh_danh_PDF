@@ -41,9 +41,9 @@ TSV = '\n'.join(
     ]
 )
 WORDS = [
-    {'t': 'Nguyễn', 'x': 10.0, 'y': 20.0, 'w': 100.0, 'h': 30.0},
-    {'t': 'Văn', 'x': 120.0, 'y': 20.5, 'w': 60.0, 'h': 30.0},
-    {'t': 'Ân', 'x': 190.0, 'y': 20.0, 'w': 50.0, 'h': 30.0},
+    {'t': 'Nguyễn', 'line': '1_0_0/1.1.1', 'x': 10.0, 'y': 20.0, 'w': 100.0, 'h': 30.0},
+    {'t': 'Văn', 'line': '1_0_0/1.1.1', 'x': 120.0, 'y': 20.5, 'w': 60.0, 'h': 30.0},
+    {'t': 'Ân', 'line': '1_0_0/1.1.1', 'x': 190.0, 'y': 20.0, 'w': 50.0, 'h': 30.0},
 ]
 
 
@@ -160,6 +160,123 @@ class TesseractBatchTests(unittest.TestCase):
         ):
             run_batch(fake, items(1, 2, 3, 4), timeout=10)
         self.assertEqual([round(kwargs['timeout']) for _, kwargs in fake.tiles], [10, 6, 2])
+
+
+def tile_png(path, ink, size=(300, 80)):
+    """A white grey-scale tile with black rectangles `ink` (x0, y0, x1, y1) on it."""
+    pix = fitz.Pixmap(fitz.csGRAY, fitz.IRect(0, 0, *size), False)
+    pix.set_rect(pix.irect, (255,))
+    for rect in ink:
+        pix.set_rect(fitz.IRect(*rect), (0,))
+    pix.save(path)
+
+
+def word(text, x, y, w, h, line='1_0_0/1.1.1'):
+    return {'t': text, 'line': line, 'x': float(x), 'y': float(y), 'w': float(w), 'h': float(h)}
+
+
+class WidenToInkTests(unittest.TestCase):
+    """Tesseract's box of a one-character word is a slice of the glyph: it has to grow to the ink (measured: a 14 px '7' came
+    back 7 px wide). Longer words are exact and are not touched."""
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.path = Path(self.temp.name) / 'tile.png'
+
+    def widened(self, words, ink, **kwargs):
+        tile_png(self.path, ink, **kwargs)
+        tesseract._widen_to_ink(words, self.path)
+        return [(w['x'], w['x'] + w['w']) for w in words]
+
+    def test_a_clipped_digit_grows_to_both_ends_of_its_ink(self):
+        # the glyph is at x 100..114, the box only covers its right half (and a slice past it on the left is blank)
+        for box in [(107, 20, 114, 41), (100, 20, 107, 41), (104, 20, 110, 41)]:
+            with self.subTest(box=box):
+                words = [word('7', box[0], box[1], box[2] - box[0], 21)]
+                self.assertEqual(self.widened(words, [(100, 22, 114, 40)]), [(100.0, 114.0)])
+                self.assertEqual((words[0]['y'], words[0]['h']), (20.0, 21.0))  # only sideways
+
+    def test_the_next_word_is_not_reached_over_a_space(self):
+        words = [word('2', 107, 20, 7, 21)]
+        self.assertEqual(self.widened(words, [(100, 22, 114, 40), (122, 22, 140, 40)]), [(100.0, 114.0)])
+
+    def test_it_never_goes_further_than_one_box_height(self):
+        words = [word('-', 150, 30, 6, 6)]  # a dash inside a long rule: the rule is 100 px, the reach 6 px
+        self.assertEqual(self.widened(words, [(100, 32, 200, 34)]), [(144.0, 162.0)])
+
+    def test_a_one_pixel_gap_inside_a_glyph_is_bridged(self):
+        words = [word('%', 110, 20, 6, 21)]
+        self.assertEqual(self.widened(words, [(100, 22, 108, 40), (109, 22, 116, 40)]), [(100.0, 116.0)])
+
+    def test_words_of_two_characters_and_more_are_left_alone_without_reading_the_tile(self):
+        words = [word('Số', 107, 20, 7, 21), word('132', 50, 20, 9, 21)]
+        before = [dict(w) for w in words]
+        tesseract._widen_to_ink(words, Path(self.temp.name) / 'missing.png')
+        self.assertEqual(words, before)
+
+    def test_a_tile_it_cannot_read_or_without_clear_ink_keeps_the_boxes(self):
+        words = [word('7', 107, 20, 7, 21)]
+        before = [dict(w) for w in words]
+        tesseract._widen_to_ink(words, Path(self.temp.name) / 'missing.png')
+        self.assertEqual(words, before)
+        self.path.write_bytes(b'not a png')
+        tesseract._widen_to_ink(words, self.path)
+        self.assertEqual(words, before)
+        tile_png(self.path, [])  # blank
+        tesseract._widen_to_ink(words, self.path)
+        self.assertEqual(words, before)
+
+    def test_a_colour_tile_with_the_word_at_the_edge_works(self):
+        pix = fitz.Pixmap(fitz.csRGB, fitz.IRect(0, 0, 60, 40), False)
+        pix.set_rect(pix.irect, (255, 255, 255))
+        pix.set_rect(fitz.IRect(0, 5, 10, 35), (0, 0, 0))
+        pix.save(self.path)
+        words = [word('1', 4, 5, 6, 30)]
+        tesseract._widen_to_ink(words, self.path)
+        self.assertEqual((words[0]['x'], words[0]['w']), (0.0, 10.0))
+
+    def test_run_batch_widens_and_names_the_line_of_every_word(self):
+        tile_png(self.path, [(100, 22, 114, 40)])
+        tsv = '\n'.join([HEADER, row(5, 107, 20, 7, 21, 93, '7'), row(5, 130, 20, 50, 21, 93, 'Phạm'), ''])
+        batch = [{'page': 1, 'key': '1_0_0', 'x': 0, 'y': 0, 'path': str(self.path)}]
+        got = run_batch(FakeTesseract(tsv=tsv), batch)['1_0_0']
+        self.assertEqual([(w['t'], w['x'], w['w']) for w in got], [('7', 100.0, 14.0), ('Phạm', 130.0, 50.0)])
+        self.assertEqual({w['line'] for w in got}, {'1_0_0/1.1.1'})
+
+
+class RowGroupingTests(unittest.TestCase):
+    """hmu.ocr puts words in rows by their vertical centre; a tilted line must not lose its first word to a second row."""
+
+    @staticmethod
+    def tilted_line(line):
+        # 17 words 25 pt apart that fall 0.7 pt each: the far left one ('Địa') is 6 pt from the mean of the others
+        return [
+            {'t': f'w{i}', 'x': 36.0 + 25 * i, 'y': 201.0 - 0.7 * i, 'w': 20.0, 'h': 9.0, **({'line': line} if line else {})}
+            for i in range(17)
+        ]
+
+    def test_without_line_ids_the_tilt_splits_the_row_as_before(self):
+        self.assertGreater(len(ocr._group_words_into_visual_lines(self.tilted_line(None), 1.0, 1.0)), 1)
+
+    def test_words_of_one_tesseract_line_stay_in_one_row(self):
+        rows = ocr._group_words_into_visual_lines(self.tilted_line('1_0_0/3.3.1'), 1.0, 1.0)
+        self.assertEqual([len(r) for r in rows], [17])
+        self.assertEqual(rows[0][0]['text'], 'w0')
+
+    def test_two_lines_that_share_a_height_still_make_one_row(self):
+        words = [
+            {'t': 'a', 'x': 10.0, 'y': 50.0, 'w': 20.0, 'h': 9.0, 'line': 't/1.1.1'},
+            {'t': 'b', 'x': 300.0, 'y': 51.0, 'w': 20.0, 'h': 9.0, 'line': 't/2.1.1'},
+        ]
+        self.assertEqual([len(r) for r in ocr._group_words_into_visual_lines(words, 1.0, 1.0)], [2])
+
+    def test_two_lines_far_apart_stay_two_rows_even_with_the_same_id_text_in_other_tiles(self):
+        words = [
+            {'t': 'a', 'x': 10.0, 'y': 50.0, 'w': 20.0, 'h': 9.0, 'line': 't/1.1.1'},
+            {'t': 'b', 'x': 10.0, 'y': 90.0, 'w': 20.0, 'h': 9.0, 'line': 't/1.1.2'},
+        ]
+        self.assertEqual([len(r) for r in ocr._group_words_into_visual_lines(words, 1.0, 1.0)], [1, 1])
 
 
 class TesseractLanguageTests(unittest.TestCase):
