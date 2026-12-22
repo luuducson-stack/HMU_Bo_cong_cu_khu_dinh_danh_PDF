@@ -6,7 +6,7 @@ let
   # Hydra built them, so every package below is in the binary cache.
   nixpkgs = fetchTarball {
     url = "https://github.com/NixOS/nixpkgs/archive/1fbe61b5b2777efca71359c92e61e1a638760997.tar.gz";
-    # shortcut: sha256 added after the first CI run prints it
+    sha256 = "0vv3cwqzms32d2qhqdjp9dk935w166qyd1fs3hi7y74p761654dw";
   };
 
   pkgs = import nixpkgs {
