@@ -36,7 +36,7 @@ function renderComparisonStatus(check) {
  }
  if (check.update_available) {
   box.classList.add('has-update');
-  box.textContent = `⭐ Có bản mới ${check.latest_short_commit} trên nhánh dev-2.0.`;
+  box.textContent = `⭐ Có bản mới ${check.latest_short_commit} trên nhánh ${check.branch || 'dev-2.0'}.`;
   return;
  }
  box.classList.add('up-to-date');

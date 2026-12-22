@@ -74,5 +74,10 @@ const seen=p=>({heading:p.el('workspaceHeading').textContent,batchPaths:p.el('ba
  // the Windows rule is unchanged
  assert.equal(clean("cannot open 'C:\\\\Users\\\\bs\\\\HMU_JOBS\\\\j\\\\source_private.pdf'",'phieu_1.pdf'),'cannot open «phieu_1.pdf»');
  assert.equal(clean('Lỗi C:/Users/bs/j/source_private.pending','phieu_1.pdf'),'Lỗi «phieu_1.pdf»');
+ // 5. the update box names the branch the server follows (nixos/port on NixOS); an older server says nothing: dev-2.0
+ p=page(offline);
+ const box=check=>{p.run('renderComparisonStatus('+JSON.stringify(check)+')');return p.el('updateComparisonStatus').textContent};
+ assert.equal(box({update_available:true,latest_short_commit:'abc1234',branch:'nixos/port'}),'⭐ Có bản mới abc1234 trên nhánh nixos/port.');
+ assert.equal(box({update_available:true,latest_short_commit:'abc1234'}),'⭐ Có bản mới abc1234 trên nhánh dev-2.0.');
  console.log('OK test_ui_platform');
 })().catch(e=>{console.error(e);process.exit(1)});

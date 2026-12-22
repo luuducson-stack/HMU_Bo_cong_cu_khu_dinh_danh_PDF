@@ -18,7 +18,19 @@ from typing import Any
 from hmu import system
 
 REPO = 'luuducson-stack/HMU_Bo_cong_cu_khu_dinh_danh_PDF'
-BRANCH = 'dev-2.0'
+DEFAULT_BRANCH = 'dev-2.0'
+
+
+def _branch() -> str:
+    """The branch the update button follows: HMU_UPDATE_BRANCH (shell.nix sets it on NixOS), else dev-2.0.
+
+    Only a plain branch name is accepted (the value goes into a URL); anything else is ignored.
+    """
+    branch = os.environ.get('HMU_UPDATE_BRANCH', '')
+    return branch if re.fullmatch(r'[A-Za-z0-9._/-]{1,100}', branch) and '..' not in branch else DEFAULT_BRANCH
+
+
+BRANCH = _branch()
 REFS_URL = f'https://github.com/{REPO}.git/info/refs?service=git-upload-pack'
 ZIP_URL = f'https://codeload.github.com/{REPO}/zip/refs/heads/{BRANCH}'
 USER_AGENT = {'User-Agent': 'hmu-updater'}
@@ -108,6 +120,7 @@ def check_for_updates(state_dir: Path | str, timeout: int | float = 10) -> dict[
         'latest_commit': latest,
         'latest_short_commit': latest[:7],
         'update_available': current['commit'] != latest,
+        'branch': BRANCH,
     }
 
 

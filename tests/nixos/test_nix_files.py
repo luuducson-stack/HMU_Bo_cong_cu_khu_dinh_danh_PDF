@@ -10,6 +10,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 PKGS_NIX = ROOT / 'nix' / 'pkgs.nix'
@@ -62,6 +63,15 @@ class NixFilesTest(unittest.TestCase):
         text = SHELL_NIX.read_text(encoding='utf-8')
         self.assertRegex(text, r'HMU_NIX\s*=\s*"1"\s*;')
         self.assertRegex(text, r'PYTHONIOENCODING\s*=\s*"utf-8"\s*;')
+
+    def test_shell_nix_names_a_branch_the_updater_accepts(self):
+        # An invalid value would make the updater silently follow dev-2.0 and overwrite the NixOS code.
+        from hmu import updater
+
+        found = re.search(r'HMU_UPDATE_BRANCH\s*=\s*"([^"]*)"\s*;', SHELL_NIX.read_text(encoding='utf-8'))
+        self.assertIsNotNone(found)
+        with patch.dict(os.environ, {'HMU_UPDATE_BRANCH': found.group(1)}):
+            self.assertEqual(updater._branch(), found.group(1))
 
 
 @unittest.skipUnless(sys.platform.startswith('linux'), 'needs bash and a POSIX environment')

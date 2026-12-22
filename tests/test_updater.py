@@ -47,15 +47,15 @@ class UpdaterTestCase(unittest.TestCase):
         with patch.object(updater, '_fetch', return_value=refs):
             info = updater.check_for_updates(self.state)
         self.assertEqual((info['latest_commit'], info['update_available']), (SHA2, True))
+        self.assertEqual(info['branch'], updater.BRANCH)  # the page names the branch it follows
         with patch.object(updater, '_fetch', side_effect=updater.UpdateError('Không kết nối được GitHub.')):
             with self.assertRaisesRegex(updater.UpdateError, 'Không kết nối'):
                 updater.check_for_updates(self.state)
 
     def test_the_2_0_tool_follows_the_dev_2_0_branch_not_dev(self):
         refs = f'001e# service=git-upload-pack\n{SHA1} refs/heads/dev\n{SHA2} refs/heads/dev-2.0\n{SHA1} refs/heads/main\n'.encode()
-        with patch.object(updater, '_fetch', return_value=refs):
+        with patch.object(updater, 'BRANCH', 'dev-2.0'), patch.object(updater, '_fetch', return_value=refs):
             self.assertEqual(updater.latest_commit(), SHA2)
-        self.assertTrue(updater.ZIP_URL.endswith('/zip/refs/heads/dev-2.0'))
 
     def test_apply_writes_changed_files_skips_protected_paths_and_rolls_back(self):
         out = self.apply(
@@ -170,6 +170,50 @@ class UpdaterTestCase(unittest.TestCase):
             proc.stdout.close()
         self.assertEqual(out, 'OLD\n')
         self.assertEqual(script.read_text(encoding='utf-8'), 'echo NEW\n')
+
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+class UpdateBranchTests(unittest.TestCase):
+    """HMU_UPDATE_BRANCH picks the branch (shell.nix sets it on NixOS); without it Windows keeps dev-2.0."""
+
+    def interpreter_sees(self, **env):
+        """(BRANCH, ZIP_URL) as a fresh interpreter computes them at import."""
+        full = {k: v for k, v in os.environ.items() if k != 'HMU_UPDATE_BRANCH'} | env
+        done = subprocess.run(
+            [sys.executable, '-X', 'utf8', '-c', 'from hmu import updater; print(updater.BRANCH, updater.ZIP_URL)'],
+            cwd=REPO_ROOT,
+            env=full,
+            capture_output=True,
+            text=True,
+            encoding='utf-8',
+            check=True,
+        )
+        return done.stdout.split()
+
+    def test_the_default_is_dev_2_0(self):
+        branch, url = self.interpreter_sees()
+        self.assertEqual(branch, 'dev-2.0')
+        self.assertTrue(url.endswith('/zip/refs/heads/dev-2.0'))
+
+    def test_the_environment_variable_is_used(self):
+        branch, url = self.interpreter_sees(HMU_UPDATE_BRANCH='nixos/port')
+        self.assertEqual(branch, 'nixos/port')
+        self.assertTrue(url.endswith('/zip/refs/heads/nixos/port'))
+        refs = (
+            f'001e# service=git-upload-pack\n{SHA1} refs/heads/nixos/port-old\n{SHA2} refs/heads/nixos/port\n'.encode()
+        )
+        with patch.object(updater, 'BRANCH', 'nixos/port'), patch.object(updater, '_fetch', return_value=refs):
+            self.assertEqual(updater.latest_commit(), SHA2)
+
+    def test_a_value_that_is_not_a_plain_branch_name_falls_back(self):
+        for value in ('', ' ', 'a b', 'x;y', 'x?y=1', 'a#b', '../x', 'a/../b', 'nixos/port\n', 'nhánh', 'a' * 101):
+            with self.subTest(value=value), patch.dict(os.environ, {'HMU_UPDATE_BRANCH': value}):
+                self.assertEqual(updater._branch(), 'dev-2.0')
+        for value in ('nixos/port', 'release-1.2_x', 'a' * 100):
+            with self.subTest(value=value), patch.dict(os.environ, {'HMU_UPDATE_BRANCH': value}):
+                self.assertEqual(updater._branch(), value)
 
 
 if __name__ == '__main__':
