@@ -33,7 +33,8 @@ jobs:
           nix-shell --run '
             tesseract --version 2>&1 | head -n 1
             tesseract --list-langs 2>&1 | tee /tmp/langs.txt
-            grep -qx vie /tmp/langs.txt && grep -qx eng /tmp/langs.txt && echo "LANGS OK (vie, eng)"
+            for lang in vie eng; do grep -qx "$lang" /tmp/langs.txt || { echo "::error::Tesseract has no $lang data"; exit 1; }; done
+            echo "LANGS OK (vie, eng)"
             which zenity xdg-user-dir xdg-open systemd-inhibit
           '
 

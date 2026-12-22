@@ -1,10 +1,27 @@
 """The CI helper scripts under .github/scripts keep their rules: what fails a parity run, what a CI runner may report, what func.js may differ in."""
 
 import importlib.util
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
 from pathlib import Path
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
+WORKFLOW = ROOT / '.github' / 'workflows' / 'nixos.yml'
+BASH = shutil.which('bash')
+LINUX = sys.platform.startswith('linux')
+
+
+def step_text(name):
+    """The text of the workflow step `- name: <name>` (up to the next step), without a YAML parser."""
+    text = WORKFLOW.read_text(encoding='utf8')
+    start = text.index(f'- name: {name}\n')
+    end = re.search(r'^      - ', text[start + 1 :], re.MULTILINE)
+    return text[start : start + 1 + end.start()] if end else text[start:]
 
 
 def load(name):
@@ -91,6 +108,38 @@ class FuncDiffTests(unittest.TestCase):
         self.assertIsNotNone(func_diff.explain('F1_home.heading', 'Windows 11 Desktop Workspace', 'NixOS Desktop Workspace'))
         self.assertIsNone(func_diff.explain('F1_home.heading', 'Windows 11 Desktop Workspace', 'Something else'))
         self.assertIsNone(func_diff.explain('F3_single.audit', 'a', 'b'))
+
+
+@unittest.skipUnless(LINUX and BASH, 'the step script runs with bash and stand-ins for the programs')
+class TesseractLanguageStepTests(unittest.TestCase):
+    """The CI step "versions and programs" must fail when Tesseract lacks `vie` or `eng`."""
+
+    def run_step(self, languages):
+        scripts = re.findall(r"--run '\n(.*?)\n\s*'", step_text('versions and programs'), re.DOTALL)
+        script = next(one for one in scripts if 'list-langs' in one)
+        stand_ins = {
+            'tesseract': 'if [ "$1" = --list-langs ]; then echo "List of available languages (3):"; '
+            f'for l in {languages}; do echo $l; done; else echo tesseract 5.5.0; fi',
+            **{name: 'exit 0' for name in ('zenity', 'xdg-user-dir', 'xdg-open', 'systemd-inhibit')},
+        }
+        with tempfile.TemporaryDirectory() as temp:
+            for name, body in stand_ins.items():
+                (Path(temp) / name).write_text(f'#!/bin/sh\n{body}\n')
+                (Path(temp) / name).chmod(0o755)
+            env = {**os.environ, 'PATH': temp + os.pathsep + os.environ['PATH']}
+            done = subprocess.run([BASH, '-c', script], env=env, capture_output=True, text=True, encoding='utf8')
+        return done.returncode, done.stdout
+
+    def test_both_languages_pass(self):
+        code, out = self.run_step('eng osd vie')
+        self.assertEqual(code, 0, out)
+        self.assertIn('LANGS OK (vie, eng)', out)
+
+    def test_a_missing_language_fails_the_step(self):
+        for languages in ('eng osd', 'osd vie', 'osd'):
+            code, out = self.run_step(languages)
+            self.assertNotEqual(code, 0, languages)
+            self.assertNotIn('LANGS OK', out)
 
 
 if __name__ == '__main__':
