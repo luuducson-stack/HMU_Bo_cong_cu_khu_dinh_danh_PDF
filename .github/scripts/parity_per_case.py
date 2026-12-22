@@ -5,11 +5,11 @@ Writes OUT.json with the cases that ran, and prints one line per case: equal, di
 """
 
 import json
-from pathlib import Path
 import sys
+from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from benchmarks import parity  # noqa: E402
+from benchmarks import parity
 
 windows_path, out_path = Path(sys.argv[1]), Path(sys.argv[2])
 windows = json.loads(windows_path.read_text(encoding='utf8'))
@@ -20,7 +20,7 @@ for name, spec in cases.items():
     part = Path(f'parity_{name}.json')
     try:
         parity.snapshot(str(part))
-    except BaseException as e:  # SystemExit too: one bad case must not stop the rest
+    except BaseException as e:  # noqa: BLE001 -- SystemExit too: one bad case must not stop the rest
         crashed[name] = f'{type(e).__name__}: {e}'
         print(f'--- {name}: CRASHED {crashed[name]}', flush=True)
         continue
@@ -28,7 +28,9 @@ for name, spec in cases.items():
 out_path.write_text(json.dumps(linux, indent=1, sort_keys=True), encoding='utf8')
 
 subset = Path('windows_parity_subset.json')
-subset.write_text(json.dumps({k: v for k, v in windows.items() if k in linux}, indent=1, sort_keys=True), encoding='utf8')
+subset.write_text(
+    json.dumps({k: v for k, v in windows.items() if k in linux}, indent=1, sort_keys=True), encoding='utf8'
+)
 diffs = parity.compare(subset, out_path)
 print('\n=== per case (Linux vs Windows)')
 for name in cases:
