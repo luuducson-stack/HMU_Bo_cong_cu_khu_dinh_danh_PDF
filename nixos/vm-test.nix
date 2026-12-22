@@ -13,7 +13,7 @@ let
 in
 pkgs.testers.runNixOSTest {
   name = "hmu-nixos";
-  node.pkgs = pkgs;
+  # node.pkgs is already `pkgs` here: runNixOSTest takes it from the pkgs it is called on.
 
   nodes.machine = _: {
     users.users.alice.isNormalUser = true;

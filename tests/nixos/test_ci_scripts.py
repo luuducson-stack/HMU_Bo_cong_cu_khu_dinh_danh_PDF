@@ -75,6 +75,23 @@ class FuncDiffTests(unittest.TestCase):
         same, diffs = func_diff.differences({'x': {'y': ['one']}}, {'x': {'y': ['two']}}, '/tmp/e2e')
         self.assertEqual((same, diffs), (0, [('x.y[0]', 'one', 'two')]))
 
+    def test_toast_lists_match_when_one_contains_the_other_in_order(self):
+        func_diff = load('func_diff')
+        windows = {'after': {'toasts': ['b', 'c']}, 'other': {'toasts': ['x', 'y']}}
+        linux = {'after': {'toasts': ['a', 'b', 'c']}, 'other': {'toasts': ['y', 'x']}}
+        _, diffs = func_diff.differences(windows, linux, '/tmp/e2e')
+        self.assertEqual([key for key, _, _ in diffs], ['other.toasts[0]', 'other.toasts[1]'])
+
+    def test_source_fingerprint_is_not_compared_and_only_listed_values_are_allowed(self):
+        func_diff = load('func_diff')
+        _, diffs = func_diff.differences(
+            {'audit': 'source_fingerprint=' + 'a' * 64}, {'audit': 'source_fingerprint=' + 'b' * 64}, '/tmp/e2e'
+        )
+        self.assertEqual(diffs, [])
+        self.assertIsNotNone(func_diff.explain('F1_home.heading', 'Windows 11 Desktop Workspace', 'NixOS Desktop Workspace'))
+        self.assertIsNone(func_diff.explain('F1_home.heading', 'Windows 11 Desktop Workspace', 'Something else'))
+        self.assertIsNone(func_diff.explain('F3_single.audit', 'a', 'b'))
+
 
 if __name__ == '__main__':
     unittest.main()
