@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[2]
 PKGS_NIX = ROOT / 'nix' / 'pkgs.nix'
 SHELL_NIX = ROOT / 'shell.nix'
 LAUNCHER = ROOT / 'mo_cong_cu.sh'
+KIEM_TRA = ROOT / 'kiem_tra_nixos.sh'
 BASH = shutil.which('bash')  # absolute path: the missing-nix-shell test runs with an almost empty PATH
 
 # `nix-shell --run CMD` -> run CMD with bash in the current environment (the test's PATH has a python shim).
@@ -48,7 +49,7 @@ class NixFilesTest(unittest.TestCase):
                 self.assertRegex(text, pattern)
 
     def test_files_have_no_carriage_return(self):
-        for path in (PKGS_NIX, SHELL_NIX, LAUNCHER):
+        for path in (PKGS_NIX, SHELL_NIX, LAUNCHER, KIEM_TRA):
             with self.subTest(file=path.name):
                 self.assertNotIn(b'\r', path.read_bytes())
 
@@ -146,6 +147,104 @@ class LauncherTest(unittest.TestCase):
         self.assertEqual(proc.returncode, 1, proc.stdout)
         self.assertIn('[HMU LOI] Khong tim thay nix-shell', proc.stdout)
         self.assertEqual(calls, [])
+
+
+PRINT_BLOCK = re.compile(r'^# ---- IN RA.*?^# ---- hết khối IN RA ----$', re.MULTILINE | re.DOTALL)
+PRINT_HELPERS = re.compile(r'\b(?:in_ra|dong|dat|khong_dat)\s+"')
+# Variables a printing helper may be given: counts, versions, step names, and lines that benchmarks/kiem_tra_nixos.py
+# (itself guarded by test_kiem_tra_nixos.py) printed. Never a path or a name taken from the user's folder.
+PRINTABLE = {
+    'so_tham_so', 'may', 'phien_ban_nixos', 'so_dat', 'so_khong_dat', 'phut', 'dong_da_in',
+    'noi_dung', 'lenh_con', 'ma', 'ran', 'ket', 'so_dong',
+}  # fmt: skip
+# The only lines that may mention the folder the user picks.
+FOLDER_LINES = (
+    r'thu_muc="\$\{tham_so_tuyet_doi\[0\]:-\}"',
+    r'ban_windows="\$\{tham_so_tuyet_doi\[1\]:-\}"',
+    r'if \[ -n "\$thu_muc" \]; then',
+    r'chay_python thu-muc "\$thu_muc" \$\{ban_windows:\+"\$ban_windows"\}',
+)
+
+
+class KiemTraScriptTest(unittest.TestCase):
+    """kiem_tra_nixos.sh runs on a real machine with patient folders: it may only print counts."""
+
+    def setUp(self):
+        self.text = KIEM_TRA.read_text(encoding='utf-8')
+        outside = PRINT_BLOCK.sub('', self.text)
+        self.code = [line for line in outside.splitlines() if not line.lstrip().startswith('#')]
+
+    def test_print_block_exists_and_is_the_only_place_that_prints(self):
+        block = PRINT_BLOCK.search(self.text)
+        self.assertIsNotNone(block, 'the "IN RA" block markers are missing')
+        self.assertIn("printf '%s\\n'", block.group(0))
+        banned = r'\becho\b|\bprintf\b(?! -v)|\bcat\b|\btee\b|\bls\b|\bfind\b|\bset\b.*\s-\w*[xv]\b|xtrace'
+        for line in self.code:
+            self.assertIsNone(re.search(banned, line), f'prints or traces outside the block: {line.strip()}')
+
+    def test_helpers_are_only_given_counts_and_fixed_texts(self):
+        calls = [line for line in self.code if PRINT_HELPERS.search(line)]
+        self.assertGreater(len(calls), 10)
+        for line in calls:
+            self.assertNotIn('$(', line, line)
+            used = set(re.findall(r'\$\{?([A-Za-z_]\w*)', line))
+            self.assertLessEqual(used, PRINTABLE, f'a printing helper gets {used - PRINTABLE}: {line.strip()}')
+
+    def test_the_picked_folder_only_goes_to_the_python_helper(self):
+        for line in self.code:
+            if re.search(r'\$\{?(thu_muc|ban_windows)\b', line) or re.match(r'\s*(thu_muc|ban_windows)=', line):
+                self.assertTrue(
+                    any(re.fullmatch(r'\s*' + pattern, line) for pattern in FOLDER_LINES),
+                    f'uses the folder: {line.strip()}',
+                )
+
+    def test_python_helper_output_goes_to_a_file_and_its_errors_are_dropped(self):
+        calls = [line for line in self.code if 'benchmarks/kiem_tra_nixos.py' in line]
+        self.assertTrue(calls)
+        for line in calls:
+            self.assertIn('> "$tam/ra.txt" 2> /dev/null', line)
+
+    def test_unit_test_log_only_gives_its_summary_lines(self):
+        shown = [line for line in self.code if 'unittest.txt' in line and 'grep' in line]
+        self.assertEqual(len(shown), 2, shown)
+        for line in shown:
+            self.assertRegex(line, r"grep -E '\^")
+
+
+@unittest.skipUnless(sys.platform.startswith('linux') and BASH, 'needs bash and a POSIX environment')
+class KiemTraStartTest(unittest.TestCase):
+    """The checks before nix-shell: a wrong argument or a missing nix-shell stops with one clear line."""
+
+    def run_script(self, *args, path=None):
+        env = dict(os.environ, PATH=path) if path else None
+        env = {k: v for k, v in (env or os.environ).items() if k != 'HMU_KIEM_TRA_TRONG_NIX'}
+        return subprocess.run(
+            [BASH, str(KIEM_TRA), *args],
+            check=False,
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            timeout=60,
+        )
+
+    def test_a_missing_folder_stops_without_printing_its_path(self):
+        proc = self.run_script('/khong/co/thu_muc_rieng_tu')
+        self.assertEqual(proc.returncode, 2, proc.stdout)
+        self.assertIn('Tham số 1 không phải là một thư mục', proc.stdout)
+        self.assertNotIn('rieng_tu', proc.stdout)
+
+    def test_more_than_two_arguments_print_the_usage(self):
+        proc = self.run_script('a', 'b', 'c')
+        self.assertEqual(proc.returncode, 2, proc.stdout)
+        self.assertIn('Dùng: bash kiem_tra_nixos.sh', proc.stdout)
+
+    def test_missing_nix_shell_is_a_clear_error(self):
+        with tempfile.TemporaryDirectory() as bare:
+            (Path(bare) / 'dirname').symlink_to(shutil.which('dirname'))  # the only external command before the check
+            proc = self.run_script(path=bare)
+        self.assertEqual(proc.returncode, 1, proc.stdout)
+        self.assertIn('[HMU LOI] Không thấy nix-shell', proc.stdout)
 
 
 if __name__ == '__main__':
