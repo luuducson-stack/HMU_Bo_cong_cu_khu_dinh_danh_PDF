@@ -180,6 +180,7 @@ MAX_UNPACKED_BYTES = 256 << 20
 
 def _is_protected(rel: str) -> bool:
     """Paths the updater must never write: patient data, the venv, and the launcher that is running right now."""
+    # mo_cong_cu.sh is not listed: os.replace gives it a new inode, so a bash still running the old one keeps reading it.
     low = rel.lower()  # Windows paths ignore case and trailing dots/spaces, so compare in that normal form
     top = low.split('/', 1)[0].rstrip('. ')
     return (
@@ -237,6 +238,7 @@ def apply_update(
     timeout: int | float = 20,
 ) -> dict[str, Any]:
     repo, state_dir = Path(repo_dir), Path(state_dir)
+    run_pip = run_pip and os.environ.get('HMU_NIX') != '1'  # on NixOS shell.nix supplies the packages
     sha, files = _read_release(_fetch(ZIP_URL, timeout, MAX_ZIP_BYTES))
     old = current_version(state_dir)['commit']
     if sha == old:
@@ -297,6 +299,7 @@ def rollback(
     smoke_modules: tuple[str, ...] | None = ('app',),
 ) -> dict[str, Any]:
     repo, state_dir = Path(repo_dir), Path(state_dir)
+    run_pip = run_pip and os.environ.get('HMU_NIX') != '1'  # on NixOS shell.nix supplies the packages
     backup = state_dir / BACKUP_DIRNAME
     if not (backup / 'manifest.json').is_file():
         raise UpdateError('Không có bản trước để quay lại.')

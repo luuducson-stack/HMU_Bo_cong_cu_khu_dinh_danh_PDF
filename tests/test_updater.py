@@ -1,11 +1,15 @@
 """Tests of the release-zip updater (updater.py since 98c11b0); the network is replaced by a fake _fetch."""
 
 import io
+import os
+import shutil
+import subprocess
+import sys
 import tempfile
 import unittest
 import zipfile
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from hmu import updater
 
@@ -100,6 +104,72 @@ class UpdaterTestCase(unittest.TestCase):
         with self.assertRaisesRegex(updater.UpdateError, 'thiếu mã commit'):
             self.apply(release('not-a-sha', {'app.py': 'x'}))
         self.assertIsNone(updater.current_version(self.state)['commit'])
+
+    def pip_run(self, nix, rollback=False):
+        """Apply (or roll back) a release that changes requirements.txt with run_pip on; return the mocked subprocess.run."""
+        (self.repo / 'requirements.txt').write_text('pymupdf==1\n', encoding='utf-8')
+        env = {'HMU_NIX': nix} if nix is not None else {}
+        run = MagicMock(return_value=MagicMock(returncode=0, stdout='', stderr=''))
+        with (
+            patch.dict(os.environ, env),
+            patch.object(updater.subprocess, 'run', run),
+            patch.object(updater, '_fetch', return_value=release(SHA1, {'requirements.txt': 'pymupdf==2\n'})),
+        ):
+            if nix is None:
+                os.environ.pop('HMU_NIX', None)
+            out = updater.apply_update(self.repo, self.state, run_smoke_test=False)
+            if rollback:
+                updater.rollback(self.repo, self.state, run_smoke_test=False)
+        return out, run
+
+    def test_under_nix_pip_never_runs_in_apply_or_rollback(self):
+        out, run = self.pip_run('1', rollback=True)
+        self.assertEqual((out['status'], out['pip_installed']), ('updated', False))
+        run.assert_not_called()
+        self.assertEqual((self.repo / 'requirements.txt').read_text(encoding='utf-8'), 'pymupdf==1\n')
+
+    def test_without_nix_pip_still_runs_in_apply_and_rollback(self):
+        for nix in (None, '0'):  # only the exact value "1" switches pip off
+            with self.subTest(HMU_NIX=nix):
+                shutil.rmtree(self.state, ignore_errors=True)
+                out, run = self.pip_run(nix, rollback=True)
+                self.assertTrue(out['pip_installed'])
+                self.assertEqual(run.call_count, 2)
+                for call in run.call_args_list:
+                    self.assertEqual(call.args[0][1:4], ['-m', 'pip', 'install'])
+
+    def test_smoke_import_uses_the_current_python_and_does_not_look_for_a_venv(self):
+        run = MagicMock(return_value=MagicMock(returncode=0, stdout='', stderr=''))
+        with (
+            patch.dict(os.environ, {'HMU_NIX': '1'}),
+            patch.object(updater.subprocess, 'run', run),
+            patch.object(updater.system, 'venv_python', side_effect=AssertionError('looked for .venv')),
+        ):
+            updater._run_smoke_test(self.repo, ('app',))
+        self.assertEqual(run.call_args.args[0], [sys.executable, '-c', 'import app'])
+
+    def test_the_shell_launcher_may_be_updated_but_the_bat_launcher_may_not(self):
+        self.assertFalse(updater._is_protected('mo_cong_cu.sh'))
+        self.assertTrue(updater._is_protected('MO_CONG_CU.bat'))
+        out = self.apply(release(SHA1, {'mo_cong_cu.sh': 'echo new\n', 'MO_CONG_CU.bat': 'evil'}))
+        self.assertEqual(out['changed_files'], 1)
+        self.assertEqual((self.repo / 'mo_cong_cu.sh').read_text(encoding='utf-8'), 'echo new\n')
+
+    @unittest.skipUnless(sys.platform.startswith('linux') and shutil.which('bash'), 'needs bash on Linux')
+    def test_a_running_bash_keeps_reading_the_old_launcher_after_the_update_replaces_it(self):
+        script = self.repo / 'mo_cong_cu.sh'
+        script.write_text('echo ready\nsleep 2\necho OLD\n', encoding='utf-8')
+        proc = subprocess.Popen(['bash', str(script)], stdout=subprocess.PIPE, text=True)
+        try:
+            self.assertEqual(proc.stdout.readline(), 'ready\n')  # bash is inside the file now
+            updater._write_atomic(script, b'echo NEW\n')
+            out, _ = proc.communicate(timeout=20)
+        finally:
+            proc.kill()
+            proc.wait()
+            proc.stdout.close()
+        self.assertEqual(out, 'OLD\n')
+        self.assertEqual(script.read_text(encoding='utf-8'), 'echo NEW\n')
 
 
 if __name__ == '__main__':
