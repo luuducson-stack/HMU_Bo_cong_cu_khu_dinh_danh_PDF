@@ -1,7 +1,9 @@
 """Windows OCR backend: runs Windows.Media.Ocr.OcrEngine through PowerShell on a batch of page tiles."""
 
 import json
+import math
 import queue
+import struct
 import subprocess
 import threading
 import time
@@ -64,7 +66,9 @@ foreach ($item in $items) {
             })
         }
     }
-    $out[[string]$item.key] = $words
+    # Word rects are in the frame deskewed by TextAngle (degrees, null without text); run_batch maps them back.
+    $angle = if ($null -eq $res.TextAngle) { 0.0 } else { [double]$res.TextAngle }
+    $out[[string]$item.key] = @{ angle = $angle; words = $words }
     $stream.Dispose()
     $bitmap.Dispose()
     [Console]::Out.WriteLine("PAGE_DONE:$pno")
@@ -93,6 +97,29 @@ if ($null -eq $engine) {throw 'OCR unavailable'}
         return result.stdout.strip()
     except (OSError, subprocess.SubprocessError):
         return 'OCR_UNAVAILABLE'
+
+
+def _unrotate(words, angle, width, height):
+    """Windows OCR returns word rects as if the image were deskewed by `angle` degrees around its centre; map them back.
+
+    Each rect becomes the axis-aligned box of its 4 rotated corners (a little larger than the word: the safe side for masks).
+    """
+    if not angle:
+        return words
+    sin, cos = math.sin(math.radians(angle)), math.cos(math.radians(angle))
+    cx, cy = width / 2, height / 2
+    out = []
+    for word in words:
+        corners = [(word['x'] + dx * word['w'], word['y'] + dy * word['h']) for dx in (0, 1) for dy in (0, 1)]
+        xs = [cx + (x - cx) * cos - (y - cy) * sin for x, y in corners]
+        ys = [cy + (x - cx) * sin + (y - cy) * cos for x, y in corners]
+        out.append({**word, 'x': min(xs), 'y': min(ys), 'w': max(xs) - min(xs), 'h': max(ys) - min(ys)})
+    return out
+
+
+def _png_size(path):
+    with open(path, 'rb') as png:
+        return struct.unpack('>II', png.read(24)[16:24])  # IHDR: width, height
 
 
 def _read_ocr_process(proc, timeout, on_line):
@@ -183,4 +210,5 @@ def run_batch(
     result = json.loads(o_path.read_text(encoding="utf-8-sig"))
     if set(result) != {item['key'] for item in items}:
         raise RuntimeError('OCR returned incomplete page tiles')
-    return result
+    paths = {item['key']: item['path'] for item in items}
+    return {key: _unrotate(tile['words'] or [], tile['angle'], *_png_size(paths[key])) for key, tile in result.items()}
