@@ -61,20 +61,29 @@ pkgs.testers.runNixOSTest {
         machine.wait_until_succeeds("curl -fsS -o /dev/null " + URL + "/", timeout=120)
 
 
-    def wait_for(description, condition, seconds):
+    def wait_for(description, condition, seconds, interval=1):
         deadline = time.time() + seconds
         while time.time() < deadline:
             value = condition()
             if value:
                 return value
-            time.sleep(1)
+            time.sleep(interval)
         raise Exception("timed out: " + description)
+
+
+    failures = []
+
+
+    def check(description, ok):
+        print(("PASS: " if ok else "FAIL: ") + description)
+        if not ok:
+            failures.append(description)
 
 
     def diagnose():
         for command in [
             "tail -n 40 /home/alice/server.log",
-            "tail -n 60 /home/alice/HMU_JOBS/coordinator.log",
+            "find /home/alice/HMU_JOBS -name '*.log' -print -exec tail -n 40 {} +",
             "systemd-inhibit --list --no-pager",
             "ps -eo pid,user,args | grep -E 'python|sleep|inhibit' | grep -v grep",
             "curl -s " + URL + "/batch/status",
@@ -110,6 +119,9 @@ pkgs.testers.runNixOSTest {
             assert workspace["workspace_dir"].startswith(desktop + "/"), (workspace["workspace_dir"], desktop)
             assert api("GET", "/workspace/state")["data_root"] == workspace["data_root"]
 
+        with subtest("a normal user may take a sleep inhibitor"):
+            print(machine.execute("su -l alice -c 'systemd-inhibit --what=sleep:idle --who=HMU --why=probe --mode=block true' 2>&1; echo rc=$?")[1])
+
         with subtest("two synthetic PDFs go through the queue to NEEDS_REVIEW"):
             data_root = workspace["data_root"]
             make = (
@@ -124,36 +136,42 @@ pkgs.testers.runNixOSTest {
             assert len(queued["ids"]) == 2, queued
             api("POST", "/batch/resume", {}, token)
 
-            # systemd-inhibit shows HMU while the queue runs (the coordinator holds it for as long as a file is active)
-            machine.succeed(
-                "for i in $(seq 1 300); do systemd-inhibit --list --no-pager | grep -q HMU && exit 0; sleep 0.2; done; exit 1"
-            )
-            print(machine.succeed("systemd-inhibit --list --no-pager"))
-
+            running = ("PREPARING", "EXPORTING", "VERIFYING")
             status = wait_for(
-                "the coordinator reports its pid",
-                lambda: (lambda s: s if s["coordinator"].get("pid") and s["coordinator"].get("running") else None)(
+                "a file is running",
+                lambda: (lambda s: s if any(job["state"] in running for job in s["jobs"]) else None)(
                     api("GET", "/batch/status")
                 ),
-                120,
+                60,
+                0.2,
             )
             coordinator = status["coordinator"]["pid"]
-            assert any(job["state"] != "NEEDS_REVIEW" for job in status["jobs"]), "the queue was already finished: too fast to test"
+            # systemd-inhibit shows HMU while the queue runs (the coordinator holds it for as long as a file is active)
+            inhibited = machine.execute(
+                "for i in $(seq 1 25); do systemd-inhibit --list --no-pager | grep -q HMU && exit 0; sleep 0.2; done; exit 1"
+            )[0]
+            print(machine.succeed("systemd-inhibit --list --no-pager"))
+            check("systemd-inhibit --list shows the HMU inhibitor while the queue runs", inhibited == 0)
 
         with subtest("killing the server does not stop the queue coordinator"):
             alice("kill -9 $(cat ~/server.pid)")
             machine.wait_until_fails("curl -fsS -o /dev/null " + URL + "/", timeout=60)
-            machine.succeed("kill -0 %d" % coordinator)
+            alive = machine.execute("grep -qE '^State:[[:space:]]+[RSDT]' /proc/%d/status" % coordinator)[0] == 0
+            check("the coordinator is still running after the server was killed", alive)
             # it finishes both files by itself and exits
-            machine.wait_until_fails("kill -0 %d" % coordinator, timeout=600)
+            machine.wait_until_fails("test -d /proc/%d" % coordinator, timeout=600)
 
         with subtest("after a new server start both files wait for review"):
             start_server()
             final = api("GET", "/batch/status")
             print([(job["source_name"], job["state"], job["qc_status"]) for job in final["jobs"]])
-            assert sorted(job["state"] for job in final["jobs"]) == ["NEEDS_REVIEW", "NEEDS_REVIEW"], final["jobs"]
+            check(
+                "both files are NEEDS_REVIEW",
+                sorted(job["state"] for job in final["jobs"]) == ["NEEDS_REVIEW", "NEEDS_REVIEW"],
+            )
 
-        print(machine.succeed("tail -n 20 /home/alice/server.log; tail -n 20 /home/alice/HMU_JOBS/coordinator.log || true"))
+        diagnose()
+        assert not failures, failures
     except Exception:
         diagnose()
         raise
