@@ -274,10 +274,10 @@
     },
     {
      "action": "must_redact",
-     "coverage": 0.857,
+     "coverage": 1.0,
      "id": "bn_chat_luong_khac-p2-PATIENT_NAME-1",
      "kind": "PATIENT_NAME",
-     "masked": false,
+     "masked": true,
      "page": 2,
      "rects": [
       [
@@ -322,10 +322,10 @@
     },
     {
      "action": "must_redact",
-     "coverage": 0.541,
+     "coverage": 1.0,
      "id": "bn_chat_luong_khac-p2-DATE_OF_BIRTH-1",
      "kind": "DATE_OF_BIRTH",
-     "masked": false,
+     "masked": true,
      "page": 2,
      "rects": [
       [
@@ -358,10 +358,10 @@
     },
     {
      "action": "must_redact",
-     "coverage": 0.64,
+     "coverage": 1.0,
      "id": "bn_chat_luong_khac-p2-ADDRESS_VN-1",
      "kind": "ADDRESS_VN",
-     "masked": false,
+     "masked": true,
      "page": 2,
      "rects": [
       [
@@ -454,10 +454,10 @@
     },
     {
      "action": "must_redact",
-     "coverage": 0.622,
+     "coverage": 1.0,
      "id": "bn_chat_luong_khac-p2-HEALTH_INSURANCE_ID-1",
      "kind": "HEALTH_INSURANCE_ID",
-     "masked": false,
+     "masked": true,
      "page": 2,
      "rects": [
       [
@@ -472,10 +472,10 @@
     },
     {
      "action": "must_redact",
-     "coverage": 0.506,
+     "coverage": 1.0,
      "id": "bn_chat_luong_khac-p2-PHONE_NUMBER_VN-1",
      "kind": "PHONE_NUMBER_VN",
-     "masked": false,
+     "masked": true,
      "page": 2,
      "rects": [
       [
@@ -2224,10 +2224,10 @@
      "page": 2,
      "rects": [
       [
-       39.95,
-       58.68,
-       122.38,
-       71.64
+       48.6,
+       52.49,
+       131.27,
+       67.46
       ]
      ],
      "rule": "deid_hospital_header",
@@ -2238,10 +2238,10 @@
      "page": 2,
      "rects": [
       [
-       39.95,
-       77.04,
-       222.81,
-       87.84
+       48.17,
+       71.21,
+       231.24,
+       85.75
       ]
      ],
      "rule": "deid_hospital_header",
@@ -2252,10 +2252,10 @@
      "page": 2,
      "rects": [
       [
-       78.8,
-       140.63,
-       196.56,
-       154.91
+       85.44,
+       135.39,
+       193.65,
+       151.91
       ]
      ],
      "rule": "v20_strict_field",
@@ -2266,10 +2266,10 @@
      "page": 2,
      "rects": [
       [
-       95.75,
-       169.55,
-       154.78,
-       178.91
+       101.72,
+       164.7,
+       160.97,
+       175.5
       ]
      ],
      "rule": "dob_inline_label",
@@ -2280,10 +2280,10 @@
      "page": 2,
      "rects": [
       [
-       81.71,
-       193.31,
-       464.58,
-       206.27
+       87.07,
+       189.19,
+       460.84,
+       209.11
       ]
      ],
      "rule": "v20_strict_field",
@@ -2294,10 +2294,10 @@
      "page": 2,
      "rects": [
       [
-       109.42,
-       221.39,
-       204.45,
-       230.03
+       114.15,
+       216.85,
+       209.36,
+       227.81
       ]
      ],
      "rule": "bhyt_anchor",
@@ -2308,10 +2308,10 @@
      "page": 2,
      "rects": [
       [
-       98.99,
-       247.67,
-       160.18,
-       255.95
+       103.08,
+       242.87,
+       164.45,
+       252.64
       ]
      ],
      "rule": "deid_mobile_number",
@@ -2793,10 +2793,10 @@
    "qc_findings": 0,
    "qc_status": "PASS",
    "seconds": {
-    "export": 1.15,
-    "prepare": 4.41,
-    "total": 8.42,
-    "verify": 2.86
+    "export": 0.61,
+    "prepare": 2.88,
+    "total": 5.64,
+    "verify": 2.15
    },
    "unreadable_pages": 0
   },
@@ -5657,10 +5657,10 @@
    "qc_findings": 0,
    "qc_status": "PASS",
    "seconds": {
-    "export": 1.1,
-    "prepare": 4.8,
-    "total": 8.72,
-    "verify": 2.82
+    "export": 0.48,
+    "prepare": 3.01,
+    "total": 5.37,
+    "verify": 1.89
    },
    "unreadable_pages": 0
   },
@@ -5980,10 +5980,10 @@
     },
     {
      "action": "must_redact",
-     "coverage": 0.868,
+     "coverage": 1.0,
      "id": "bn_hanhchinh_b-p2-DATE_OF_BIRTH-1",
      "kind": "DATE_OF_BIRTH",
-     "masked": false,
+     "masked": true,
      "page": 2,
      "rects": [
       [
@@ -6016,10 +6016,10 @@
     },
     {
      "action": "must_redact",
-     "coverage": 0.751,
+     "coverage": 1.0,
      "id": "bn_hanhchinh_b-p2-ADDRESS_VN-1",
      "kind": "ADDRESS_VN",
-     "masked": false,
+     "masked": true,
      "page": 2,
      "rects": [
       [
@@ -6112,10 +6112,10 @@
     },
     {
      "action": "must_redact",
-     "coverage": 0.752,
+     "coverage": 1.0,
      "id": "bn_hanhchinh_b-p2-PHONE_NUMBER_VN-1",
      "kind": "PHONE_NUMBER_VN",
-     "masked": false,
+     "masked": true,
      "page": 2,
      "rects": [
       [
@@ -6130,10 +6130,10 @@
     },
     {
      "action": "must_redact",
-     "coverage": 0.828,
+     "coverage": 1.0,
      "id": "bn_hanhchinh_b-p2-HEALTH_INSURANCE_ID-1",
      "kind": "HEALTH_INSURANCE_ID",
-     "masked": false,
+     "masked": true,
      "page": 2,
      "rects": [
       [
@@ -6508,10 +6508,10 @@
     },
     {
      "action": "must_redact",
-     "coverage": 0.828,
+     "coverage": 1.0,
      "id": "bn_hanhchinh_b-p4-DATE_OF_BIRTH-1",
      "kind": "DATE_OF_BIRTH",
-     "masked": false,
+     "masked": true,
      "page": 4,
      "rects": [
       [
@@ -6544,10 +6544,10 @@
     },
     {
      "action": "must_redact",
-     "coverage": 0.812,
+     "coverage": 1.0,
      "id": "bn_hanhchinh_b-p4-ADDRESS_VN-1",
      "kind": "ADDRESS_VN",
-     "masked": false,
+     "masked": true,
      "page": 4,
      "rects": [
       [
@@ -6628,10 +6628,10 @@
     },
     {
      "action": "must_redact",
-     "coverage": 0.753,
+     "coverage": 1.0,
      "id": "bn_hanhchinh_b-p4-PHONE_NUMBER_VN-1",
      "kind": "PHONE_NUMBER_VN",
-     "masked": false,
+     "masked": true,
      "page": 4,
      "rects": [
       [
@@ -6646,10 +6646,10 @@
     },
     {
      "action": "must_redact",
-     "coverage": 0.851,
+     "coverage": 1.0,
      "id": "bn_hanhchinh_b-p4-HEALTH_INSURANCE_ID-1",
      "kind": "HEALTH_INSURANCE_ID",
-     "masked": false,
+     "masked": true,
      "page": 4,
      "rects": [
       [
@@ -7856,10 +7856,10 @@
      "page": 2,
      "rects": [
       [
-       42.47,
-       56.88,
-       124.9,
-       70.56
+       34.91,
+       61.65,
+       117.6,
+       74.66
       ]
      ],
      "rule": "deid_hospital_header",
@@ -7870,10 +7870,10 @@
      "page": 2,
      "rects": [
       [
-       42.11,
-       75.6,
-       225.33,
-       88.2
+       34.94,
+       77.9,
+       218.35,
+       93.62
       ]
      ],
      "rule": "deid_hospital_header",
@@ -7884,10 +7884,10 @@
      "page": 2,
      "rects": [
       [
-       96.83,
-       167.39,
-       402.07,
-       177.83
+       91.58,
+       165.57,
+       396.95,
+       181.73
       ]
      ],
      "rule": "v20_boxed_dob_preserve_age",
@@ -7898,10 +7898,10 @@
      "page": 2,
      "rects": [
       [
-       83.15,
-       192.95,
-       446.34,
-       205.55
+       78.42,
+       191.68,
+       441.8,
+       209.08
       ]
      ],
      "rule": "v20_strict_field",
@@ -7912,10 +7912,10 @@
      "page": 2,
      "rects": [
       [
-       100.07,
-       220.67,
-       161.26,
-       228.59
+       95.92,
+       223.57,
+       157.26,
+       232.77
       ]
      ],
      "rule": "deid_mobile_number",
@@ -7926,10 +7926,10 @@
      "page": 2,
      "rects": [
       [
-       110.86,
-       246.59,
-       204.45,
-       254.87
+       107.25,
+       248.57,
+       200.99,
+       258.81
       ]
      ],
      "rule": "bhyt_anchor",
@@ -8042,10 +8042,10 @@
      "page": 4,
      "rects": [
       [
-       42.47,
-       56.88,
-       124.9,
-       70.56
+       34.91,
+       61.65,
+       117.6,
+       74.66
       ]
      ],
      "rule": "deid_hospital_header",
@@ -8056,10 +8056,10 @@
      "page": 4,
      "rects": [
       [
-       42.11,
-       75.6,
-       225.33,
-       88.2
+       34.94,
+       77.9,
+       218.35,
+       93.62
       ]
      ],
      "rule": "deid_hospital_header",
@@ -8070,10 +8070,10 @@
      "page": 4,
      "rects": [
       [
-       96.83,
-       167.39,
-       402.79,
-       177.83
+       91.58,
+       165.57,
+       397.67,
+       181.73
       ]
      ],
      "rule": "v20_boxed_dob_preserve_age",
@@ -8084,10 +8084,10 @@
      "page": 4,
      "rects": [
       [
-       83.15,
-       193.31,
-       407.46,
-       205.91
+       78.45,
+       191.06,
+       402.94,
+       208.61
       ]
      ],
      "rule": "v20_strict_field",
@@ -8098,10 +8098,10 @@
      "page": 4,
      "rects": [
       [
-       100.07,
-       220.67,
-       161.26,
-       228.59
+       95.92,
+       223.57,
+       157.26,
+       232.77
       ]
      ],
      "rule": "deid_mobile_number",
@@ -8112,10 +8112,10 @@
      "page": 4,
      "rects": [
       [
-       110.86,
-       246.59,
-       205.89,
-       255.23
+       107.25,
+       248.54,
+       202.44,
+       259.17
       ]
      ],
      "rule": "bhyt_anchor",
@@ -8426,13 +8426,13 @@
      "selected": true
     }
    ],
-   "qc_findings": 2,
-   "qc_status": "NEEDS_REVIEW",
+   "qc_findings": 0,
+   "qc_status": "PASS",
    "seconds": {
-    "export": 1.86,
-    "prepare": 5.78,
-    "total": 11.11,
-    "verify": 3.46
+    "export": 0.82,
+    "prepare": 3.24,
+    "total": 6.36,
+    "verify": 2.3
    },
    "unreadable_pages": 0
   },
@@ -8440,7 +8440,7 @@
    "labels": [
     {
      "action": "must_redact",
-     "coverage": 0.997,
+     "coverage": 1.0,
      "id": "bn_tomtat-p1-PATIENT_NAME-1",
      "kind": "PATIENT_NAME",
      "masked": true,
@@ -8488,7 +8488,7 @@
     },
     {
      "action": "must_preserve",
-     "coverage": 0.558,
+     "coverage": 0.407,
      "id": "bn_tomtat-p1-PATIENT_AGE-1",
      "kind": "PATIENT_AGE",
      "masked": false,
@@ -8506,10 +8506,10 @@
     },
     {
      "action": "must_redact",
-     "coverage": 0.789,
+     "coverage": 1.0,
      "id": "bn_tomtat-p1-DATE_OF_BIRTH-1",
      "kind": "DATE_OF_BIRTH",
-     "masked": false,
+     "masked": true,
      "page": 1,
      "rects": [
       [
@@ -8524,10 +8524,10 @@
     },
     {
      "action": "must_redact",
-     "coverage": 0.796,
+     "coverage": 1.0,
      "id": "bn_tomtat-p1-ADDRESS_VN-1",
      "kind": "ADDRESS_VN",
-     "masked": false,
+     "masked": true,
      "page": 1,
      "rects": [
       [
@@ -8608,10 +8608,10 @@
     },
     {
      "action": "must_redact",
-     "coverage": 0.656,
+     "coverage": 1.0,
      "id": "bn_tomtat-p1-PHONE_NUMBER_VN-1",
      "kind": "PHONE_NUMBER_VN",
-     "masked": false,
+     "masked": true,
      "page": 1,
      "rects": [
       [
@@ -8638,10 +8638,10 @@
     },
     {
      "action": "must_redact",
-     "coverage": 0.819,
+     "coverage": 1.0,
      "id": "bn_tomtat-p1-HEALTH_INSURANCE_ID-1",
      "kind": "HEALTH_INSURANCE_ID",
-     "masked": false,
+     "masked": true,
      "page": 1,
      "rects": [
       [
@@ -8752,10 +8752,10 @@
     },
     {
      "action": "must_redact",
-     "coverage": 0.77,
+     "coverage": 1.0,
      "id": "bn_tomtat-p2-DATE_OF_BIRTH-1",
      "kind": "DATE_OF_BIRTH",
-     "masked": false,
+     "masked": true,
      "page": 2,
      "rects": [
       [
@@ -8788,10 +8788,10 @@
     },
     {
      "action": "must_redact",
-     "coverage": 0.615,
+     "coverage": 1.0,
      "id": "bn_tomtat-p2-ADDRESS_VN-1",
      "kind": "ADDRESS_VN",
-     "masked": false,
+     "masked": true,
      "page": 2,
      "rects": [
       [
@@ -8884,10 +8884,10 @@
     },
     {
      "action": "must_redact",
-     "coverage": 0.604,
+     "coverage": 1.0,
      "id": "bn_tomtat-p2-PHONE_NUMBER_VN-1",
      "kind": "PHONE_NUMBER_VN",
-     "masked": false,
+     "masked": true,
      "page": 2,
      "rects": [
       [
@@ -8902,10 +8902,10 @@
     },
     {
      "action": "must_redact",
-     "coverage": 0.776,
+     "coverage": 1.0,
      "id": "bn_tomtat-p2-HEALTH_INSURANCE_ID-1",
      "kind": "HEALTH_INSURANCE_ID",
-     "masked": false,
+     "masked": true,
      "page": 2,
      "rects": [
       [
@@ -9016,7 +9016,7 @@
     },
     {
      "action": "must_preserve",
-     "coverage": 0.615,
+     "coverage": 0.428,
      "id": "bn_tomtat-p3-PATIENT_AGE-1",
      "kind": "PATIENT_AGE",
      "masked": false,
@@ -9034,10 +9034,10 @@
     },
     {
      "action": "must_redact",
-     "coverage": 0.772,
+     "coverage": 1.0,
      "id": "bn_tomtat-p3-DATE_OF_BIRTH-1",
      "kind": "DATE_OF_BIRTH",
-     "masked": false,
+     "masked": true,
      "page": 3,
      "rects": [
       [
@@ -9052,10 +9052,10 @@
     },
     {
      "action": "must_redact",
-     "coverage": 0.669,
+     "coverage": 1.0,
      "id": "bn_tomtat-p3-ADDRESS_VN-1",
      "kind": "ADDRESS_VN",
-     "masked": false,
+     "masked": true,
      "page": 3,
      "rects": [
       [
@@ -9136,10 +9136,10 @@
     },
     {
      "action": "must_redact",
-     "coverage": 0.652,
+     "coverage": 1.0,
      "id": "bn_tomtat-p3-PHONE_NUMBER_VN-1",
      "kind": "PHONE_NUMBER_VN",
-     "masked": false,
+     "masked": true,
      "page": 3,
      "rects": [
       [
@@ -9166,10 +9166,10 @@
     },
     {
      "action": "must_redact",
-     "coverage": 0.824,
+     "coverage": 1.0,
      "id": "bn_tomtat-p3-HEALTH_INSURANCE_ID-1",
      "kind": "HEALTH_INSURANCE_ID",
-     "masked": false,
+     "masked": true,
      "page": 3,
      "rects": [
       [
@@ -9232,10 +9232,10 @@
     },
     {
      "action": "must_redact",
-     "coverage": 0.48,
+     "coverage": 1.0,
      "id": "bn_tomtat-p4-PATIENT_NAME-1",
      "kind": "PATIENT_NAME",
-     "masked": false,
+     "masked": true,
      "page": 4,
      "rects": [
       [
@@ -9280,10 +9280,10 @@
     },
     {
      "action": "must_redact",
-     "coverage": 0.818,
+     "coverage": 1.0,
      "id": "bn_tomtat-p4-DATE_OF_BIRTH-1",
      "kind": "DATE_OF_BIRTH",
-     "masked": false,
+     "masked": true,
      "page": 4,
      "rects": [
       [
@@ -9316,10 +9316,10 @@
     },
     {
      "action": "must_redact",
-     "coverage": 0.783,
+     "coverage": 1.0,
      "id": "bn_tomtat-p4-ADDRESS_VN-1",
      "kind": "ADDRESS_VN",
-     "masked": false,
+     "masked": true,
      "page": 4,
      "rects": [
       [
@@ -9406,10 +9406,10 @@
     },
     {
      "action": "must_redact",
-     "coverage": 0.716,
+     "coverage": 1.0,
      "id": "bn_tomtat-p4-PHONE_NUMBER_VN-1",
      "kind": "PHONE_NUMBER_VN",
-     "masked": false,
+     "masked": true,
      "page": 4,
      "rects": [
       [
@@ -9424,10 +9424,10 @@
     },
     {
      "action": "must_redact",
-     "coverage": 0.82,
+     "coverage": 1.0,
      "id": "bn_tomtat-p4-HEALTH_INSURANCE_ID-1",
      "kind": "HEALTH_INSURANCE_ID",
-     "masked": false,
+     "masked": true,
      "page": 4,
      "rects": [
       [
@@ -9538,7 +9538,7 @@
     },
     {
      "action": "must_preserve",
-     "coverage": 0.68,
+     "coverage": 0.493,
      "id": "bn_tomtat-p5-PATIENT_AGE-1",
      "kind": "PATIENT_AGE",
      "masked": false,
@@ -9556,10 +9556,10 @@
     },
     {
      "action": "must_redact",
-     "coverage": 0.764,
+     "coverage": 1.0,
      "id": "bn_tomtat-p5-DATE_OF_BIRTH-1",
      "kind": "DATE_OF_BIRTH",
-     "masked": false,
+     "masked": true,
      "page": 5,
      "rects": [
       [
@@ -9574,10 +9574,10 @@
     },
     {
      "action": "must_redact",
-     "coverage": 0.77,
+     "coverage": 1.0,
      "id": "bn_tomtat-p5-ADDRESS_VN-1",
      "kind": "ADDRESS_VN",
-     "masked": false,
+     "masked": true,
      "page": 5,
      "rects": [
       [
@@ -9670,10 +9670,10 @@
     },
     {
      "action": "must_redact",
-     "coverage": 0.667,
+     "coverage": 1.0,
      "id": "bn_tomtat-p5-PHONE_NUMBER_VN-1",
      "kind": "PHONE_NUMBER_VN",
-     "masked": false,
+     "masked": true,
      "page": 5,
      "rects": [
       [
@@ -9700,10 +9700,10 @@
     },
     {
      "action": "must_redact",
-     "coverage": 0.828,
+     "coverage": 1.0,
      "id": "bn_tomtat-p5-HEALTH_INSURANCE_ID-1",
      "kind": "HEALTH_INSURANCE_ID",
-     "masked": false,
+     "masked": true,
      "page": 5,
      "rects": [
       [
@@ -9814,10 +9814,10 @@
     },
     {
      "action": "must_redact",
-     "coverage": 0.812,
+     "coverage": 1.0,
      "id": "bn_tomtat-p6-DATE_OF_BIRTH-1",
      "kind": "DATE_OF_BIRTH",
-     "masked": false,
+     "masked": true,
      "page": 6,
      "rects": [
       [
@@ -9850,10 +9850,10 @@
     },
     {
      "action": "must_redact",
-     "coverage": 0.641,
+     "coverage": 1.0,
      "id": "bn_tomtat-p6-ADDRESS_VN-1",
      "kind": "ADDRESS_VN",
-     "masked": false,
+     "masked": true,
      "page": 6,
      "rects": [
       [
@@ -9952,10 +9952,10 @@
     },
     {
      "action": "must_redact",
-     "coverage": 0.766,
+     "coverage": 1.0,
      "id": "bn_tomtat-p6-PHONE_NUMBER_VN-1",
      "kind": "PHONE_NUMBER_VN",
-     "masked": false,
+     "masked": true,
      "page": 6,
      "rects": [
       [
@@ -9970,10 +9970,10 @@
     },
     {
      "action": "must_redact",
-     "coverage": 0.822,
+     "coverage": 1.0,
      "id": "bn_tomtat-p6-HEALTH_INSURANCE_ID-1",
      "kind": "HEALTH_INSURANCE_ID",
-     "masked": false,
+     "masked": true,
      "page": 6,
      "rects": [
       [
@@ -10102,10 +10102,10 @@
     },
     {
      "action": "must_redact",
-     "coverage": 0.781,
+     "coverage": 1.0,
      "id": "bn_tomtat-p7-DATE_OF_BIRTH-1",
      "kind": "DATE_OF_BIRTH",
-     "masked": false,
+     "masked": true,
      "page": 7,
      "rects": [
       [
@@ -10120,10 +10120,10 @@
     },
     {
      "action": "must_redact",
-     "coverage": 0.842,
+     "coverage": 1.0,
      "id": "bn_tomtat-p7-ADDRESS_VN-1",
      "kind": "ADDRESS_VN",
-     "masked": false,
+     "masked": true,
      "page": 7,
      "rects": [
       [
@@ -10198,10 +10198,10 @@
     },
     {
      "action": "must_redact",
-     "coverage": 0.652,
+     "coverage": 1.0,
      "id": "bn_tomtat-p7-PHONE_NUMBER_VN-1",
      "kind": "PHONE_NUMBER_VN",
-     "masked": false,
+     "masked": true,
      "page": 7,
      "rects": [
       [
@@ -10228,10 +10228,10 @@
     },
     {
      "action": "must_redact",
-     "coverage": 0.805,
+     "coverage": 1.0,
      "id": "bn_tomtat-p7-HEALTH_INSURANCE_ID-1",
      "kind": "HEALTH_INSURANCE_ID",
-     "masked": false,
+     "masked": true,
      "page": 7,
      "rects": [
       [
@@ -10342,10 +10342,10 @@
     },
     {
      "action": "must_redact",
-     "coverage": 0.838,
+     "coverage": 1.0,
      "id": "bn_tomtat-p8-DATE_OF_BIRTH-1",
      "kind": "DATE_OF_BIRTH",
-     "masked": false,
+     "masked": true,
      "page": 8,
      "rects": [
       [
@@ -10378,10 +10378,10 @@
     },
     {
      "action": "must_redact",
-     "coverage": 0.761,
+     "coverage": 1.0,
      "id": "bn_tomtat-p8-ADDRESS_VN-1",
      "kind": "ADDRESS_VN",
-     "masked": false,
+     "masked": true,
      "page": 8,
      "rects": [
       [
@@ -10456,10 +10456,10 @@
     },
     {
      "action": "must_redact",
-     "coverage": 0.724,
+     "coverage": 1.0,
      "id": "bn_tomtat-p8-PHONE_NUMBER_VN-1",
      "kind": "PHONE_NUMBER_VN",
-     "masked": false,
+     "masked": true,
      "page": 8,
      "rects": [
       [
@@ -10474,10 +10474,10 @@
     },
     {
      "action": "must_redact",
-     "coverage": 0.837,
+     "coverage": 1.0,
      "id": "bn_tomtat-p8-HEALTH_INSURANCE_ID-1",
      "kind": "HEALTH_INSURANCE_ID",
-     "masked": false,
+     "masked": true,
      "page": 8,
      "rects": [
       [
@@ -10546,10 +10546,10 @@
      "page": 1,
      "rects": [
       [
-       41.75,
-       57.24,
-       120.58,
-       70.2
+       49.82,
+       51.53,
+       128.87,
+       66.27
       ]
      ],
      "rule": "deid_hospital_header",
@@ -10560,10 +10560,10 @@
      "page": 1,
      "rects": [
       [
-       41.75,
-       75.96,
-       216.33,
-       88.2
+       49.37,
+       70.24,
+       224.17,
+       84.64
       ]
      ],
      "rule": "deid_hospital_header",
@@ -10574,10 +10574,10 @@
      "page": 1,
      "rects": [
       [
-       92.48,
-       137.75,
-       177.73,
-       155.63
+       98.62,
+       133.19,
+       174.83,
+       151.95
       ]
      ],
      "rule": "v20_strict_field",
@@ -10588,10 +10588,10 @@
      "page": 1,
      "rects": [
       [
-       373.75,
-       164.03,
+       379.49,
+       165.5,
        497.75,
-       178.95
+       180.68
       ]
      ],
      "rule": "v20_scanned_dob_box_strip",
@@ -10602,10 +10602,10 @@
      "page": 1,
      "rects": [
       [
-       93.95,
-       190.79,
-       150.82,
-       199.43
+       99.03,
+       186.23,
+       156.08,
+       196.16
       ]
      ],
      "rule": "v20_strict_field",
@@ -10616,10 +10616,10 @@
      "page": 1,
      "rects": [
       [
-       81.35,
-       213.11,
-       407.11,
-       225.35
+       85.91,
+       209.7,
+       403.52,
+       227.7
       ]
      ],
      "rule": "v20_strict_field",
@@ -10630,22 +10630,22 @@
      "page": 1,
      "rects": [
       [
-       96.83,
-       238.67,
-       120.22,
-       246.59
+       100.83,
+       234.16,
+       124.41,
+       242.61
       ],
       [
-       123.82,
-       238.67,
-       141.1,
-       246.59
+       127.83,
+       234.78,
+       145.28,
+       243.09
       ],
       [
-       144.7,
-       238.67,
-       161.62,
-       246.59
+       148.7,
+       235.25,
+       165.79,
+       243.55
       ]
      ],
      "rule": "deid_mobile_number",
@@ -10656,10 +10656,10 @@
      "page": 1,
      "rects": [
       [
-       107.27,
-       262.79,
-       197.97,
-       270.71
+       110.72,
+       258.51,
+       201.59,
+       268.49
       ]
      ],
      "rule": "bhyt_anchor",
@@ -10670,10 +10670,10 @@
      "page": 2,
      "rects": [
       [
-       42.47,
-       56.88,
-       120.94,
-       69.84
+       32.41,
+       63.03,
+       111.21,
+       75.42
       ]
      ],
      "rule": "deid_hospital_header",
@@ -10684,246 +10684,260 @@
      "page": 2,
      "rects": [
       [
-       42.11,
+       32.57,
+       78.7,
+       207.74,
+       95.1
+      ]
+     ],
+     "rule": "deid_hospital_header",
+     "selected": true
+    },
+    {
+     "kind": "DATE_OF_BIRTH",
+     "page": 2,
+     "rects": [
+      [
+       87.69,
+       172.32,
+       143.71,
+       182.87
+      ]
+     ],
+     "rule": "v20_strict_field",
+     "selected": true
+    },
+    {
+     "kind": "ADDRESS_VN",
+     "page": 2,
+     "rects": [
+      [
+       75.07,
+       191.68,
+       417.53,
+       209.05
+      ]
+     ],
+     "rule": "v20_strict_field",
+     "selected": true
+    },
+    {
+     "kind": "PHONE_NUMBER_VN",
+     "page": 2,
+     "rects": [
+      [
+       61.44,
+       225.19,
+       120.31,
+       234.74
+      ]
+     ],
+     "rule": "deid_phone_label",
+     "selected": true
+    },
+    {
+     "kind": "HEALTH_INSURANCE_ID",
+     "page": 2,
+     "rects": [
+      [
+       102.83,
+       249.41,
+       194.44,
+       259.88
+      ]
+     ],
+     "rule": "bhyt_anchor",
+     "selected": true
+    },
+    {
+     "kind": "HOSPITAL_HEADER",
+     "page": 3,
+     "rects": [
+      [
+       49.72,
+       51.8,
+       128.78,
+       66.32
+      ]
+     ],
+     "rule": "deid_hospital_header",
+     "selected": true
+    },
+    {
+     "kind": "HOSPITAL_HEADER",
+     "page": 3,
+     "rects": [
+      [
+       49.23,
+       70.15,
+       224.41,
+       84.86
+      ]
+     ],
+     "rule": "deid_hospital_header",
+     "selected": true
+    },
+    {
+     "kind": "PATIENT_NAME",
+     "page": 3,
+     "rects": [
+      [
+       142.32,
+       136.06,
+       241.52,
+       152.36
+      ]
+     ],
+     "rule": "v20_strict_field",
+     "selected": true
+    },
+    {
+     "kind": "DATE_OF_BIRTH",
+     "page": 3,
+     "rects": [
+      [
+       379.21,
+       165.61,
+       497.75,
+       180.8
+      ]
+     ],
+     "rule": "v20_scanned_dob_box_strip",
+     "selected": true
+    },
+    {
+     "kind": "DATE_OF_BIRTH",
+     "page": 3,
+     "rects": [
+      [
+       99.05,
+       186.24,
+       156.48,
+       196.27
+      ]
+     ],
+     "rule": "v20_strict_field",
+     "selected": true
+    },
+    {
+     "kind": "ADDRESS_VN",
+     "page": 3,
+     "rects": [
+      [
+       85.53,
+       209.66,
+       387.3,
+       226.76
+      ]
+     ],
+     "rule": "v20_strict_field",
+     "selected": true
+    },
+    {
+     "kind": "PHONE_NUMBER_VN",
+     "page": 3,
+     "rects": [
+      [
+       101.14,
+       234.18,
+       123.64,
+       242.64
+      ],
+      [
+       127.77,
+       234.83,
+       145.23,
+       243.17
+      ],
+      [
+       148.64,
+       235.34,
+       165.75,
+       243.67
+      ]
+     ],
+     "rule": "deid_mobile_number",
+     "selected": true
+    },
+    {
+     "kind": "HEALTH_INSURANCE_ID",
+     "page": 3,
+     "rects": [
+      [
+       110.63,
+       258.18,
+       202.23,
+       268.33
+      ]
+     ],
+     "rule": "bhyt_anchor",
+     "selected": true
+    },
+    {
+     "kind": "HOSPITAL_HEADER",
+     "page": 4,
+     "rects": [
+      [
+       32.42,
+       63.23,
+       111.14,
+       75.49
+      ]
+     ],
+     "rule": "deid_hospital_header",
+     "selected": true
+    },
+    {
+     "kind": "HOSPITAL_HEADER",
+     "page": 4,
+     "rects": [
+      [
+       32.82,
+       78.84,
+       207.92,
+       92.94
+      ]
+     ],
+     "rule": "deid_hospital_header",
+     "selected": true
+    },
+    {
+     "kind": "PATIENT_NAME",
+     "page": 4,
+     "rects": [
+      [
+       70.88,
+       143.44,
+       144.56,
+       160.32
+      ]
+     ],
+     "rule": "v20_strict_field",
+     "selected": true
+    },
+    {
+     "kind": "DATE_OF_BIRTH",
+     "page": 4,
+     "rects": [
+      [
+       87.65,
+       165.28,
+       394.04,
+       182.53
+      ]
+     ],
+     "rule": "v20_boxed_dob_preserve_age",
+     "selected": true
+    },
+    {
+     "kind": "ADDRESS_VN",
+     "page": 4,
+     "rects": [
+      [
        75.6,
-       217.05,
-       87.84
-      ]
-     ],
-     "rule": "deid_hospital_header",
-     "selected": true
-    },
-    {
-     "kind": "DATE_OF_BIRTH",
-     "page": 2,
-     "rects": [
-      [
-       94.67,
-       168.11,
-       150.46,
-       177.11
-      ]
-     ],
-     "rule": "v20_strict_field",
-     "selected": true
-    },
-    {
-     "kind": "ADDRESS_VN",
-     "page": 2,
-     "rects": [
-      [
-       81.35,
-       192.95,
-       423.66,
-       204.83
-      ]
-     ],
-     "rule": "v20_strict_field",
-     "selected": true
-    },
-    {
-     "kind": "PHONE_NUMBER_VN",
-     "page": 2,
-     "rects": [
-      [
-       66.95,
-       220.31,
-       125.62,
-       228.23
-      ]
-     ],
-     "rule": "deid_phone_label",
-     "selected": true
-    },
-    {
-     "kind": "HEALTH_INSURANCE_ID",
-     "page": 2,
-     "rects": [
-      [
-       107.63,
-       246.59,
-       199.05,
-       254.51
-      ]
-     ],
-     "rule": "bhyt_anchor",
-     "selected": true
-    },
-    {
-     "kind": "HOSPITAL_HEADER",
-     "page": 3,
-     "rects": [
-      [
-       41.03,
-       57.96,
-       119.86,
-       70.56
-      ]
-     ],
-     "rule": "deid_hospital_header",
-     "selected": true
-    },
-    {
-     "kind": "HOSPITAL_HEADER",
-     "page": 3,
-     "rects": [
-      [
-       41.03,
-       76.32,
-       215.97,
-       88.56
-      ]
-     ],
-     "rule": "deid_hospital_header",
-     "selected": true
-    },
-    {
-     "kind": "PATIENT_NAME",
-     "page": 3,
-     "rects": [
-      [
-       135.67,
-       139.91,
-       244.44,
-       153.83
-      ]
-     ],
-     "rule": "v20_strict_field",
-     "selected": true
-    },
-    {
-     "kind": "DATE_OF_BIRTH",
-     "page": 3,
-     "rects": [
-      [
-       373.03,
-       164.03,
-       497.75,
-       178.95
-      ]
-     ],
-     "rule": "v20_scanned_dob_box_strip",
-     "selected": true
-    },
-    {
-     "kind": "DATE_OF_BIRTH",
-     "page": 3,
-     "rects": [
-      [
-       93.59,
-       191.15,
-       150.82,
-       199.79
-      ]
-     ],
-     "rule": "v20_strict_field",
-     "selected": true
-    },
-    {
-     "kind": "ADDRESS_VN",
-     "page": 3,
-     "rects": [
-      [
-       80.63,
-       214.19,
-       390.55,
-       224.99
-      ]
-     ],
-     "rule": "v20_strict_field",
-     "selected": true
-    },
-    {
-     "kind": "PHONE_NUMBER_VN",
-     "page": 3,
-     "rects": [
-      [
-       96.83,
-       239.03,
-       119.14,
-       246.95
-      ],
-      [
-       123.46,
-       239.03,
-       140.74,
-       246.95
-      ],
-      [
-       144.34,
-       239.03,
-       161.26,
-       246.95
-      ]
-     ],
-     "rule": "deid_mobile_number",
-     "selected": true
-    },
-    {
-     "kind": "HEALTH_INSURANCE_ID",
-     "page": 3,
-     "rects": [
-      [
-       106.91,
-       262.79,
-       198.33,
-       270.71
-      ]
-     ],
-     "rule": "bhyt_anchor",
-     "selected": true
-    },
-    {
-     "kind": "HOSPITAL_HEADER",
-     "page": 4,
-     "rects": [
-      [
-       39.95,
-       58.68,
-       118.42,
-       71.28
-      ]
-     ],
-     "rule": "deid_hospital_header",
-     "selected": true
-    },
-    {
-     "kind": "HOSPITAL_HEADER",
-     "page": 4,
-     "rects": [
-      [
-       39.95,
-       77.04,
-       214.89,
-       87.48
-      ]
-     ],
-     "rule": "deid_hospital_header",
-     "selected": true
-    },
-    {
-     "kind": "DATE_OF_BIRTH",
-     "page": 4,
-     "rects": [
-      [
-       92.87,
-       167.03,
-       399.19,
-       178.19
-      ]
-     ],
-     "rule": "v20_boxed_dob_preserve_age",
-     "selected": true
-    },
-    {
-     "kind": "ADDRESS_VN",
-     "page": 4,
-     "rects": [
-      [
-       80.27,
-       193.67,
-       410.7,
-       205.55
+       191.35,
+       406.14,
+       209.37
       ]
      ],
      "rule": "v20_strict_field",
@@ -10934,10 +10948,10 @@
      "page": 4,
      "rects": [
       [
-       65.51,
-       221.75,
-       124.18,
-       229.67
+       61.39,
+       225.42,
+       120.22,
+       234.57
       ]
      ],
      "rule": "deid_phone_label",
@@ -10948,10 +10962,10 @@
      "page": 4,
      "rects": [
       [
-       106.55,
-       247.31,
-       197.25,
-       255.59
+       102.95,
+       249.45,
+       193.81,
+       259.62
       ]
      ],
      "rule": "bhyt_anchor",
@@ -10962,10 +10976,10 @@
      "page": 5,
      "rects": [
       [
-       41.03,
-       57.96,
-       119.86,
-       70.56
+       49.72,
+       51.8,
+       128.78,
+       66.32
       ]
      ],
      "rule": "deid_hospital_header",
@@ -10976,10 +10990,10 @@
      "page": 5,
      "rects": [
       [
-       41.03,
-       76.32,
-       215.97,
-       88.56
+       49.23,
+       70.15,
+       224.41,
+       84.86
       ]
      ],
      "rule": "deid_hospital_header",
@@ -10990,10 +11004,10 @@
      "page": 5,
      "rects": [
       [
-       373.03,
-       164.03,
+       379.21,
+       165.61,
        497.75,
-       178.95
+       180.8
       ]
      ],
      "rule": "v20_scanned_dob_box_strip",
@@ -11004,10 +11018,10 @@
      "page": 5,
      "rects": [
       [
-       93.23,
-       191.15,
-       150.1,
-       199.79
+       98.69,
+       186.23,
+       155.76,
+       196.25
       ]
      ],
      "rule": "v20_strict_field",
@@ -11018,10 +11032,10 @@
      "page": 5,
      "rects": [
       [
-       80.63,
-       213.11,
-       421.5,
-       224.99
+       85.53,
+       208.59,
+       418.24,
+       227.52
       ]
      ],
      "rule": "v20_strict_field",
@@ -11032,22 +11046,22 @@
      "page": 5,
      "rects": [
       [
-       110.14,
-       239.03,
-       132.1,
-       246.95
+       114.45,
+       234.5,
+       136.6,
+       242.96
       ],
       [
-       136.78,
-       239.03,
-       153.7,
-       246.95
+       141.08,
+       235.16,
+       158.19,
+       243.49
       ],
       [
-       157.66,
-       239.03,
-       174.58,
-       246.95
+       161.95,
+       235.67,
+       179.06,
+       244.0
       ]
      ],
      "rule": "deid_mobile_number",
@@ -11058,10 +11072,10 @@
      "page": 5,
      "rects": [
       [
-       106.91,
-       262.79,
-       198.33,
-       270.71
+       110.63,
+       258.18,
+       202.23,
+       268.33
       ]
      ],
      "rule": "bhyt_anchor",
@@ -11072,10 +11086,10 @@
      "page": 6,
      "rects": [
       [
-       40.67,
-       58.32,
-       119.14,
-       70.92
+       32.51,
+       63.18,
+       111.25,
+       75.47
       ]
      ],
      "rule": "deid_hospital_header",
@@ -11086,10 +11100,10 @@
      "page": 6,
      "rects": [
       [
-       40.67,
-       76.68,
-       215.25,
-       87.12
+       32.94,
+       78.63,
+       207.69,
+       93.03
       ]
      ],
      "rule": "deid_hospital_header",
@@ -11100,10 +11114,10 @@
      "page": 6,
      "rects": [
       [
-       93.23,
-       167.03,
-       399.91,
-       177.83
+       87.57,
+       165.12,
+       394.34,
+       182.53
       ]
      ],
      "rule": "v20_boxed_dob_preserve_age",
@@ -11114,10 +11128,10 @@
      "page": 6,
      "rects": [
       [
-       80.27,
-       193.67,
-       452.82,
-       205.19
+       75.18,
+       190.93,
+       447.82,
+       209.37
       ]
      ],
      "rule": "v20_strict_field",
@@ -11128,10 +11142,10 @@
      "page": 6,
      "rects": [
       [
-       96.47,
-       221.39,
-       154.78,
-       229.31
+       91.99,
+       224.68,
+       150.47,
+       233.92
       ]
      ],
      "rule": "deid_mobile_number",
@@ -11142,10 +11156,10 @@
      "page": 6,
      "rects": [
       [
-       106.55,
-       247.31,
-       197.25,
-       255.23
+       102.66,
+       249.63,
+       193.52,
+       259.6
       ]
      ],
      "rule": "bhyt_anchor",
@@ -11156,10 +11170,10 @@
      "page": 7,
      "rects": [
       [
-       41.03,
-       57.96,
-       119.86,
-       70.56
+       49.72,
+       51.8,
+       128.78,
+       66.32
       ]
      ],
      "rule": "deid_hospital_header",
@@ -11170,10 +11184,10 @@
      "page": 7,
      "rects": [
       [
-       41.03,
-       76.32,
-       215.97,
-       88.56
+       49.23,
+       70.15,
+       224.41,
+       84.86
       ]
      ],
      "rule": "deid_hospital_header",
@@ -11184,10 +11198,10 @@
      "page": 7,
      "rects": [
       [
-       93.59,
-       191.15,
-       150.82,
-       199.79
+       99.05,
+       186.24,
+       156.48,
+       196.27
       ]
      ],
      "rule": "v20_strict_field",
@@ -11198,10 +11212,10 @@
      "page": 7,
      "rects": [
       [
-       80.99,
-       213.11,
-       355.63,
-       224.99
+       85.89,
+       208.73,
+       352.42,
+       226.27
       ]
      ],
      "rule": "v20_strict_field",
@@ -11212,22 +11226,22 @@
      "page": 7,
      "rects": [
       [
-       96.83,
-       239.03,
-       119.14,
-       246.95
+       101.14,
+       234.18,
+       123.64,
+       242.64
       ],
       [
-       123.46,
-       239.03,
-       140.74,
-       246.95
+       127.77,
+       234.83,
+       145.23,
+       243.17
       ],
       [
-       144.7,
-       239.03,
-       161.26,
-       246.95
+       149.0,
+       235.35,
+       165.75,
+       243.67
       ]
      ],
      "rule": "deid_mobile_number",
@@ -11238,10 +11252,10 @@
      "page": 7,
      "rects": [
       [
-       106.91,
-       262.79,
-       198.69,
-       271.07
+       110.62,
+       258.18,
+       202.59,
+       268.7
       ]
      ],
      "rule": "bhyt_anchor",
@@ -11252,10 +11266,10 @@
      "page": 8,
      "rects": [
       [
-       39.95,
-       58.68,
-       118.42,
-       71.28
+       32.42,
+       63.23,
+       111.14,
+       75.49
       ]
      ],
      "rule": "deid_hospital_header",
@@ -11266,10 +11280,10 @@
      "page": 8,
      "rects": [
       [
-       39.95,
-       77.04,
-       214.89,
-       87.48
+       32.82,
+       78.84,
+       207.92,
+       92.94
       ]
      ],
      "rule": "deid_hospital_header",
@@ -11280,10 +11294,10 @@
      "page": 8,
      "rects": [
       [
-       93.23,
-       167.03,
-       399.19,
-       178.19
+       88.01,
+       165.28,
+       394.04,
+       182.52
       ]
      ],
      "rule": "v20_boxed_dob_preserve_age",
@@ -11294,10 +11308,10 @@
      "page": 8,
      "rects": [
       [
-       80.27,
-       193.67,
-       366.43,
-       205.55
+       75.6,
+       193.2,
+       366.69,
+       209.19
       ]
      ],
      "rule": "v20_strict_field",
@@ -11308,10 +11322,10 @@
      "page": 8,
      "rects": [
       [
-       65.51,
-       221.75,
-       124.18,
-       229.67
+       61.39,
+       225.42,
+       120.22,
+       234.57
       ]
      ],
      "rule": "deid_phone_label",
@@ -11322,10 +11336,10 @@
      "page": 8,
      "rects": [
       [
-       106.19,
-       247.31,
-       195.09,
-       255.59
+       102.59,
+       249.49,
+       191.65,
+       259.63
       ]
      ],
      "rule": "bhyt_anchor",
@@ -11335,10 +11349,10 @@
    "qc_findings": 0,
    "qc_status": "PASS",
    "seconds": {
-    "export": 1.72,
-    "prepare": 6.06,
-    "total": 11.79,
-    "verify": 4.01
+    "export": 0.82,
+    "prepare": 3.8,
+    "total": 7.26,
+    "verify": 2.64
    },
    "unreadable_pages": 0
   },
@@ -14195,10 +14209,10 @@
    "qc_findings": 0,
    "qc_status": "PASS",
    "seconds": {
-    "export": 1.0,
-    "prepare": 4.52,
-    "total": 8.47,
-    "verify": 2.95
+    "export": 0.49,
+    "prepare": 2.63,
+    "total": 5.19,
+    "verify": 2.06
    },
    "unreadable_pages": 0
   }
