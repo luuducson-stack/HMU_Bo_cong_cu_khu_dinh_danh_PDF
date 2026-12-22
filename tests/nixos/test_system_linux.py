@@ -183,6 +183,20 @@ class NameBytesTests(TreeCase):
                 delivery.check_export_path_length([self.root / (VI_E * 86)], [Path('a.pdf')])  # the folder itself
             delivery.check_export_path_length([self.root], [Path('Bệnh nhân') / ('a' * 255)])
 
+    def test_a_workspace_name_linux_cannot_hold_is_refused_before_any_folder_exists(self):
+        with patch.object(system, 'check_name_bytes', linux.check_name_bytes):
+            with self.assertRaisesRegex(ValueError, 'byte'):
+                delivery.init_desktop_workspace(
+                    VI_E * 86, internal_root=self.root / 'jobs', desktop_base=self.root / 'desktop'
+                )
+            made = delivery.init_desktop_workspace(
+                VI_E * 85, internal_root=self.root / 'jobs', desktop_base=self.root / 'desktop'
+            )
+        self.assertEqual(Path(made['workspace_dir']).name, VI_E * 85)
+        self.assertEqual(
+            [p.name for p in (self.root / 'desktop').iterdir()], [VI_E * 85]
+        )  # nothing from the refused one
+
     @unittest.skipUnless(os.name == 'nt', 'Windows has no byte limit on a name')
     def test_nothing_is_checked_on_windows(self):
         system.check_name_bytes([Path('a' * 300)])

@@ -69,6 +69,7 @@ def init_desktop_workspace(workspace_name: str, *, internal_root: Path, desktop_
     workspace_dir = desktop / name
     data_root = workspace_dir / 'Data_Root'
     data_deidentified = workspace_dir / 'Data_Deidentified'
+    system.check_name_bytes([data_deidentified])  # a typed name Linux cannot hold: refuse before any folder exists
 
     data_root.mkdir(parents=True, exist_ok=True)
     data_deidentified.mkdir(parents=True, exist_ok=True)
