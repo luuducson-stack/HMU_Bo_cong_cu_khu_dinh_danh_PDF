@@ -1,0 +1,132 @@
+# Linux check for the NixOS build: Ubuntu + Nix, running the repo's own shell.nix.
+# First pass (Task 9a): build the environment and report what fails on Linux; it fixes nothing.
+name: nixos
+
+on:
+  push:
+    branches: [nixos/port]
+  workflow_dispatch:
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - uses: cachix/install-nix-action@v32.1.1
+
+      - name: nix parse
+        run: |
+          nix --version
+          nix-instantiate --parse nix/pkgs.nix shell.nix > /dev/null
+          echo "PARSE OK"
+
+      - name: env 1, nixpkgs sha256 to pin
+        run: |
+          url=$(grep -oE 'https://github.com/NixOS/nixpkgs/archive/[0-9a-f]+\.tar\.gz' nix/pkgs.nix)
+          echo "url: $url"
+          hash=$(nix-prefetch-url --unpack "$url")
+          echo "sha256 (nix base32): $hash"
+          echo "sha256 (SRI): $(nix hash to-sri --type sha256 "$hash" || true)"
+
+      - name: env 2, build the nix-shell (pymupdf wheel, autoPatchelf)
+        id: envbuild
+        run: nix-shell -L --run 'echo "nix-shell ready"'
+
+      - name: env 3, versions and programs
+        if: ${{ !cancelled() && steps.envbuild.outcome == 'success' }}
+        run: |
+          nix-shell --run 'python -X utf8 -' <<'PY'
+          import sys, fitz, pypdf
+          print("python", sys.version.split()[0])
+          print("fitz.VersionBind", fitz.VersionBind)
+          print("fitz.VersionFitz", fitz.VersionFitz)
+          print("pypdf", pypdf.__version__)
+          import tkinter
+          print("tkinter TkVersion", tkinter.TkVersion)
+          assert (fitz.VersionBind, fitz.VersionFitz) == ("1.26.6", "1.26.11"), "PyMuPDF differs from the Windows wheel"
+          PY
+          nix-shell --run '
+            tesseract --version 2>&1
+            echo "TESSDATA_PREFIX=${TESSDATA_PREFIX-}"
+            tesseract --list-langs 2>&1 | tee /tmp/langs.txt
+            grep -qx vie /tmp/langs.txt && grep -qx eng /tmp/langs.txt && echo "LANGS OK (vie, eng)"
+            which zenity xdg-user-dir xdg-open
+          '
+
+      - name: corpus check
+        if: ${{ !cancelled() && steps.envbuild.outcome == 'success' }}
+        run: nix-shell --run 'python -X utf8 benchmarks/corpus_hashes.py check docs/nixos/baseline/windows_inputs.json'
+
+      - name: shellcheck mo_cong_cu.sh (report only)
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        run: |
+          command -v shellcheck || sudo apt-get install -y shellcheck
+          shellcheck --version
+          shellcheck mo_cong_cu.sh
+          echo "SHELLCHECK CLEAN"
+
+      - name: unit tests
+        id: unit
+        if: ${{ !cancelled() && steps.envbuild.outcome == 'success' }}
+        continue-on-error: true
+        run: |
+          set +e
+          timeout 3000 nix-shell --run 'python -X utf8 -u -m unittest discover -s tests -v' > unittest.log 2>&1
+          rc=$?
+          set -e
+          echo "exit code $rc (124 means the 50 min timeout hit)"
+          echo "--- last 40 lines"
+          tail -n 40 unittest.log
+          echo "--- failing or erroring tests"
+          grep -E '^(ERROR|FAIL): ' unittest.log || true
+          exit $rc
+
+      - name: launcher answers HTTP 200
+        if: ${{ !cancelled() && steps.envbuild.outcome == 'success' }}
+        run: |
+          set -m  # own process group, so one kill stops nix-shell and python too
+          bash mo_cong_cu.sh --no-browser --port 8765 > launcher.log 2>&1 &
+          pid=$!
+          ok=0
+          for i in $(seq 1 120); do
+            if curl -fsS -o /dev/null http://127.0.0.1:8765/ 2>/dev/null; then ok=1; break; fi
+            kill -0 "$pid" 2>/dev/null || { echo "launcher exited after $i s"; break; }
+            sleep 1
+          done
+          if [ "$ok" = 1 ]; then echo "HTTP 200 after $i s"; curl -sS -o /dev/null -w 'final status %{http_code}\n' http://127.0.0.1:8765/; fi
+          kill -TERM -- "-$pid" 2>/dev/null || true
+          echo "--- launcher.log"
+          cat launcher.log
+          [ "$ok" = 1 ]
+
+      - name: parity snapshot and compare (report only)
+        if: ${{ !cancelled() && steps.envbuild.outcome == 'success' }}
+        continue-on-error: true
+        run: |
+          nix-shell --run 'python -X utf8 benchmarks/parity.py snapshot linux_parity.json'
+          nix-shell --run 'python -X utf8 benchmarks/parity.py compare docs/nixos/baseline/windows_parity.json linux_parity.json' | tee parity_compare.txt
+
+      - name: upload logs
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: nixos-ci-logs
+          path: |
+            unittest.log
+            launcher.log
+            linux_parity.json
+            parity_compare.txt
+          if-no-files-found: warn
+
+      # The unit step is continue-on-error so later steps run; this makes the job red if it failed.
+      - name: unit tests result
+        if: ${{ !cancelled() && steps.unit.outcome == 'failure' }}
+        run: |
+          echo "unit tests failed, see unittest.log in the artifact"
+          exit 1
