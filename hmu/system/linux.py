@@ -67,6 +67,9 @@ def _own_session(command) -> tuple[list[str], dict[str, Any]]:
 
 
 def _kill_group(process):
+    # shortcut: this also runs after poll() reaped the worker, to kill orphaned OCR grandchildren; if the group is empty its id
+    # is free and an unrelated group leader could hold it, but pids are handed out in order, so that window is microseconds.
+    # Upgrade (skip killpg when no /proc/*/stat has this pgid) if pids ever wrap fast, e.g. a tiny pid_max.
     with suppress(ProcessLookupError):  # the group is already empty
         os.killpg(process.pid, signal.SIGKILL)  # the group id is the child's pid (start_new_session)
     process.wait(timeout=10)
