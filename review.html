@@ -351,8 +351,10 @@ let exportStatusText='';
 let queueId=null,batchRows=[],batchIssues=[],previewOutput=false;
 const batchSelected=new Set(),retryingIds=new Set(),autoOpenedRetries=new Set();
 const batchLabels={QUEUED:'Chờ xử lý',PREPARING:'Đang phân tích',EXPORTING:'Đang khử / xuất',VERIFYING:'Đang kiểm PDF',NEEDS_REVIEW:'Chờ duyệt',READY:'Đã bàn giao',FAILED:'Lỗi',CANCELLING:'Đang dừng tiến trình',CANCELLED:'Đã hủy',DUPLICATE:'Trùng nội dung',DELETING:'Xóa chưa xong — thử Xóa lại'};
-let platform='windows';
-const launcherName=()=>platform==='linux'?'bash mo_cong_cu.sh':'MO_CONG_CU.bat';
+let platform=null;
+// /state names the platform; when it has not answered (the boot failed) a Linux browser (not Android) stands for the Linux tool.
+const linuxBrowser=()=>{const ua=globalThis.navigator?.userAgent||'';return /Linux/.test(ua)&&!/Android/.test(ua)};
+const launcherName=()=>(platform||(linuxBrowser()?'linux':'windows'))==='linux'?'bash mo_cong_cu.sh':'MO_CONG_CU.bat';
 // The static page carries the Windows texts; only on Linux (/state: platform) they are swapped at boot.
 // Absolute examples: the server does not expand '~', so a typed '~/KetQua' would become a folder named '~' inside the tool folder.
 function applyPlatform(p){

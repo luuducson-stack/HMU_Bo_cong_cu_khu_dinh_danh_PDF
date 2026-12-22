@@ -7,14 +7,14 @@ const staticText=(id,attr)=>html.match(new RegExp('id="'+id+'"[^>]*?'+attr+'="([
 const WINDOWS={heading:'Windows 11 Desktop Workspace',batchPaths:'E:\\HoSo\\Dot01',localPath:'E:\\HoSo\\CaBenh',folderDestination:'E:\\KetQua',launcher:'MO_CONG_CU.bat'};
 const LINUX={heading:'NixOS Desktop Workspace',batchPaths:'/home/<user>/HoSo/Dot01',localPath:'/home/<user>/HoSo/CaBenh',folderDestination:'/home/<user>/KetQua',launcher:'bash mo_cong_cu.sh'};
 
-function page(fetchStub,boot){
+function page(fetchStub,boot,userAgent){
  const elements=new Map();
  function element(){const classes=new Set();return {children:[],textContent:'',placeholder:'',classList:{add(x){classes.add(x)},remove(x){classes.delete(x)},toggle(x,on){if(on===undefined?!classes.has(x):on)classes.add(x);else classes.delete(x)},contains(x){return classes.has(x)}},getContext(){return {}},dataset:{},replaceChildren(...nodes){this.children=nodes},append(...x){this.children.push(...x)},setAttribute(){},value:'',disabled:false,focus(){}}}
  const el=id=>{if(!elements.has(id))elements.set(id,element());return elements.get(id)};
  // the placeholders the static page carries (the heading text is checked against the file below)
  for(const id of ['batchPaths','localPath','folderDestination'])el(id).placeholder=staticText(id,'placeholder');
  el('workspaceHeading').textContent=WINDOWS.heading;
- const ctx=vm.createContext({console,structuredClone,Image:class {},window:{addEventListener(){}},
+ const ctx=vm.createContext({console,structuredClone,Image:class {},window:{addEventListener(){}},...(userAgent?{navigator:{userAgent}}:{}),
   document:{getElementById:el,querySelectorAll(){return []},createElement:element,createTextNode:t=>t},
   setTimeout(){return 1},clearTimeout(){},requestAnimationFrame(){},fetch:fetchStub});
  let script=require('./ui_source.js')();
@@ -61,6 +61,32 @@ const seen=p=>({heading:p.el('workspaceHeading').textContent,batchPaths:p.el('ba
   for(let i=0;i<10;i++)await new Promise(r=>setImmediate(r));
   assert.deepEqual(seen(p),{heading:want.heading,batchPaths:want.batchPaths,localPath:want.localPath,folderDestination:want.folderDestination},'boot with platform '+platform);
  }
+
+ // 3b. /state never answered (the boot failed), so the platform is unknown: a Linux browser (not Android) picks the Linux launcher
+ const UA={linux:'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36',
+  windows:'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36',
+  android:'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36'};
+ const bootMessage=async(agent,platformGiven)=>{
+  p=page(offline,true,agent);
+  for(let i=0;i<10;i++)await new Promise(r=>setImmediate(r));
+  if(platformGiven!==undefined)p.run('applyPlatform('+JSON.stringify(platformGiven)+')');
+  await p.run('refreshBatch()');
+  return [p.el('offlineMessage').textContent,p.el('batchStatus').textContent];
+ };
+ assert.deepEqual(await bootMessage(UA.linux),['Mất kết nối máy chủ (Failed to fetch). Hãy bật lại '+LINUX.launcher,'Mất kết nối máy chủ (Failed to fetch). Hãy bật lại '+LINUX.launcher],'unknown platform, Linux browser');
+ for(const [name,agent] of [['windows',UA.windows],['android',UA.android],['no navigator',undefined]]){
+  const [modal,batch]=await bootMessage(agent);
+  assert.equal(modal,'Mất kết nối máy chủ (Failed to fetch). Hãy bật lại '+WINDOWS.launcher,'unknown platform, '+name);
+  assert.equal(batch,modal,'unknown platform, '+name);
+ }
+ for(const [agent,want] of [[UA.linux,LINUX.launcher],[UA.windows,WINDOWS.launcher]]){
+  p=page(url=>url==='/state'?offline():new Promise(()=>{}),true,agent); // only /state fails, the queue poll never answers
+  for(let i=0;i<10;i++)await new Promise(r=>setImmediate(r));
+  assert.equal(p.el('offlineMessage').textContent,'Không kết nối được máy chủ HMU. Hãy bật '+want,'the boot message itself');
+ }
+ // once /state has answered, it wins over the browser
+ assert.equal((await bootMessage(UA.linux,'windows'))[0],'Mất kết nối máy chủ (Failed to fetch). Hãy bật lại '+WINDOWS.launcher,'server says windows');
+ assert.equal((await bootMessage(UA.windows,'linux'))[0],'Mất kết nối máy chủ (Failed to fetch). Hãy bật lại '+LINUX.launcher,'server says linux');
 
  // 4. error text: a POSIX path to the private working copy is hidden just like the Windows one
  p=page(offline);
