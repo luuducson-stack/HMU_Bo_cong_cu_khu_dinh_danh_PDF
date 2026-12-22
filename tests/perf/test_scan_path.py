@@ -426,7 +426,7 @@ class OcrPngTests(unittest.TestCase):
 
     def handed_over(self, pdf, pre_rendered_dir=None):
         backend = _Backend()
-        with patch('hmu.ocr.windows.run_batch', side_effect=backend):
+        with patch('hmu.ocr.backend.run_batch', side_effect=backend):
             ocr.ocr_pdf_pages(pdf, [1], dpi=200, max_workers=1, pre_rendered_dir=pre_rendered_dir)
         return backend.files
 

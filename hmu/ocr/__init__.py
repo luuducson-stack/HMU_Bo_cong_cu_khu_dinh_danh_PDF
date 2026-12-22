@@ -1,4 +1,5 @@
-"""Offline OCR: renders page tiles, has the OS backend (hmu.ocr.windows) read them, builds the page maps.
+"""Offline OCR: renders page tiles, has the OS backend (hmu.ocr.windows or hmu.ocr.tesseract, as `backend`) read them,
+builds the page maps.
 
 Converts textless/scanned/vector-curve PDF pages into (text, chars) maps
 compatible with engine.char_map(page) and engine.span_rects(chars, a, b).
@@ -10,6 +11,7 @@ import functools
 import hashlib
 import json
 import math
+import os
 import platform
 import struct
 import tempfile
@@ -19,8 +21,11 @@ from typing import Callable, Dict, List, Optional, Tuple
 
 import fitz
 
-from hmu.ocr import windows
+from hmu.ocr import tesseract, windows
 from hmu.pdf import render
+
+# Chosen once at import; tests patch `hmu.ocr.backend.run_batch` so they cover the seam on every OS.
+backend = windows if os.name == 'nt' else tesseract
 
 # Set by a batch worker from its coordinator's value: asking PowerShell costs ~0.6 s, once per worker process.
 INHERITED_FINGERPRINT = {}
@@ -32,7 +37,7 @@ def ocr_settings_fingerprint(dpi=200):
     if dpi in INHERITED_FINGERPRINT:
         return INHERITED_FINGERPRINT[dpi]
     code = [hashlib.sha256(path.read_bytes()).hexdigest() for path in sorted(Path(__file__).parent.glob('*.py'))]
-    data = [code, dpi, platform.platform(), windows.recognizer_language()]
+    data = [code, dpi, platform.platform(), backend.recognizer_language()]
     return hashlib.sha256(json.dumps(data).encode()).hexdigest()
 
 
@@ -223,7 +228,7 @@ def ocr_pdf_pages(
                 progress_cb(cur, total)
 
         def _run_batch(b_idx: int, batch_items: list) -> dict:
-            result = windows.run_batch(batch_items, tmp, b_idx, timeout, on_page_done)
+            result = backend.run_batch(batch_items, tmp, b_idx, timeout, on_page_done)
             with lock:
                 completed_keys.update(result)
                 cur = sum(

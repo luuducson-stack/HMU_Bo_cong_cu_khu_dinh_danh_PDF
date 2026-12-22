@@ -1,4 +1,4 @@
-"""List the tests that start the real Windows OCR (a powershell process launched with -File).
+"""List the tests that start the real OCR (a powershell process launched with -File, or a tesseract process reading a tile).
 
     real_ocr_tests.py START_DIR OUT.txt   run unittest discovery in START_DIR, write the sorted test ids, one per line
 
@@ -16,8 +16,11 @@ sys.path.insert(0, str(ROOT))
 
 
 def _is_ocr(args):
-    # The language probe uses -Command, so only -File counts. Only list commands are inspected (shortcut: a str command is ignored).
+    # The language probes do not count: PowerShell's uses -Command (only -File counts), tesseract's (--version,
+    # --list-langs) have no `stdout`. Only list commands are inspected (shortcut: a str command is ignored).
     parts = [str(a).lower() for a in args] if isinstance(args, (list, tuple)) else []
+    if parts and Path(parts[0]).stem == 'tesseract':
+        return 'stdout' in parts
     return '-file' in parts and any(p == 'powershell' or p.endswith(('powershell', 'powershell.exe')) for p in parts)
 
 

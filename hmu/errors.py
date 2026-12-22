@@ -247,6 +247,16 @@ _CATALOGUE = [
     (r'Empty prerendered PNG', 'Ảnh dựng sẵn để OCR bị rỗng.'),
     (r'Unexpected OCR page', 'OCR trả về trang không mong đợi.'),
     (r'OCR PowerShell failed \(exit (-?\d+)\): ?(.*)', r'OCR bằng PowerShell thất bại (mã \1): \2'),
+    (r'OCR Tesseract failed \(exit (-?\d+)\): ?(.*)', r'OCR bằng Tesseract thất bại (mã \1): \2'),
+    (
+        r'Tesseract OCR is not installed',
+        'Chưa cài Tesseract OCR nên không đọc được trang quét. Hãy cài Tesseract (kèm dữ liệu tiếng Việt) rồi xử lý lại tệp.',
+    ),
+    (
+        r'Tesseract has no Vietnamese language data \(vie\)',
+        'Tesseract chưa có dữ liệu tiếng Việt (vie) nên không đọc được trang quét. Hãy cài gói ngôn ngữ vie rồi xử lý lại tệp.',
+    ),
+    (r'Tesseract returned unreadable output', 'Tesseract trả về kết quả OCR không đọc được.'),
     (r'OCR returned incomplete page tiles', 'OCR trả về thiếu mảnh trang.'),
     (r'OCR DPI must be between 150 and 600', 'DPI của OCR phải từ 150 đến 600.'),
     (r'Invalid OCR region (?:identity|geometry)', 'Vùng OCR không hợp lệ.'),

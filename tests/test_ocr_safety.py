@@ -86,25 +86,27 @@ class OcrSafetyTests(unittest.TestCase):
         ocr.ocr_settings_fingerprint.cache_clear()
         with (
             patch.object(ocr.platform, 'platform', return_value='Windows-test'),
-            patch.object(
-                ocr_windows.subprocess,
-                'run',
-                return_value=subprocess.CompletedProcess([], 0, 'en-US\n4096\n', ''),
-            ) as run,
+            patch.object(ocr.backend, 'recognizer_language', return_value='en-US\n4096') as language,
         ):
             first = ocr.ocr_settings_fingerprint()
             self.assertEqual(first, ocr.ocr_settings_fingerprint())
-            self.assertEqual(run.call_count, 1)
+            self.assertEqual(language.call_count, 1)
             self.assertNotEqual(first, ocr.ocr_settings_fingerprint(300))
         ocr.ocr_settings_fingerprint.cache_clear()
         with (
             patch.object(ocr.platform, 'platform', return_value='Windows-test'),
-            patch.object(
-                ocr_windows.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0, 'vi-VN\n4096\n', '')
-            ),
+            patch.object(ocr.backend, 'recognizer_language', return_value='vi-VN\n4096'),
         ):
             self.assertNotEqual(first, ocr.ocr_settings_fingerprint())
         ocr.ocr_settings_fingerprint.cache_clear()
+
+    def test_windows_recognizer_language_is_what_powershell_prints(self):
+        with patch.object(
+            ocr_windows.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0, 'en-US\n4096\n', '')
+        ):
+            self.assertEqual(ocr_windows.recognizer_language(), 'en-US\n4096')
+        with patch.object(ocr_windows.subprocess, 'run', side_effect=FileNotFoundError('powershell')):
+            self.assertEqual(ocr_windows.recognizer_language(), 'OCR_UNAVAILABLE')
 
     def test_real_ocr_normalizes_pdf_rotation(self):
         with tempfile.TemporaryDirectory() as td:

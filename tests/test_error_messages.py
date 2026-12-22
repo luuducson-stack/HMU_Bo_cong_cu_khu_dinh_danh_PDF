@@ -46,6 +46,7 @@ SOURCES = (
     'hmu/qc',
     'hmu/ocr/__init__',
     'hmu/ocr/windows',
+    'hmu/ocr/tesseract',
     'hmu/batch/worker',
     'hmu/system/__init__',
     'hmu/system/windows',

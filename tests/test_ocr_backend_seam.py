@@ -24,7 +24,7 @@ class OcrBackendSeamTests(unittest.TestCase):
                 return {item['key']: [{'t': 'Glucose', 'x': 10, 'y': 10, 'w': 80, 'h': 20}] for item in items}
 
             calls = []
-            with patch('hmu.ocr.windows.run_batch', side_effect=fake):
+            with patch('hmu.ocr.backend.run_batch', side_effect=fake):
                 result = ocr.ocr_pdf_pages(pdf, [1], progress_cb=lambda done, total: calls.append((done, total)))
         self.assertIn('Glucose', result[1][0])
         self.assertIn((1, 1), calls)
