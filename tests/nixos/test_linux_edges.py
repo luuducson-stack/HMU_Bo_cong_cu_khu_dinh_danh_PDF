@@ -59,9 +59,14 @@ class QueueFixture(approval.WorkspaceFixture):
 
     approve = approval.ApproveWorkspaceTests.approve
 
-    def approved(self):
+    def drain(self):
+        """Process every queued file. WorkspaceFixture leaves `c.pdf` queued, and claim_next takes the OLDEST queued file,
+        so add_processed() of another file before this would process c and then fail with 'Queue state changed'."""
         while row := batch.claim_next(self.db):
             batch.finish_worker(self.db, row['id'], self.process(row))
+
+    def approved(self):
+        self.drain()
         return self.approve(batch.workspace_issues(self.db, self.data_root))
 
 
@@ -98,6 +103,7 @@ class LongPatientFolderTests(QueueFixture):
     def test_a_patient_folder_whose_copy_suffix_passes_255_bytes_is_refused_without_touching_the_first_export(self):
         folder = '9900000002_' + 'ễ' * 79 + 'ab'  # 250 bytes: just fits; "_Copy1" makes 256
         self.assertEqual(len(folder.encode('utf8')), 250)
+        self.drain()
         self.add_processed(make_pdf(self.data_root / folder / 'x.pdf', 'Phieu x'))
         self.approved()
         out = self.root / 'out'
@@ -121,11 +127,8 @@ class CaseOnlyNameTests(unittest.TestCase):
 
     def test_a_case_export_with_both_files_refuses_instead_of_letting_one_overwrite_the_other(self):
         source = self.root / 'src'
-        for name, pages in (
-            ('Phieu.pdf', 1),
-            ('phieu.pdf', 2),
-        ):  # different content: identical PDFs would be one duplicate
-            build_pdf(source / name, pages, 'native')
+        for name in ('Phieu.pdf', 'phieu.pdf'):  # make_pdf creates the folder; different text, so not one duplicate
+            make_pdf(source / name, f'Phieu {name}')
         self.assertEqual({p.name for p in source.iterdir()}, {'Phieu.pdf', 'phieu.pdf'})
         job = self.root / 'case'
         manifest = pipeline.prepare_case(source, job, study_id='CASEONLY')
@@ -144,7 +147,8 @@ class CaseOnlyQueueTests(QueueFixture):
     def test_the_queue_releases_both_files_under_names_a_case_insensitive_disk_keeps_apart(self):
         if not case_sensitive(self.root):
             self.skipTest('this file system ignores letter case, so two such files cannot exist')
-        for name in ('Phieu.pdf', 'phieu.pdf'):
+        self.drain()
+        for name in ('Phieu.pdf', 'phieu.pdf'):  # different text: the same bytes would make the second one a DUPLICATE
             self.add_processed(make_pdf(self.folder / name, f'Phieu {name}'))
         self.approved()
         released = batch.release_folder(self.db, [str(self.data_root)], self.root / 'out')
@@ -187,7 +191,7 @@ class ClosedTerminalTests(unittest.TestCase):
             sources = []
             for i in range(2):
                 sources.append(tmp / f'ho_so_{i}.pdf')
-                build_pdf(sources[-1], 3, 'native')
+                build_pdf(sources[-1], 3 + i, 'native')  # 3 and 4 pages: equal bytes would make the second a DUPLICATE
             db = tmp / 'queue' / 'queue.sqlite3'
             # The server runs in its own session and process group, as a terminal's shell would start it.
             server = subprocess.Popen(
