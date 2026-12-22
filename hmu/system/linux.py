@@ -9,6 +9,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import time
 from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import Any
@@ -17,6 +18,11 @@ Root = str | os.PathLike  # /proc and /sys, or a fake tree in a test
 PR_SET_PDEATHSIG = 1
 NAME_MAX = 255  # bytes in one file or folder name on Linux file systems
 INHIBIT_REASON = 'HMU đang khử định danh PDF hàng loạt'
+INHIBIT_WAIT = 0.5  # seconds systemd-inhibit gets to say "Access denied" before we take it that it holds the lock
+INHIBIT_FAILED = (
+    'Không giữ được máy thức trong lúc chạy hàng đợi: hãy chạy công cụ từ cửa sổ terminal của màn hình desktop, '
+    'hoặc tắt chế độ ngủ'
+)
 
 
 def _read_stat(pid, proc: Root = '/proc'):
@@ -150,17 +156,36 @@ def tree_rss(root_pid=None, proc: Root = '/proc'):
     return total
 
 
+def _inhibit(what):
+    """Start systemd-inhibit for `what`; the process while it holds the lock, None when it cannot start or exits at once."""
+    command = ['systemd-inhibit', f'--what={what}', '--who=HMU', f'--why={INHIBIT_REASON}', '--mode=block']
+    command, options = _own_session([*command, 'sleep', 'infinity'])
+    try:
+        process = subprocess.Popen(
+            command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **options
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    deadline = time.monotonic() + INHIBIT_WAIT
+    while process.poll() is None:  # outside a logind seat session (su, SSH, no polkit) it exits at once: "Access denied"
+        if time.monotonic() >= deadline:
+            return process
+        time.sleep(0.02)
+    return None  # already reaped by poll(): nothing left to kill
+
+
 @contextmanager
 def keep_awake():
-    """Keep the machine from sleeping while the queue runs. Best effort: without systemd-inhibit nothing happens."""
+    """Keep the machine from sleeping while the queue runs. Best effort: never raises; one console line when it cannot.
+
+    A session without a seat is refused `sleep:idle` but may hold `idle` alone, so that is the second try.
+    """
     inhibitor = None
     if shutil.which('systemd-inhibit'):
-        command = ['systemd-inhibit', '--what=sleep:idle', '--who=HMU', f'--why={INHIBIT_REASON}', '--mode=block']
-        command, options = _own_session([*command, 'sleep', 'infinity'])
-        with suppress(OSError, subprocess.SubprocessError):  # cannot start: the queue just runs without the inhibitor
-            inhibitor = subprocess.Popen(
-                command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **options
-            )
+        inhibitor = _inhibit('sleep:idle') or _inhibit('idle')
+        if inhibitor is None:
+            with suppress(OSError, ValueError):  # a closed or hung-up terminal must not stop the queue
+                print(INHIBIT_FAILED, file=sys.stderr, flush=True)
     try:
         yield
     finally:

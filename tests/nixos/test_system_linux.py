@@ -1,5 +1,6 @@
 """Linux system layer (hmu/system/linux.py): /proc and /sys parsing runs on fake trees everywhere, process ownership on Linux."""
 
+import io
 import os
 import signal
 import stat
@@ -370,34 +371,48 @@ class OwnSessionTests(unittest.TestCase):
         self.assertIn('parent', done.stderr)
 
 
+def process_that(*polls):
+    """A stand-in for the Popen of systemd-inhibit: poll() answers `polls` in turn, then the last one for ever."""
+    answers = list(polls)
+    process = MagicMock()
+    process.poll.side_effect = lambda: answers.pop(0) if len(answers) > 1 else answers[0]
+    return process
+
+
 class KeepAwakeTests(unittest.TestCase):
     """keep_awake never raises on Linux: without systemd-inhibit, or when it cannot start, the queue just runs."""
 
-    def run_awake(self, which, popen):
+    def run_awake(self, which, popen, stderr=None, wait=0.05):
+        stderr = io.StringIO() if stderr is None else stderr
         with (
             patch.object(linux.shutil, 'which', return_value=which),
             patch.object(linux.subprocess, 'Popen', popen),
             patch.object(linux, '_own_session', side_effect=lambda command: (command, {})),
             patch.object(linux, '_kill_group') as kill,
+            patch.object(linux, 'INHIBIT_WAIT', wait),
+            patch.object(sys, 'stderr', stderr),
             linux.keep_awake(),
         ):
             pass
-        return kill
+        return kill, stderr
 
-    def test_without_systemd_inhibit_nothing_starts(self):
+    def test_without_systemd_inhibit_nothing_starts_and_nothing_is_said(self):
         popen = MagicMock()
-        self.run_awake(None, popen)
+        _, stderr = self.run_awake(None, popen)
         popen.assert_not_called()
+        self.assertEqual(stderr.getvalue(), '')
 
     def test_a_tool_that_cannot_start_is_ignored(self):
         for error in (FileNotFoundError(), subprocess.SubprocessError('prctl')):
             with self.subTest(error=error):
-                kill = self.run_awake('/usr/bin/systemd-inhibit', MagicMock(side_effect=error))
+                kill, stderr = self.run_awake('/usr/bin/systemd-inhibit', MagicMock(side_effect=error))
                 kill.assert_not_called()
+                self.assertEqual(stderr.getvalue(), linux.INHIBIT_FAILED + '\n')
 
     def test_the_inhibitor_holds_sleep_and_idle_and_is_killed_on_exit(self):
-        popen = MagicMock()
-        kill = self.run_awake('/usr/bin/systemd-inhibit', popen)
+        popen = MagicMock(return_value=process_that(None))
+        kill, stderr = self.run_awake('/usr/bin/systemd-inhibit', popen)
+        popen.assert_called_once()
         command = popen.call_args.args[0]
         self.assertEqual(command[0], 'systemd-inhibit')
         self.assertIn('--what=sleep:idle', command)
@@ -406,6 +421,90 @@ class KeepAwakeTests(unittest.TestCase):
         self.assertEqual(command[-2:], ['sleep', 'infinity'])
         self.assertTrue(any(a.startswith('--why=') and 'khử định danh' in a for a in command))
         kill.assert_called_once_with(popen.return_value)
+        self.assertEqual(stderr.getvalue(), '')
+
+    def test_one_that_exits_at_once_is_retried_with_idle_only(self):
+        refused, held = process_that(1), process_that(None)
+        popen = MagicMock(side_effect=[refused, held])
+        kill, stderr = self.run_awake('/usr/bin/systemd-inhibit', popen)
+        self.assertEqual([c.args[0][1] for c in popen.call_args_list], ['--what=sleep:idle', '--what=idle'])
+        kill.assert_called_once_with(held)  # the refused one is already reaped by poll()
+        self.assertEqual(stderr.getvalue(), '')
+
+    def test_one_that_exits_while_we_wait_counts_as_refused(self):
+        popen = MagicMock(side_effect=[process_that(None, None, 1), process_that(None, 1)])
+        _, stderr = self.run_awake('/usr/bin/systemd-inhibit', popen, wait=30)  # the poll, not the clock, ends the wait
+        self.assertEqual(popen.call_count, 2)
+        self.assertEqual(stderr.getvalue(), linux.INHIBIT_FAILED + '\n')
+
+    def test_when_both_are_refused_one_vietnamese_line_goes_to_stderr(self):
+        popen = MagicMock(side_effect=[process_that(1), process_that(1)])
+        kill, stderr = self.run_awake('/usr/bin/systemd-inhibit', popen)
+        self.assertEqual(popen.call_count, 2)
+        kill.assert_not_called()
+        self.assertEqual(stderr.getvalue(), linux.INHIBIT_FAILED + '\n')
+        self.assertIn('hàng đợi', linux.INHIBIT_FAILED)
+
+    def test_the_poll_ends_when_the_wait_is_over_even_if_the_process_never_exits(self):
+        started = time.monotonic()
+        popen = MagicMock(return_value=process_that(None))
+        self.run_awake('/usr/bin/systemd-inhibit', popen)
+        self.assertLess(time.monotonic() - started, 1.0)
+        self.assertEqual(popen.call_count, 1)
+
+    def test_a_hung_up_terminal_does_not_stop_the_queue(self):
+        class HungUp:
+            def write(self, text):
+                raise OSError(5, 'Input/output error')
+
+            def flush(self):
+                raise OSError(5, 'Input/output error')
+
+        popen = MagicMock(side_effect=[process_that(1), process_that(1)])
+        self.run_awake('/usr/bin/systemd-inhibit', popen, stderr=HungUp())  # must not raise
+
+
+@unittest.skipUnless(LINUX, 'systemd-inhibit is a Linux tool')
+class KeepAwakeWithFakeInhibitorTests(unittest.TestCase):
+    """A fake systemd-inhibit on PATH, as in a session without a seat: it fails at once with 'Access denied'."""
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.log = self.root / 'calls.log'
+
+    def fake(self, body):
+        tool = self.root / 'systemd-inhibit'
+        tool.write_text(f'#!/bin/sh\necho "$$ $1" >> "{self.log}"\n{body}\n', encoding='utf8')
+        tool.chmod(0o755)
+
+    def run_awake(self):
+        stderr = io.StringIO()
+        with (
+            patch.dict(os.environ, {'PATH': f'{self.root}{os.pathsep}{os.environ["PATH"]}'}),
+            patch.object(sys, 'stderr', stderr),
+            linux.keep_awake(),
+        ):
+            pass
+        return [line.split() for line in self.log.read_text(encoding='utf8').splitlines()], stderr.getvalue()
+
+    def test_denied_for_sleep_and_for_idle_gives_two_tries_and_one_message(self):
+        self.fake("echo 'Failed to inhibit: Access denied' >&2\nexit 1")
+        calls, stderr = self.run_awake()
+        self.assertEqual([c[1] for c in calls], ['--what=sleep:idle', '--what=idle'])
+        self.assertEqual(stderr, linux.INHIBIT_FAILED + '\n')
+
+    def test_denied_for_sleep_but_allowed_for_idle_holds_idle_and_stops_it_afterwards(self):
+        self.fake('[ "$1" = --what=idle ] && exec sleep 60\nexit 1')
+        calls, stderr = self.run_awake()
+        self.assertEqual([c[1] for c in calls], ['--what=sleep:idle', '--what=idle'])
+        self.assertEqual(stderr, '')
+        pid = int(calls[1][0])
+        deadline = time.monotonic() + 10
+        while system.process_alive(pid) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        self.assertFalse(system.process_alive(pid), 'the inhibitor outlived keep_awake')
 
 
 @unittest.skipUnless(LINUX, 'Linux process ownership')
