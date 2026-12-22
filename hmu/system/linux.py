@@ -112,15 +112,20 @@ def meminfo(proc: Root = '/proc'):
 
 def power_ok(sys_root: Root = '/sys'):
     """True on mains power, or on a machine without a battery; anything unreadable counts as fine."""
+    # A USB-C laptop charger often shows up only as a USB supply, and a battery that charges or is full is on mains.
+    mains, on_mains = ('Mains', 'USB', 'USB_C', 'USB_PD'), ('Charging', 'Full')
     battery = False
     try:
         for supply in Path(sys_root, 'class', 'power_supply').iterdir():
             if (supply / 'scope').is_file() and (supply / 'scope').read_text(encoding='utf8').strip() == 'Device':
                 continue  # the battery of a wireless mouse, keyboard or headset, not of this machine
             kind = (supply / 'type').read_text(encoding='utf8').strip()
-            if kind == 'Mains' and (supply / 'online').read_text(encoding='utf8').strip() == '1':
+            if kind in mains and (supply / 'online').read_text(encoding='utf8').strip() == '1':
                 return True
-            battery = battery or kind == 'Battery'
+            if kind == 'Battery':
+                battery = True
+                if (supply / 'status').is_file() and (supply / 'status').read_text(encoding='utf8').strip() in on_mains:
+                    return True
     except (OSError, ValueError):
         return True
     return not battery

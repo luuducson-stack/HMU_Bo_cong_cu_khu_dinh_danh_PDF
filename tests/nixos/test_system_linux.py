@@ -2,6 +2,7 @@
 
 import io
 import os
+import shutil
 import signal
 import stat
 import subprocess
@@ -44,7 +45,7 @@ class TreeCase(unittest.TestCase):
         if statm:
             (folder / 'statm').write_text(f'25000 {pages} 300 5 0 900 0\n', encoding='utf8')
 
-    def add_supply(self, name, kind, online=None, scope=None):
+    def add_supply(self, name, kind, online=None, scope=None, status=None):
         folder = self.sys / 'class' / 'power_supply' / name
         folder.mkdir(parents=True)
         (folder / 'type').write_text(kind + '\n', encoding='utf8')
@@ -52,6 +53,8 @@ class TreeCase(unittest.TestCase):
             (folder / 'scope').write_text(scope + '\n', encoding='utf8')
         if online is not None:
             (folder / 'online').write_text(f'{online}\n', encoding='utf8')
+        if status is not None:
+            (folder / 'status').write_text(status + '\n', encoding='utf8')
         return folder
 
 
@@ -161,6 +164,23 @@ class PowerTests(TreeCase):
         self.assertIs(linux.power_ok(self.sys), False)  # a real battery still counts, without mains
         self.add_supply('AC', 'Mains', online=1)
         self.assertIs(linux.power_ok(self.sys), True)
+
+    def test_a_usb_c_charger_seen_only_as_a_usb_supply_is_mains(self):
+        for kind in ('USB', 'USB_C', 'USB_PD'):
+            with self.subTest(kind=kind):
+                shutil.rmtree(self.sys / 'class', ignore_errors=True)
+                self.add_supply('BAT0', 'Battery')
+                charger = self.add_supply('ucsi-source-psy-0', kind, online=0)
+                self.assertIs(linux.power_ok(self.sys), False)  # the charger is not plugged in
+                (charger / 'online').write_text('1\n', encoding='utf8')
+                self.assertIs(linux.power_ok(self.sys), True)
+
+    def test_a_battery_that_charges_or_is_full_is_on_mains(self):
+        for status, expected in (('Charging', True), ('Full', True), ('Discharging', False), ('Unknown', False)):
+            with self.subTest(status=status):
+                shutil.rmtree(self.sys / 'class', ignore_errors=True)
+                self.add_supply('BAT0', 'Battery', status=status)
+                self.assertIs(linux.power_ok(self.sys), expected)
 
     def test_unreadable_is_ok(self):
         self.add_supply('BAT0', 'Battery')
