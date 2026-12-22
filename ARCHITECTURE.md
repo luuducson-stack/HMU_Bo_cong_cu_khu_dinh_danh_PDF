@@ -9,7 +9,7 @@ app.py                  Lối vào (4 dòng, gọi hmu.web.server.main). MO_CONG
 mo_cong_cu.sh           Launcher NixOS: kiểm file nguồn hỏng, chạy `nix-shell --run "python -X utf8 app.py ..."`, mã 42 thì chạy lại với --no-browser. Luôn chạy bằng `bash`, vì updater không giữ cờ thực thi.
 shell.nix               Môi trường NixOS cho nix-shell: dùng nix/pkgs.nix, đặt HMU_NIX=1 (updater thấy biến này thì không chạy pip).
 nix/pkgs.nix            Ghim một commit nixpkgs; Python 3.12 với pymupdf 1.26.6 và pypdf 6.10.0 (wheel PyPI, trùng requirements.txt), tkinter, Tesseract có vie và eng, zenity, xdg-user-dirs, xdg-utils.
-kiem_tra_nixos.sh       Script kiểm tay trên máy NixOS thật (môi trường, test, so mốc Windows); chỉ in số đếm. Phần chạy thật nằm ở benchmarks/kiem_tra_nixos.py.
+kiem_tra_nixos.sh       Script kiểm tay trên máy NixOS thật (môi trường, test, so mốc Windows, chất lượng trang scan); chỉ in số đếm. Phần chạy thật nằm ở benchmarks/kiem_tra_nixos.py.
 <12 file vỏ>.py         engine, batch, batch_runtime, batch_worker, ocr_helper, output_qc, deid_rules,
                         hmu_recognizers, delivery, case_approval, error_pipeline, updater (mỗi file đúng 1 dòng, xem mục 4).
 hmu/

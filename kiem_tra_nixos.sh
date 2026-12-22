@@ -84,16 +84,17 @@ trap 'exit 143' TERM
 
 # chay_python <lệnh con> [tham số...]: benchmarks/kiem_tra_nixos.py in từng dòng "TRẠNG THÁI|nội dung" (chỉ số đếm).
 # Lỗi của Python (có thể mang tên file) bị bỏ, nên khi Python dừng bất thường chỉ báo mã thoát.
+# Chỉ ba trạng thái DAT, KHONG DAT, DEM được in; một dòng lạ (ví dụ thư viện in ra stdout) bị bỏ, không in lại.
 chay_python() {
     local lenh_con="$1" ma trang_thai noi_dung co_dong=0
     TMPDIR="$tam" python -X utf8 benchmarks/kiem_tra_nixos.py "$@" > "$tam/ra.txt" 2> /dev/null
     ma=$?
     while IFS='|' read -r trang_thai noi_dung; do
-        co_dong=1
         case "$trang_thai" in
-            DAT) dat "$noi_dung" ;;
-            'KHONG DAT') khong_dat "$noi_dung" ;;
-            *) dong "$noi_dung" ;;
+            DAT) co_dong=1; dat "$noi_dung" ;;
+            'KHONG DAT') co_dong=1; khong_dat "$noi_dung" ;;
+            DEM) co_dong=1; dong "$noi_dung" ;;
+            *) ;;
         esac
     done < "$tam/ra.txt"
     if [ "$ma" -ne 0 ] || [ "$co_dong" -eq 0 ]; then
@@ -126,11 +127,25 @@ chay_corpus() {
     fi
 }
 
-# >>> CHỖ NỐI benchmarks/nixos_quality.py (Task 8) <<<
-# Đo chất lượng trang scan so với Windows sẽ được gọi ở đây khi benchmarks/nixos_quality.py có trên nhánh này.
-# Chưa nối, và không đoán tham số của nó: đọc --help của nó rồi viết đúng một lời gọi trong hàm này.
+# Chất lượng trang scan: ghi bộ scan tổng hợp trên máy này (benchmarks/nixos_quality.py record) rồi so với mốc Windows (compare).
+# Dữ liệu là bộ tổng hợp, không phải hồ sơ của người dùng; chỉ in một dòng, với số vùng Windows che mà máy này còn hiện.
 chay_do_chat_luong() {
-    dong "[BO QUA] Đo chất lượng trang scan (benchmarks/nixos_quality.py): chưa nối vào script này"
+    local ma so_lo
+    if ! TMPDIR="$tam" python -X utf8 benchmarks/nixos_quality.py record "$tam/chat_luong.json" > /dev/null 2>&1; then
+        khong_dat "Chất lượng trang scan: không ghi được kết quả trên máy này"
+        return
+    fi
+    python -X utf8 benchmarks/nixos_quality.py compare docs/nixos/baseline/windows_scan_quality.json "$tam/chat_luong.json" \
+        > "$tam/chat_luong.txt" 2> /dev/null
+    ma=$?
+    so_lo=$(sed -n 's/^SCAN QUALITY FAIL: \([0-9][0-9]*\) .*/\1/p' "$tam/chat_luong.txt")
+    if [ "$ma" -eq 0 ] && grep -qx 'SCAN QUALITY OK' "$tam/chat_luong.txt"; then
+        dat "Chất lượng trang scan: không vùng nào Windows che mà máy này còn hiện (SCAN QUALITY OK)"
+    elif [ -n "$so_lo" ]; then
+        khong_dat "Chất lượng trang scan: $so_lo vùng Windows che mà máy này còn hiện"
+    else
+        khong_dat "Chất lượng trang scan: so với Windows dừng bất thường (mã thoát $ma)"
+    fi
 }
 
 bat_dau=$SECONDS

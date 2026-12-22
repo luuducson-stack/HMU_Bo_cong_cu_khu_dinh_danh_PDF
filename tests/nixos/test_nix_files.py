@@ -165,7 +165,7 @@ PRINT_HELPERS = re.compile(r'\b(?:in_ra|dong|dat|khong_dat)\s+"')
 # (itself guarded by test_kiem_tra_nixos.py) printed. Never a path or a name taken from the user's folder.
 PRINTABLE = {
     'so_tham_so', 'may', 'phien_ban_nixos', 'so_dat', 'so_khong_dat', 'phut', 'dong_da_in',
-    'noi_dung', 'lenh_con', 'ma', 'ran', 'ket', 'so_dong',
+    'noi_dung', 'lenh_con', 'ma', 'ran', 'ket', 'so_dong', 'so_lo',
 }  # fmt: skip
 # The only lines that may mention the folder the user picks.
 FOLDER_LINES = (
@@ -219,6 +219,82 @@ class KiemTraScriptTest(unittest.TestCase):
         self.assertEqual(len(shown), 2, shown)
         for line in shown:
             self.assertRegex(line, r"grep -E '\^")
+
+    def test_scan_quality_output_never_reaches_the_screen(self):
+        calls = [line for line in self.code if 'benchmarks/nixos_quality.py' in line]
+        self.assertEqual(len(calls), 2, calls)
+        self.assertIn('> /dev/null 2>&1', calls[0])
+        self.assertIn('windows_scan_quality.json', calls[1])
+        self.assertIn('\\', calls[1], 'the compare line continues on the next line, which holds the redirections')
+        self.assertTrue(any('> "$tam/chat_luong.txt" 2> /dev/null' in line for line in self.code))
+
+
+@unittest.skipUnless(sys.platform.startswith('linux') and BASH, 'needs bash and a POSIX environment')
+class KiemTraStepsTest(unittest.TestCase):
+    """A step of kiem_tra_nixos.sh run on its own, with `python` a shell function that stands in for the helpers."""
+
+    def run_step(self, step, python_body, args=''):
+        text = KIEM_TRA.read_text(encoding='utf-8')
+        block = PRINT_BLOCK.search(text).group(0)
+        function = re.search(rf'^{step}\(\) \{{.*?^\}}$', text, re.MULTILINE | re.DOTALL).group(0)
+        script = (
+            f'set -u\ntam=$(mktemp -d)\ntrap \'rm -rf "$tam"\' EXIT\n{block}\n{function}\n'
+            f'python() {{\n{python_body}\n}}\n{step} {args}\nprintf \'%s %s\\n\' "$so_dat" "$so_khong_dat" >&2\n'
+        )
+        proc = subprocess.run([BASH, '-c', script], check=False, capture_output=True, text=True, timeout=60)
+        return proc.stdout.splitlines(), proc.stderr.strip()
+
+    def test_a_stray_line_from_python_is_never_printed(self):
+        lines, counts = self.run_step(
+            'chay_python',
+            'printf "%s\\n" "x|ten benh nhan" "DEM|so dem" "dong le" "DAT|tot" "KHONG DAT|xau" "?|la"',
+            'moi-truong',
+        )
+        self.assertEqual(lines, ['so dem', '[DAT] tot', '[KHONG DAT] xau'])
+        self.assertEqual(counts, '1 1')
+
+    def test_output_made_only_of_stray_lines_counts_as_a_stopped_step(self):
+        lines, counts = self.run_step('chay_python', 'printf "%s\\n" "x|ten benh nhan"', 'moi-truong')
+        self.assertEqual(lines, ['[KHONG DAT] Bước moi-truong dừng bất thường (mã thoát 0)'])
+        self.assertEqual(counts, '0 1')
+
+    def quality(self, compare_output, compare_code=0, record_code=0):
+        body = (
+            'case "$4" in\n'
+            f'  record) return {record_code} ;;\n'
+            f'  compare) printf "%s\\n" {compare_output}; return {compare_code} ;;\n'
+            'esac'
+        )
+        return self.run_step('chay_do_chat_luong', body)
+
+    def test_scan_quality_ok_is_one_dat_line(self):
+        lines, counts = self.quality('"Scan quality: x" "SCAN QUALITY OK"')
+        self.assertEqual(len(lines), 1, lines)
+        self.assertTrue(lines[0].startswith('[DAT] Chất lượng trang scan'), lines)
+        self.assertEqual(counts, '1 0')
+
+    def test_scan_quality_fail_prints_only_the_count_not_the_labels(self):
+        lines, counts = self.quality(
+            '"SCAN QUALITY FAIL: 3 labels masked on Windows are visible here" "  id \'HỒ HỒNG ÁNH\'"', 1
+        )
+        self.assertEqual(lines, ['[KHONG DAT] Chất lượng trang scan: 3 vùng Windows che mà máy này còn hiện'])
+        self.assertEqual(counts, '0 1')
+
+    def test_a_different_corpus_or_a_crash_is_a_stopped_step(self):
+        for output, code in (
+            ('"CORPUS DIFFERS: the two recordings do not label the same scan corpus"', 1),
+            ('"Traceback"', 1),
+        ):
+            lines, counts = self.quality(output, code)
+            self.assertEqual(
+                lines, [f'[KHONG DAT] Chất lượng trang scan: so với Windows dừng bất thường (mã thoát {code})']
+            )
+        self.assertEqual(counts, '0 1')
+
+    def test_a_record_that_fails_is_reported_without_comparing(self):
+        lines, counts = self.quality('"SCAN QUALITY OK"', 0, record_code=1)
+        self.assertEqual(lines, ['[KHONG DAT] Chất lượng trang scan: không ghi được kết quả trên máy này'])
+        self.assertEqual(counts, '0 1')
 
 
 @unittest.skipUnless(sys.platform.startswith('linux') and BASH, 'needs bash and a POSIX environment')
