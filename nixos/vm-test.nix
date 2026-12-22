@@ -17,6 +17,8 @@ pkgs.testers.runNixOSTest {
 
   nodes.machine = _: {
     users.users.alice.isNormalUser = true;
+    # With docs on, the system path wants the doc output of python, which the binary cache does not have and which fails to build here.
+    documentation.enable = false;
     # The same programs `nix-shell` puts on PATH: python (with PyMuPDF and pypdf), tesseract (vie, eng), zenity, xdg-user-dir, xdg-open.
     environment.systemPackages = hmu.runtimeInputs ++ [ pkgs.curl ];
     # The queue wants 2 GiB of free disk and 1 GiB of free RAM before it starts a file.
