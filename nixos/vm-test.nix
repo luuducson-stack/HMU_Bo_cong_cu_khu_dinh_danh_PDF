@@ -22,6 +22,9 @@ pkgs.testers.runNixOSTest {
     # A desktop NixOS has polkit. Without it logind refuses `systemd-inhibit` to a normal user ("Failed to inhibit: Access denied",
     # seen in an earlier run of this test), and the app then runs the queue without the sleep inhibitor.
     security.polkit.enable = true;
+    # alice is logged in on tty1: an active local session, like the desktop user who runs the tool. From a session-less `su`
+    # logind answers `systemd-inhibit --what=sleep` with "Access denied ... requires interactive authentication".
+    services.getty.autologinUser = "alice";
     # The same programs `nix-shell` puts on PATH: python (with PyMuPDF and pypdf), tesseract (vie, eng), zenity, xdg-user-dir, xdg-open.
     environment.systemPackages = hmu.runtimeInputs ++ [ pkgs.curl ];
     # The queue wants 2 GiB of free disk and 1 GiB of free RAM before it starts a file.
@@ -56,11 +59,15 @@ pkgs.testers.runNixOSTest {
 
 
     def start_server():
-        # cd and the background command are separate, so $! is the python process itself
-        alice(
-            "cd ~/hmu; HMU_NIX=1 PYTHONIOENCODING=utf-8 setsid python -X utf8 app.py --no-browser --port %d --root ~/HMU_JOBS"
-            " >> ~/server.log 2>&1 < /dev/null & echo $! > ~/server.pid" % PORT
+        # The app is started from alice's tty1 session (a script typed at the prompt), so it runs inside that session.
+        # cd and the background command are separate, so $! is the python process itself.
+        machine.succeed(
+            "printf '%s\\n' 'cd /home/alice/hmu' "
+            "'HMU_NIX=1 PYTHONIOENCODING=utf-8 setsid python -X utf8 app.py --no-browser --port " + str(PORT) + " --root /home/alice/HMU_JOBS"
+            " >> /home/alice/server.log 2>&1 < /dev/null &' 'echo $! > /home/alice/server.pid' > /home/alice/start.sh"
         )
+        machine.succeed("chown alice:users /home/alice/start.sh")
+        machine.send_chars("sh /home/alice/start.sh\n")
         machine.wait_until_succeeds("curl -fsS -o /dev/null " + URL + "/", timeout=120)
 
 
@@ -101,6 +108,12 @@ pkgs.testers.runNixOSTest {
     machine.wait_for_unit("systemd-logind.service")
 
     try:
+        with subtest("alice is logged in on tty1 (an active local session)"):
+            machine.wait_until_tty_matches("1", "alice@")
+            print(machine.succeed("loginctl list-sessions --no-pager"))
+            session = machine.succeed("loginctl list-sessions --no-legend | awk '/alice/ {print $1; exit}'").strip()
+            print(machine.succeed("loginctl show-session " + session + " -p Type -p Class -p Seat -p Active -p State"))
+
         with subtest("the repo is copied into alice's home"):
             machine.succeed("cp -r --no-preserve=mode,ownership ${src} /home/alice/hmu")
             machine.succeed("chown -R alice:users /home/alice/hmu")
@@ -121,16 +134,6 @@ pkgs.testers.runNixOSTest {
             print(workspace)
             assert workspace["workspace_dir"].startswith(desktop + "/"), (workspace["workspace_dir"], desktop)
             assert api("GET", "/workspace/state")["data_root"] == workspace["data_root"]
-
-        with subtest("a normal user may take a sleep inhibitor"):
-            for what in ("sleep", "idle", "sleep:idle"):
-                for how in ("su -l alice -c '%s'", "systemd-run --uid=alice --wait --pipe sh -c '%s'", "machinectl shell alice@.host /bin/sh -c '%s'"):
-                    command = how % ("systemd-inhibit --what=" + what + " --who=HMU --why=probe --mode=block true")
-                    result = machine.execute("timeout 20 " + command + " 2>&1 < /dev/null")
-                    print("PROBE %s | %s -> rc=%d %s" % (what, how.split()[0], result[0], result[1].strip()[:200]))
-            print(machine.execute("loginctl list-sessions --no-pager; systemctl is-active polkit")[1])
-            probe = machine.execute("su -l alice -c 'systemd-inhibit --what=sleep:idle --who=HMU --why=probe --mode=block true' 2>&1")
-            check("alice can take a sleep inhibitor (systemd-inhibit exits 0)", probe[0] == 0)
 
         with subtest("two synthetic PDFs go through the queue to NEEDS_REVIEW"):
             data_root = workspace["data_root"]
