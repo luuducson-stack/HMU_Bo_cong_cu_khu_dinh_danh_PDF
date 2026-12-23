@@ -213,6 +213,22 @@ class WorkspaceIssuesTests(WorkspaceFixture):
             batch.issue_crop_png(self.db, self.ids['b'], 'f1')
 
 
+class ReviewedPagesAfterReexportTests(WorkspaceFixture):
+    def test_hand_reviewed_pages_survive_a_re_export(self):
+        """Scan pages reviewed by hand, then "Xuất PDF thử": the queue must not fall back to "chờ duyệt" (0 pages)."""
+        ident = self.ids['a']
+        batch.cancel_job(self.db, self.ids['c'])  # claim_next is FIFO
+        review = store.approve_all_pages(self.review_dir(ident))
+        batch.reprocess_job(self.db, ident, expected_revision=review['revision'])
+        batch.finish_worker(self.db, ident, self.process(batch.claim_next(self.db)))
+        row = batch.get_job(self.db, ident)
+        self.assertEqual((row['state'], row['result']['reviewed_pages']), ('NEEDS_REVIEW', len(review['pages'])))
+
+    def test_unreviewed_pages_still_count_zero_after_export(self):
+        row = batch.get_job(self.db, self.ids['a'])
+        self.assertEqual(row['result']['reviewed_pages'], 0)
+
+
 class ApproveWorkspaceTests(WorkspaceFixture):
     def ready(self):
         batch.finish_worker(self.db, self.ids['c'], self.process(batch.claim_next(self.db)))

@@ -392,7 +392,20 @@ def finish_worker(db_path, job_id, result):
         row = con.execute('SELECT * FROM jobs WHERE id=?', (job_id,)).fetchone()
         if row is None or row['state'] not in RUNNING | {'CANCELLING'}:
             raise ValueError('Queue state changed')
+        if row['state'] != 'CANCELLING' and result.get('state') == 'NEEDS_REVIEW' and 'reviewed_pages' not in result:
+            result = {**result, 'reviewed_pages': _reviewed_pages(row, result.get('revision'))}
         _write_stage_result(con, row, {'state': 'CANCELLED'} if row['state'] == 'CANCELLING' else result)
+
+
+def _reviewed_pages(row, revision):
+    """Pages already approved in review.json: a re-export ("Xuất PDF thử") keeps a hand review, so the queue must too."""
+    try:
+        review = json.loads((Path(row['job_dir']) / 'review' / 'review.json').read_text(encoding='utf8'))
+    except (OSError, ValueError, TypeError):
+        return 0
+    if review.get('revision') != revision:
+        return 0
+    return sum(1 for page in review.get('pages', []) if page.get('reviewed'))
 
 
 def pause_queue(db_path: Path) -> None:
